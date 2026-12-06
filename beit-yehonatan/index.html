@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>בית יהונתן – בית לחיילים בודדים</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800&family=Frank+Ruhl+Libre:wght@500;700;900&display=swap');
+:root{
+  --navy:#1d3557; --navy-2:#264a75; --sand:#f7f1e6; --sand-2:#efe5d2;
+  --amber:#e08a2c; --amber-d:#c4731b; --olive:#5d6b3b; --ink:#1f2933; --muted:#5f6b78;
+  --card:#ffffff; --radius:18px; --shadow:0 10px 30px rgba(29,53,87,.12);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;font-family:'Heebo',sans-serif;color:var(--ink);background:var(--sand);line-height:1.6}
+h1,h2,h3{font-family:'Frank Ruhl Libre',serif;line-height:1.2;margin:0 0 .5em}
+a{color:inherit;text-decoration:none}
+.wrap{max-width:1180px;margin:0 auto;padding:0 22px}
+.demo-bar{background:var(--olive);color:#fff;text-align:center;font-size:.85rem;padding:6px 10px}
+.btn{display:inline-flex;align-items:center;gap:8px;border:0;cursor:pointer;font:700 1rem 'Heebo',sans-serif;padding:13px 26px;border-radius:999px;transition:.2s}
+.btn-amber{background:var(--amber);color:#fff;box-shadow:0 6px 18px rgba(224,138,44,.35)}
+.btn-amber:hover{background:var(--amber-d);transform:translateY(-2px)}
+.btn-ghost{background:transparent;color:#fff;border:2px solid rgba(255,255,255,.7)}
+.btn-ghost:hover{background:rgba(255,255,255,.12)}
+.btn-navy{background:var(--navy);color:#fff}
+.btn-navy:hover{background:var(--navy-2)}
+
+/* header */
+header{position:sticky;top:0;z-index:50;background:rgba(247,241,230,.94);backdrop-filter:blur(8px);border-bottom:1px solid var(--sand-2)}
+.nav{display:flex;align-items:center;justify-content:space-between;height:74px}
+.logo{display:flex;align-items:center;gap:10px;font-family:'Frank Ruhl Libre',serif;font-weight:900;font-size:1.5rem;color:var(--navy)}
+.logo small{display:block;font:500 .72rem 'Heebo',sans-serif;color:var(--muted);margin-top:-4px}
+.nav ul{display:flex;gap:26px;list-style:none;margin:0;padding:0;font-weight:500}
+.nav ul a:hover{color:var(--amber-d)}
+.menu-btn{display:none;background:none;border:0;font-size:1.7rem;color:var(--navy);cursor:pointer}
+
+/* hero */
+.hero{position:relative;color:#fff;background:linear-gradient(120deg,rgba(29,53,87,.96),rgba(38,74,117,.88)),radial-gradient(circle at 20% 30%,#e08a2c 0,transparent 45%);overflow:hidden}
+.hero .wrap{display:grid;grid-template-columns:1.15fr .85fr;gap:40px;align-items:center;padding-top:80px;padding-bottom:90px}
+.hero h1{font-size:clamp(2.3rem,5vw,3.8rem);font-weight:900}
+.hero h1 span{color:#f4b25f}
+.hero p.lead{font-size:1.2rem;opacity:.92;max-width:560px}
+.hero .ctas{display:flex;gap:14px;flex-wrap:wrap;margin-top:28px}
+.hero-art{position:relative;aspect-ratio:1/1;max-width:420px;justify-self:center;width:100%}
+.hero-art svg{width:100%;height:100%;filter:drop-shadow(0 20px 40px rgba(0,0,0,.3))}
+.hero::after{content:"";position:absolute;bottom:-1px;left:0;right:0;height:60px;background:var(--sand);clip-path:ellipse(70% 100% at 50% 100%)}
+
+/* stats */
+.stats{margin-top:-30px;position:relative;z-index:2}
+.stats .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:18px}
+.stat{background:var(--card);border-radius:var(--radius);padding:24px;text-align:center;box-shadow:var(--shadow)}
+.stat b{display:block;font:900 2.4rem 'Frank Ruhl Libre',serif;color:var(--navy)}
+.stat span{color:var(--muted);font-weight:500}
+
+section{padding:90px 0}
+.eyebrow{color:var(--amber-d);font-weight:700;letter-spacing:.5px;margin-bottom:6px;display:block}
+.sec-title{font-size:clamp(1.9rem,3.5vw,2.7rem);color:var(--navy)}
+.sec-head{text-align:center;max-width:680px;margin:0 auto 46px}
+.sec-head p{color:var(--muted);font-size:1.08rem}
+
+/* about */
+.about .grid{display:grid;grid-template-columns:1fr 1fr;gap:50px;align-items:center}
+.about-card{background:linear-gradient(160deg,var(--navy),var(--navy-2));color:#fff;border-radius:26px;padding:40px;position:relative;overflow:hidden}
+.about-card blockquote{font:500 1.35rem/1.6 'Frank Ruhl Libre',serif;margin:0 0 18px}
+.about-card::before{content:"”";position:absolute;top:-30px;left:20px;font:900 11rem 'Frank Ruhl Libre',serif;opacity:.12}
+.about p{color:#3d4852;font-size:1.06rem}
+.pillars{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:22px}
+.pillar{background:#fff;border-radius:14px;padding:14px 16px;display:flex;gap:12px;align-items:center;box-shadow:0 3px 12px rgba(0,0,0,.05)}
+.pillar i{font-style:normal;font-size:1.6rem}
+
+/* services */
+.services{background:#fff}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:22px}
+.card{background:var(--sand);border-radius:var(--radius);padding:30px;transition:.25s;border:1px solid transparent}
+.card:hover{transform:translateY(-5px);border-color:var(--amber);box-shadow:var(--shadow);background:#fff}
+.card .ic{width:58px;height:58px;border-radius:16px;display:grid;place-items:center;font-size:1.8rem;background:#fff;margin-bottom:16px;box-shadow:0 4px 12px rgba(0,0,0,.06)}
+.card h3{color:var(--navy);font-size:1.35rem}
+.card p{color:var(--muted);margin:0}
+
+/* activities */
+.filters{display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin-bottom:30px}
+.chip{border:2px solid var(--navy);background:transparent;color:var(--navy);border-radius:999px;padding:7px 18px;font:600 .95rem 'Heebo';cursor:pointer;transition:.2s}
+.chip.active,.chip:hover{background:var(--navy);color:#fff}
+.events{display:grid;grid-template-columns:repeat(3,1fr);gap:22px}
+.event{background:#fff;border-radius:var(--radius);overflow:hidden;box-shadow:var(--shadow);display:flex;flex-direction:column}
+.event .top{padding:22px;color:#fff;display:flex;justify-content:space-between;align-items:flex-start}
+.event .date{background:rgba(255,255,255,.2);border-radius:12px;padding:6px 12px;text-align:center;line-height:1.1}
+.event .date b{display:block;font-size:1.6rem}
+.event .emoji{font-size:2.4rem}
+.event .body{padding:20px 22px 22px;display:flex;flex-direction:column;gap:8px;flex:1}
+.event h3{font-size:1.25rem;color:var(--navy);margin:0}
+.event .meta{color:var(--muted);font-size:.92rem}
+.spots{height:7px;background:var(--sand-2);border-radius:9px;overflow:hidden;margin-top:auto}
+.spots div{height:100%;background:var(--olive);border-radius:9px;transition:width .5s}
+.event .foot{display:flex;justify-content:space-between;align-items:center;margin-top:6px;font-size:.88rem;color:var(--muted)}
+.event .foot .btn{padding:8px 18px;font-size:.9rem}
+.event .foot .btn[disabled]{background:#9aa5b1;box-shadow:none;cursor:default}
+.tag{font-size:.78rem;font-weight:700;background:var(--sand);color:var(--olive);padding:2px 10px;border-radius:999px;align-self:flex-start}
+
+/* donate */
+.donate{background:linear-gradient(180deg,var(--sand) 0,var(--sand-2) 100%)}
+.donate .grid{display:grid;grid-template-columns:1.1fr .9fr;gap:34px;align-items:start}
+.panel{background:#fff;border-radius:24px;padding:34px;box-shadow:var(--shadow)}
+.toggle{display:grid;grid-template-columns:1fr 1fr;background:var(--sand);border-radius:999px;padding:5px;margin-bottom:24px}
+.toggle button{border:0;background:transparent;padding:11px;border-radius:999px;font:700 1rem 'Heebo';cursor:pointer;color:var(--muted)}
+.toggle button.on{background:var(--navy);color:#fff}
+.amounts{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.amt{border:2px solid var(--sand-2);background:#fff;border-radius:14px;padding:14px 6px;cursor:pointer;font:800 1.25rem 'Heebo';color:var(--navy);transition:.15s}
+.amt small{display:block;font-weight:500;font-size:.75rem;color:var(--muted)}
+.amt.on,.amt:hover{border-color:var(--amber);background:#fff8ef}
+.custom{margin-top:14px;display:flex;align-items:center;border:2px solid var(--sand-2);border-radius:14px;padding:0 14px}
+.custom input{border:0;outline:0;font:700 1.15rem 'Heebo';padding:13px 6px;width:100%;background:transparent}
+.impact{margin:20px 0;background:#f2f5ec;color:var(--olive);border-radius:14px;padding:14px 16px;font-weight:600;min-height:52px}
+.field{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}
+.field input,.field select{width:100%;border:2px solid var(--sand-2);border-radius:12px;padding:12px;font:500 1rem 'Heebo';outline:0}
+.field input:focus{border-color:var(--navy)}
+.check{display:flex;gap:8px;align-items:center;color:var(--muted);font-size:.93rem;margin:6px 0 18px}
+.panel .btn-amber{width:100%;justify-content:center;font-size:1.15rem;padding:16px}
+.secure{text-align:center;font-size:.82rem;color:var(--muted);margin-top:10px}
+.goal h3{color:var(--navy);font-size:1.5rem}
+.bar{height:16px;background:var(--sand);border-radius:99px;overflow:hidden;margin:14px 0 8px}
+.bar div{height:100%;background:linear-gradient(90deg,var(--amber),#f4b25f);border-radius:99px;transition:width 1s cubic-bezier(.2,.8,.2,1)}
+.goal .nums{display:flex;justify-content:space-between;font-weight:700;color:var(--navy)}
+.goal .nums span{color:var(--muted);font-weight:500}
+.wish{margin-top:26px}
+.wish h4{margin:0 0 10px;color:var(--navy);font-size:1.1rem}
+.wish-item{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px dashed var(--sand-2)}
+.wish-item:last-child{border:0}
+.wish-item .e{font-size:1.5rem}
+.wish-item .t{flex:1}
+.wish-item .t b{display:block;color:var(--ink)}
+.wish-item .t small{color:var(--muted)}
+.wish-item button{border:2px solid var(--olive);color:var(--olive);background:#fff;border-radius:999px;padding:5px 14px;font:700 .85rem 'Heebo';cursor:pointer}
+.wish-item button:hover{background:var(--olive);color:#fff}
+.recent{margin-top:22px;background:var(--navy);color:#fff;border-radius:18px;padding:18px 20px}
+.recent h4{margin:0 0 8px;font-size:1rem;opacity:.85}
+.recent ul{list-style:none;margin:0;padding:0;font-size:.92rem}
+.recent li{padding:5px 0;border-bottom:1px solid rgba(255,255,255,.12);animation:fadeIn .5s}
+.recent li:last-child{border:0}
+@keyframes fadeIn{from{opacity:0;transform:translateY(-6px)}to{opacity:1}}
+
+/* volunteer */
+.volunteer{background:var(--olive);color:#fff}
+.volunteer .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:18px}
+.vol{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.2);border-radius:var(--radius);padding:24px;text-align:center}
+.vol i{font-style:normal;font-size:2.2rem}
+.vol h3{font-size:1.2rem;margin:10px 0 6px}
+.vol p{margin:0;opacity:.85;font-size:.95rem}
+.volunteer .sec-title{color:#fff}
+.volunteer .sec-head p{color:rgba(255,255,255,.85)}
+.volunteer .eyebrow{color:#f4d29b}
+
+/* stories */
+.slider{position:relative;max-width:820px;margin:0 auto;text-align:center}
+.slide{display:none;animation:fadeIn .6s}
+.slide.on{display:block}
+.slide p{font:500 1.4rem/1.7 'Frank Ruhl Libre',serif;color:var(--navy)}
+.who{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:16px}
+.avatar{width:54px;height:54px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:800;font-size:1.2rem}
+.who b{display:block;text-align:right}
+.who small{color:var(--muted)}
+.dots{display:flex;justify-content:center;gap:8px;margin-top:24px}
+.dots button{width:11px;height:11px;border-radius:50%;border:0;background:var(--sand-2);cursor:pointer;padding:0}
+.dots button.on{background:var(--amber);width:28px;border-radius:9px}
+
+/* contact */
+.contact{background:#fff}
+.contact .grid{display:grid;grid-template-columns:1fr 1fr;gap:40px}
+.info-row{display:flex;gap:14px;align-items:center;margin-bottom:18px}
+.info-row i{font-style:normal;width:46px;height:46px;border-radius:12px;background:var(--sand);display:grid;place-items:center;font-size:1.3rem}
+.contact textarea{width:100%;border:2px solid var(--sand-2);border-radius:12px;padding:12px;font:500 1rem 'Heebo';min-height:120px;resize:vertical;outline:0;margin-bottom:12px}
+
+footer{background:var(--navy);color:rgba(255,255,255,.8);padding:50px 0 24px}
+footer .cols{display:grid;grid-template-columns:2fr 1fr 1fr 1fr;gap:30px}
+footer h4{color:#fff;margin:0 0 12px}
+footer ul{list-style:none;margin:0;padding:0;line-height:2}
+footer a:hover{color:#f4b25f}
+footer .copy{border-top:1px solid rgba(255,255,255,.15);margin-top:34px;padding-top:18px;text-align:center;font-size:.85rem}
+footer .logo{color:#fff}
+
+/* modal + toast */
+.modal{position:fixed;inset:0;background:rgba(15,25,40,.6);display:none;align-items:center;justify-content:center;z-index:100;padding:20px}
+.modal.open{display:flex}
+.modal .box{background:#fff;border-radius:22px;padding:32px;max-width:440px;width:100%;animation:fadeIn .3s;position:relative}
+.modal .x{position:absolute;top:12px;left:16px;border:0;background:none;font-size:1.6rem;cursor:pointer;color:var(--muted)}
+.modal h3{color:var(--navy);font-size:1.5rem}
+.modal .big{font-size:3.5rem;text-align:center}
+.toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(120px);background:var(--navy);color:#fff;padding:14px 24px;border-radius:14px;box-shadow:var(--shadow);transition:.35s;z-index:120;font-weight:600}
+.toast.show{transform:translateX(-50%) translateY(0)}
+.float-donate{position:fixed;bottom:22px;right:22px;z-index:60;display:none}
+
+@media (max-width:960px){
+  .hero .wrap,.about .grid,.donate .grid,.contact .grid{grid-template-columns:1fr}
+  .hero-art{max-width:300px}
+  .cards,.events{grid-template-columns:1fr 1fr}
+  .stats .grid,.volunteer .grid{grid-template-columns:1fr 1fr}
+  footer .cols{grid-template-columns:1fr 1fr}
+}
+@media (max-width:720px){
+  .nav ul{display:none;position:absolute;top:74px;right:0;left:0;background:var(--sand);flex-direction:column;padding:18px 22px;gap:14px;box-shadow:var(--shadow)}
+  .nav ul.open{display:flex}
+  .menu-btn{display:block}
+  .nav .btn-amber{display:none}
+  .cards,.events,.pillars{grid-template-columns:1fr}
+  .float-donate{display:inline-flex}
+  section{padding:64px 0}
+  .field{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+
+<div class="demo-bar">⚠️ הדמיה בלבד – האתר אינו פעיל ולא מתבצעים בו תשלומים אמיתיים</div>
+
+<header>
+  <div class="wrap nav">
+    <a href="#top" class="logo">
+      <svg width="42" height="42" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 5 4 21h5v20h30V21h5z" fill="#1d3557"/><path d="M24 22c-3-4-9-2-8 3 1 4 8 8 8 8s7-4 8-8c1-5-5-7-8-3z" fill="#e08a2c"/></svg>
+      <div>בית יהונתן<small>בית חם לחיילים בודדים</small></div>
+    </a>
+    <ul id="menu">
+      <li><a href="#about">מי אנחנו</a></li>
+      <li><a href="#services">מה אנחנו נותנים</a></li>
+      <li><a href="#activities">פעילויות</a></li>
+      <li><a href="#volunteer">התנדבות</a></li>
+      <li><a href="#stories">סיפורים</a></li>
+      <li><a href="#contact">צור קשר</a></li>
+    </ul>
+    <a href="#donate" class="btn btn-amber">❤ לתרומה</a>
+    <button class="menu-btn" onclick="document.getElementById('menu').classList.toggle('open')" aria-label="תפריט">☰</button>
+  </div>
+</header>
+
+<main id="top">
+<section class="hero" style="padding:0">
+  <div class="wrap">
+    <div>
+      <span class="eyebrow" style="color:#f4d29b">בית לחיילים בודדים</span>
+      <h1>כי לכל חייל מגיע <span>בית לחזור אליו</span></h1>
+      <p class="lead">בית יהונתן מעניק לחיילות ולחיילים בודדים קורת גג, ארוחה חמה, ליווי אישי ומשפחה גדולה – כל השנה, בכל שבת ובכל חג.</p>
+      <div class="ctas">
+        <a href="#donate" class="btn btn-amber">אני רוצה לתרום</a>
+        <a href="#activities" class="btn btn-ghost">לפעילויות הקרובות</a>
+      </div>
+    </div>
+    <div class="hero-art">
+      <svg viewBox="0 0 400 400" aria-hidden="true">
+        <circle cx="200" cy="200" r="190" fill="#f7f1e6" opacity=".12"/>
+        <circle cx="200" cy="200" r="150" fill="#f7f1e6" opacity=".1"/>
+        <path d="M200 70 70 175h30v145h200V175h30z" fill="#f7f1e6"/>
+        <path d="M200 70 70 175h30l100-80 100 80h30z" fill="#e08a2c"/>
+        <rect x="170" y="230" width="60" height="90" rx="6" fill="#264a75"/>
+        <circle cx="218" cy="278" r="4" fill="#f4b25f"/>
+        <rect x="120" y="200" width="40" height="40" rx="5" fill="#f4b25f"/>
+        <rect x="240" y="200" width="40" height="40" rx="5" fill="#f4b25f"/>
+        <path d="M140 200v40M120 220h40M260 200v40M240 220h40" stroke="#264a75" stroke-width="3"/>
+        <path d="M200 140c-6-9-20-5-18 5 2 9 18 18 18 18s16-9 18-18c2-10-12-14-18-5z" fill="#e08a2c"/>
+        <path d="M40 320h320" stroke="#5d6b3b" stroke-width="6" stroke-linecap="round"/>
+        <circle cx="330" cy="110" r="22" fill="#f4b25f"/>
+      </svg>
+    </div>
+  </div>
+</section>
+
+<div class="stats">
+  <div class="wrap grid">
+    <div class="stat"><b data-count="48">0</b><span>חיילים גרים בבית</span></div>
+    <div class="stat"><b data-count="620">0</b><span>בוגרים מאז הקמה</span></div>
+    <div class="stat"><b data-count="9400">0</b><span>ארוחות שבת בשנה</span></div>
+    <div class="stat"><b data-count="180">0</b><span>מתנדבים פעילים</span></div>
+  </div>
+</div>
+
+<section class="about" id="about">
+  <div class="wrap grid">
+    <div>
+      <span class="eyebrow">מי אנחנו</span>
+      <h2 class="sec-title">בית. משפחה. גב.</h2>
+      <p>בית יהונתן הוקם מתוך אמונה פשוטה: מי שבחר לשרת את המדינה רחוק ממשפחתו – לא צריך להיות לבד. אנחנו מלווים חיילים בודדים מישראל ומהתפוצות לאורך כל השירות, ומעניקים להם את מה שכל חייל צריך כשהוא יוצא הביתה.</p>
+      <p>הבית מנוהל על ידי צוות מקצועי, אמהות ואבות בית ומאות מתנדבים, ונשען כמעט כולו על תרומות של אנשים טובים.</p>
+      <div class="pillars">
+        <div class="pillar"><i>🏠</i><div><b>מגורים</b><br><small>חדרים מאובזרים</small></div></div>
+        <div class="pillar"><i>🍲</i><div><b>ארוחות</b><br><small>שבתות וחגים</small></div></div>
+        <div class="pillar"><i>🤝</i><div><b>ליווי</b><br><small>רווחה וייעוץ</small></div></div>
+        <div class="pillar"><i>🎓</i><div><b>אחרי השחרור</b><br><small>לימודים ותעסוקה</small></div></div>
+      </div>
+    </div>
+    <div class="about-card">
+      <blockquote>"הגעתי לארץ לבד, בגיל 18. בבית יהונתן מצאתי לא רק מיטה – מצאתי אמא בית שמחכה לי בשישי עם שניצל, ואחים שלא ידעתי שיש לי."</blockquote>
+      <b>נועם, לוחם בגולני</b><br><small style="opacity:.75">בוגר בית יהונתן</small>
+    </div>
+  </div>
+</section>
+
+<section class="services" id="services">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="eyebrow">מה אנחנו נותנים</span>
+      <h2 class="sec-title">כל מה שבית אמיתי נותן</h2>
+      <p>מעטפת מלאה לחייל הבודד – מהיום הראשון בצבא ועד הצעד הראשון באזרחות.</p>
+    </div>
+    <div class="cards">
+      <div class="card"><div class="ic">🛏️</div><h3>קורת גג</h3><p>חדרים מרוהטים, מכבסה, מטבח מאובזר ופינת גיימינג – בית שאפשר לחזור אליו בכל יציאה.</p></div>
+      <div class="card"><div class="ic">🕯️</div><h3>שבתות וחגים</h3><p>ארוחות שישי משפחתיות, סדר פסח, סוכה ומסיבת חנוכה – אף אחד לא נשאר לבד בחג.</p></div>
+      <div class="card"><div class="ic">💬</div><h3>ליווי רגשי</h3><p>עובדת סוציאלית, אמא ואבא בית ותמיכה רגשית זמינה מסביב לשעון.</p></div>
+      <div class="card"><div class="ic">📋</div><h3>בירוקרטיה וזכויות</h3><p>עזרה מול הצבא, ביטוח לאומי, הבנקים ומשרדי הממשלה – בשפה שלך.</p></div>
+      <div class="card"><div class="ic">🎒</div><h3>ציוד אישי</h3><p>ערכות גיוס, ציוד שטח איכותי, מעילים לחורף וחבילות לקראת שבוע מילואים.</p></div>
+      <div class="card"><div class="ic">🚀</div><h3>אחרי השחרור</h3><p>מלגות לימודים, הכוונה תעסוקתית וליווי ביציאה לדירה עצמאית.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="activities">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="eyebrow">פעילויות</span>
+      <h2 class="sec-title">מה קורה בבית החודש</h2>
+      <p>פעילויות לדיירים, לבוגרים ולמתנדבים. הירשמו ושריינו מקום.</p>
+    </div>
+    <div class="filters" id="filters">
+      <button class="chip active" data-f="הכל">הכל</button>
+      <button class="chip" data-f="שבת וחג">שבת וחג</button>
+      <button class="chip" data-f="גיבוש">גיבוש</button>
+      <button class="chip" data-f="התנדבות">התנדבות</button>
+      <button class="chip" data-f="סדנה">סדנאות</button>
+    </div>
+    <div class="events" id="events"></div>
+  </div>
+</section>
+
+<section class="donate" id="donate">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="eyebrow">תרומות</span>
+      <h2 class="sec-title">התרומה שלך היא הבית שלהם</h2>
+      <p>כל שקל מגיע ישירות לחיילים. התרומה מוכרת לצורכי מס לפי סעיף 46.</p>
+    </div>
+    <div class="grid">
+      <div class="panel">
+        <div class="toggle">
+          <button id="tOnce">תרומה חד־פעמית</button>
+          <button id="tMonthly" class="on">הוראת קבע חודשית</button>
+        </div>
+        <div class="amounts" id="amounts"></div>
+        <div class="custom"><span>₪</span><input id="customAmt" type="number" min="10" placeholder="סכום אחר"></div>
+        <div class="impact" id="impact"></div>
+        <div class="field"><input id="dName" placeholder="שם מלא"><input placeholder="טלפון" type="tel"></div>
+        <div class="field"><input placeholder="אימייל" type="email"><select id="dedic"><option>ללא הקדשה</option><option>לעילוי נשמת</option><option>לרפואת</option><option>לכבוד</option></select></div>
+        <label class="check"><input type="checkbox" checked> אני רוצה לקבל עדכונים מהבית</label>
+        <label class="check"><input type="checkbox" id="anon"> תרומה בעילום שם</label>
+        <button class="btn btn-amber" id="donateBtn">לתרומה</button>
+        <div class="secure">🔒 בהדמיה זו לא נאספים פרטי תשלום</div>
+      </div>
+      <div>
+        <div class="panel goal">
+          <h3>קמפיין חורף: 100 מעילים ו־100 שבתות</h3>
+          <div class="bar"><div id="goalBar" style="width:0"></div></div>
+          <div class="nums"><div>₪<span id="raised" style="color:var(--navy);font-weight:800">0</span> גויסו</div><span>מתוך ₪250,000</span></div>
+          <div class="nums" style="margin-top:6px"><span><b id="donors" style="color:var(--navy)">0</b> תורמים</span><span>נותרו 24 ימים</span></div>
+          <div class="wish">
+            <h4>🎁 רשימת המשאלות של הבית</h4>
+            <div id="wishlist"></div>
+          </div>
+        </div>
+        <div class="recent"><h4>תרומות אחרונות</h4><ul id="recent"></ul></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="volunteer" id="volunteer">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="eyebrow">התנדבות</span>
+      <h2 class="sec-title">יש לך זמן? יש לנו משפחה</h2>
+      <p>אפשר לתת גם בלי כסף. בחרו את הדרך שלכם להצטרף.</p>
+    </div>
+    <div class="grid">
+      <div class="vol"><i>👨‍🍳</i><h3>בישול לשבת</h3><p>הכנת מנה לארוחת שישי פעם בחודש</p></div>
+      <div class="vol"><i>🏡</i><h3>משפחה מאמצת</h3><p>אירוח חייל לשבתות ולחגים</p></div>
+      <div class="vol"><i>🚗</i><h3>הסעות</h3><p>איסוף מתחנות ומבסיסים בסופ"ש</p></div>
+      <div class="vol"><i>📚</i><h3>מנטורינג</h3><p>ליווי מקצועי בדרך לאזרחות</p></div>
+    </div>
+    <div style="text-align:center;margin-top:34px"><button class="btn btn-amber" onclick="openVolunteer()">הצטרפו כמתנדבים</button></div>
+  </div>
+</section>
+
+<section id="stories">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="eyebrow">סיפורים מהבית</span>
+      <h2 class="sec-title">מה הם אומרים</h2>
+    </div>
+    <div class="slider" id="slider">
+      <div class="slide on"><p>"בפעם הראשונה בשירות הרגשתי שמישהו מחכה לי בבית. כשנפצעתי באימון, אבא הבית ישב איתי בבית החולים כל הלילה."</p><div class="who"><div class="avatar" style="background:#264a75">ד</div><div><b>דניאל</b><small>הגיע מארה"ב · שריון</small></div></div></div>
+      <div class="slide"><p>"באתי מצרפת בלי לדעת עברית. הצוות עזר לי עם כל טופס, כל שיחה עם הצבא, ובסוף גם עם מלגה ללימודי הנדסה."</p><div class="who"><div class="avatar" style="background:#5d6b3b">ש</div><div><b>שירה</b><small>הגיעה מצרפת · מודיעין</small></div></div></div>
+      <div class="slide"><p>"אנחנו משפחה מאמצת כבר שלוש שנים. החיילים מבית יהונתן הפכו לחלק מהמשפחה שלנו – הילדים שלנו קוראים להם אחים."</p><div class="who"><div class="avatar" style="background:#e08a2c">ל</div><div><b>משפחת לוי</b><small>משפחה מאמצת · מודיעין</small></div></div></div>
+    </div>
+    <div class="dots" id="dots"></div>
+  </div>
+</section>
+
+<section class="contact" id="contact">
+  <div class="wrap grid">
+    <div>
+      <span class="eyebrow">צור קשר</span>
+      <h2 class="sec-title">נשמח לשמוע מכם</h2>
+      <p style="color:var(--muted)">חייל בודד שמחפש בית? רוצים לתרום ציוד או להתנדב? דברו איתנו.</p>
+      <div class="info-row"><i>📍</i><div><b>כתובת</b><br><span style="color:var(--muted)">רחוב הדוגמה 1, ישראל</span></div></div>
+      <div class="info-row"><i>📞</i><div><b>טלפון</b><br><span style="color:var(--muted)">00-000-0000</span></div></div>
+      <div class="info-row"><i>✉️</i><div><b>אימייל</b><br><span style="color:var(--muted)">info@example.org</span></div></div>
+    </div>
+    <form onsubmit="event.preventDefault();toast('✓ ההודעה נשלחה (הדמיה). נחזור אליכם בהקדם!');this.reset()">
+      <div class="field"><input required placeholder="שם"><input placeholder="טלפון"></div>
+      <div class="field" style="grid-template-columns:1fr"><select><option>אני חייל/ת בודד/ה</option><option>אני רוצה לתרום</option><option>אני רוצה להתנדב</option><option>אחר</option></select></div>
+      <textarea placeholder="ההודעה שלכם"></textarea>
+      <button class="btn btn-navy">שליחה</button>
+    </form>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="cols">
+      <div>
+        <div class="logo" style="margin-bottom:12px">בית יהונתן</div>
+        <p style="margin:0;max-width:320px">בית חם לחיילים ולחיילות בודדים. עמותה רשומה · מספר עמותה לדוגמה.</p>
+      </div>
+      <div><h4>ניווט</h4><ul><li><a href="#about">מי אנחנו</a></li><li><a href="#activities">פעילויות</a></li><li><a href="#stories">סיפורים</a></li></ul></div>
+      <div><h4>לתת</h4><ul><li><a href="#donate">תרומה</a></li><li><a href="#volunteer">התנדבות</a></li><li><a href="#donate">רשימת משאלות</a></li></ul></div>
+      <div><h4>עקבו</h4><ul><li><a href="#">אינסטגרם</a></li><li><a href="#">פייסבוק</a></li><li><a href="#">ניוזלטר</a></li></ul></div>
+    </div>
+    <div class="copy">© 2026 בית יהונתן · הדמיית אתר</div>
+  </div>
+</footer>
+
+<a href="#donate" class="btn btn-amber float-donate">❤ תרמו</a>
+
+<div class="modal" id="modal" onclick="if(event.target===this)closeModal()">
+  <div class="box"><button class="x" onclick="closeModal()">×</button><div id="modalBody"></div></div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const fmt = n => n.toLocaleString('he-IL');
+const $ = s => document.querySelector(s);
+
+/* counters */
+const io = new IntersectionObserver(es => es.forEach(e => {
+  if (!e.isIntersecting) return;
+  const el = e.target, end = +el.dataset.count, t0 = performance.now();
+  const step = t => { const p = Math.min((t - t0) / 1400, 1); el.textContent = fmt(Math.round(end * (1 - Math.pow(1 - p, 3)))); if (p < 1) requestAnimationFrame(step); };
+  requestAnimationFrame(step); io.unobserve(el);
+}), {threshold:.4});
+document.querySelectorAll('[data-count]').forEach(el => io.observe(el));
+
+/* events */
+const events = [
+  {t:'ארוחת שישי משפחתית', cat:'שבת וחג', d:11, m:'דצמ׳', time:'שישי 18:30', place:'בית יהונתן', cap:60, taken:41, e:'🕯️', c:'#264a75'},
+  {t:'מסיבת חנוכה ולביבות', cat:'שבת וחג', d:15, m:'דצמ׳', time:'שלישי 19:00', place:'הגינה של הבית', cap:120, taken:97, e:'🕎', c:'#e08a2c'},
+  {t:'טיול גיבוש למכתש רמון', cat:'גיבוש', d:19, m:'דצמ׳', time:'שבת 07:00', place:'יציאה מהבית', cap:40, taken:40, e:'🏜️', c:'#5d6b3b'},
+  {t:'בישול קהילתי לשבת', cat:'התנדבות', d:18, m:'דצמ׳', time:'חמישי 16:00', place:'המטבח של הבית', cap:15, taken:9, e:'👩‍🍳', c:'#8a5a2b'},
+  {t:'סדנת קורות חיים ולינקדאין', cat:'סדנה', d:22, m:'דצמ׳', time:'שני 20:00', place:'חדר הלימוד', cap:25, taken:12, e:'💼', c:'#264a75'},
+  {t:'ערב ספורט ופיפ״א', cat:'גיבוש', d:24, m:'דצמ׳', time:'רביעי 20:30', place:'מועדון הבית', cap:35, taken:18, e:'⚽', c:'#1d3557'},
+  {t:'אריזת חבילות חורף לבסיסים', cat:'התנדבות', d:27, m:'דצמ׳', time:'שבת 20:00', place:'המחסן', cap:50, taken:22, e:'📦', c:'#5d6b3b'},
+  {t:'סדנת ניהול כלכלי אחרי צבא', cat:'סדנה', d:30, m:'דצמ׳', time:'רביעי 19:30', place:'זום + בבית', cap:80, taken:33, e:'💰', c:'#8a5a2b'},
+  {t:'ארוחת ט״ו בשבט וטיול שתילה', cat:'שבת וחג', d:2, m:'פבר׳', time:'שני 10:00', place:'יער סמוך', cap:70, taken:15, e:'🌳', c:'#5d6b3b'},
+];
+let filter = 'הכל';
+function renderEvents(){
+  $('#events').innerHTML = events.filter(ev => filter==='הכל' || ev.cat===filter).map(ev => {
+    const i = events.indexOf(ev), full = ev.taken >= ev.cap, left = ev.cap - ev.taken;
+    return `<div class="event">
+      <div class="top" style="background:${ev.c}"><div class="date"><b>${ev.d}</b>${ev.m}</div><div class="emoji">${ev.e}</div></div>
+      <div class="body"><span class="tag">${ev.cat}</span><h3>${ev.t}</h3>
+        <div class="meta">🕒 ${ev.time} · 📍 ${ev.place}</div>
+        <div class="spots"><div style="width:${ev.taken/ev.cap*100}%"></div></div>
+        <div class="foot"><span>${full ? 'אין מקומות פנויים' : `נותרו ${left} מקומות`}</span>
+        <button class="btn btn-amber" ${full?'disabled':''} onclick="register(${i})">${full?'מלא':'הרשמה'}</button></div>
+      </div></div>`;
+  }).join('');
+}
+$('#filters').addEventListener('click', e => {
+  if (!e.target.dataset.f) return;
+  document.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
+  e.target.classList.add('active'); filter = e.target.dataset.f; renderEvents();
+});
+function register(i){
+  const ev = events[i];
+  openModal(`<div class="big">${ev.e}</div><h3>הרשמה: ${ev.t}</h3>
+    <p style="color:var(--muted)">${ev.time} · ${ev.place}</p>
+    <form onsubmit="event.preventDefault();confirmReg(${i})">
+      <div class="field" style="grid-template-columns:1fr"><input required placeholder="שם מלא"></div>
+      <div class="field" style="grid-template-columns:1fr"><select><option>דייר/ת בבית</option><option>בוגר/ת</option><option>מתנדב/ת</option><option>אורח/ת</option></select></div>
+      <button class="btn btn-amber" style="width:100%;justify-content:center">אישור הרשמה</button></form>`);
+}
+function confirmReg(i){ events[i].taken++; renderEvents(); closeModal(); toast('🎉 נרשמת בהצלחה! נתראה ב' + events[i].t); }
+renderEvents();
+
+/* donation */
+const levels = [
+  {a:50, txt:'ארוחת שבת חמה לחייל אחד'},
+  {a:100, txt:'ארוחות שבת לשני חיילים'},
+  {a:180, txt:'חי – ערכת היגיינה וכביסה לחודש'},
+  {a:360, txt:'מעיל חורף איכותי לחייל בודד'},
+  {a:500, txt:'סל מזון חודשי מלא לחייל'},
+  {a:1000, txt:'שבוע מגורים מלא בבית יהונתן'},
+];
+let monthly = true, amount = 180;
+function impactText(a){
+  let best = levels[0]; levels.forEach(l => { if (a >= l.a) best = l; });
+  return a < 10 ? 'הזינו סכום של 10 ₪ לפחות' : `💚 ₪${fmt(a)}${monthly?' בחודש':''} = ${best.txt}${monthly ? ` · ₪${fmt(a*12)} בשנה` : ''}`;
+}
+function renderAmounts(){
+  $('#amounts').innerHTML = levels.map(l => `<button class="amt ${l.a===amount?'on':''}" data-a="${l.a}">₪${fmt(l.a)}<small>${monthly?'לחודש':'פעם אחת'}</small></button>`).join('');
+  $('#impact').textContent = impactText(amount);
+  $('#donateBtn').textContent = `לתרומה של ₪${fmt(amount)}${monthly?' בחודש':''}`;
+}
+$('#amounts').addEventListener('click', e => {
+  const b = e.target.closest('.amt'); if (!b) return;
+  amount = +b.dataset.a; $('#customAmt').value = ''; renderAmounts();
+});
+$('#customAmt').addEventListener('input', e => { amount = +e.target.value || 0; renderAmounts(); document.querySelectorAll('.amt').forEach(b=>b.classList.remove('on')); });
+$('#tOnce').onclick = () => { monthly = false; $('#tOnce').classList.add('on'); $('#tMonthly').classList.remove('on'); renderAmounts(); };
+$('#tMonthly').onclick = () => { monthly = true; $('#tMonthly').classList.add('on'); $('#tOnce').classList.remove('on'); renderAmounts(); };
+renderAmounts();
+
+let raised = 167340, donors = 1284;
+const GOAL = 250000;
+function renderGoal(){
+  $('#goalBar').style.width = Math.min(raised / GOAL * 100, 100) + '%';
+  $('#raised').textContent = fmt(raised); $('#donors').textContent = fmt(donors);
+}
+setTimeout(renderGoal, 300);
+
+const recent = [['רחל מחיפה',180,'לפני 2 דק׳'],['משפחת כהן',500,'לפני 9 דק׳'],['תורם אנונימי',1000,'לפני 20 דק׳'],['David from NY',360,'לפני 34 דק׳']];
+function renderRecent(){ $('#recent').innerHTML = recent.slice(0,4).map(r => `<li>❤ ${r[0]} תרם/ה ₪${fmt(r[1])} · <small style="opacity:.7">${r[2]}</small></li>`).join(''); }
+renderRecent();
+
+$('#donateBtn').onclick = () => {
+  if (amount < 10) return toast('נא להזין סכום של 10 ₪ לפחות');
+  const name = $('#anon').checked ? 'תורם אנונימי' : ($('#dName').value.trim() || 'תורם אנונימי');
+  raised += amount; donors++; renderGoal();
+  recent.unshift([name, amount, 'עכשיו']); renderRecent();
+  openModal(`<div class="big">🎉</div><h3 style="text-align:center">תודה, ${name}!</h3>
+    <p style="text-align:center;color:var(--muted)">התרומה שלך ע״ס <b style="color:var(--navy)">₪${fmt(amount)}${monthly?' בחודש':''}</b> נקלטה בהדמיה.<br>${impactText(amount).replace('💚 ','')}</p>
+    <p style="text-align:center;font-size:.85rem;color:var(--muted)">באתר האמיתי כאן יופיע מעבר לדף סליקה מאובטח וקבלה לפי סעיף 46.</p>
+    <button class="btn btn-navy" style="width:100%;justify-content:center" onclick="closeModal()">סגירה</button>`);
+};
+
+/* wishlist */
+const wishes = [
+  {e:'🧥', t:'מעילי חורף', need:100, got:64, price:360},
+  {e:'🥾', t:'נעלי ריצה', need:40, got:31, price:420},
+  {e:'🛏️', t:'מצעים ושמיכות', need:60, got:22, price:250},
+  {e:'💻', t:'מחשב נייד לחדר לימוד', need:5, got:2, price:2500},
+];
+function renderWishes(){
+  $('#wishlist').innerHTML = wishes.map((w,i) => `<div class="wish-item"><span class="e">${w.e}</span>
+    <div class="t"><b>${w.t}</b><small>${w.got}/${w.need} · ₪${fmt(w.price)} ליחידה</small></div>
+    <button onclick="giveWish(${i})" ${w.got>=w.need?'disabled':''}>${w.got>=w.need?'הושלם ✓':'לתרום'}</button></div>`).join('');
+}
+function giveWish(i){
+  const w = wishes[i]; amount = w.price; monthly = false;
+  $('#tOnce').click(); $('#customAmt').value = w.price; renderAmounts();
+  document.querySelectorAll('.amt').forEach(b=>b.classList.remove('on'));
+  w.got++; renderWishes();
+  toast(`${w.e} נבחר: ${w.t} – ₪${fmt(w.price)}. השלימו את התרומה בטופס`);
+  document.querySelector('.panel').scrollIntoView({behavior:'smooth', block:'center'});
+}
+renderWishes();
+
+/* volunteer */
+function openVolunteer(){
+  openModal(`<div class="big">🙌</div><h3>הצטרפות למתנדבים</h3>
+    <form onsubmit="event.preventDefault();closeModal();toast('✓ תודה! רכזת המתנדבים תחזור אליך (הדמיה)')">
+      <div class="field" style="grid-template-columns:1fr"><input required placeholder="שם מלא"></div>
+      <div class="field" style="grid-template-columns:1fr"><input required placeholder="טלפון" type="tel"></div>
+      <div class="field" style="grid-template-columns:1fr"><select><option>בישול לשבת</option><option>משפחה מאמצת</option><option>הסעות</option><option>מנטורינג</option></select></div>
+      <button class="btn btn-amber" style="width:100%;justify-content:center">שליחה</button></form>`);
+}
+
+/* stories slider */
+const slides = document.querySelectorAll('.slide'); let cur = 0;
+$('#dots').innerHTML = [...slides].map((_,i)=>`<button class="${i?'':'on'}" aria-label="סיפור ${i+1}" onclick="go(${i})"></button>`).join('');
+function go(i){ slides[cur].classList.remove('on'); $('#dots').children[cur].classList.remove('on'); cur = i; slides[cur].classList.add('on'); $('#dots').children[cur].classList.add('on'); }
+setInterval(() => go((cur+1) % slides.length), 6000);
+
+/* modal / toast */
+function openModal(html){ $('#modalBody').innerHTML = html; $('#modal').classList.add('open'); }
+function closeModal(){ $('#modal').classList.remove('open'); }
+let tt; function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(tt); tt=setTimeout(()=>t.classList.remove('show'),3200); }
+document.querySelectorAll('#menu a').forEach(a => a.onclick = () => $('#menu').classList.remove('open'));
+</script>
+</body>
+</html>
