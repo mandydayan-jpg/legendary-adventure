@@ -239,6 +239,45 @@ body.canfs:not(.isfs) #fsBtn{display:block}
 #dead{display:none;background:radial-gradient(ellipse at center,rgba(90,0,0,.55),rgba(20,0,0,.92))}
 #dead h2{font-size:clamp(32px,9vw,52px);font-weight:900;color:#ff453a;text-shadow:0 4px 30px rgba(255,0,0,.5)}
 body.isdead #dead{display:flex}
+/* ===== משחק עם חברים ===== */
+.startBtns{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
+.bigBtn.alt{background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.25);box-shadow:none}
+#mp{display:none;z-index:22;background:radial-gradient(ellipse at 50% 30%,rgba(40,48,58,.96),rgba(5,6,8,.98))}
+body.mpopen #mp{display:flex}
+#mp h2{font-size:24px;font-weight:900}
+.mpCols{display:flex;flex-wrap:wrap;gap:14px 28px;justify-content:center;align-items:flex-start;max-width:760px}
+.mpCol{display:flex;flex-direction:column;gap:9px;align-items:stretch;min-width:250px}
+.mpCol[hidden]{display:none}
+#mp input[type=text]{font:inherit;font-size:16px;padding:10px 12px;border-radius:12px;border:1px solid rgba(255,255,255,.22);
+  background:rgba(255,255,255,.08);color:#fff;text-align:center;-webkit-user-select:text;user-select:text;outline:none;min-width:0;flex:1}
+#mp .row{display:flex;gap:8px}
+.btn2{padding:10px 16px;border-radius:12px;font-weight:800;font-size:15px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.22);white-space:nowrap}
+.btn2.pri{background:linear-gradient(180deg,#ffb340,#ff7a00);color:#1a0d00;border:0}
+.btn2[disabled]{opacity:.45}
+#mpRoom{font-size:14px;display:flex;align-items:center;gap:10px;justify-content:center}
+#mpRoom b{font:900 28px/1 ui-monospace,Menlo,monospace;color:#ffd60a;letter-spacing:4px;direction:ltr}
+#mpCal{display:flex;gap:12px;align-items:center;justify-content:center}
+#selfie{display:none;width:78px;height:78px;border-radius:50%;object-fit:cover;transform:scaleX(-1);background:#222;border:2px solid rgba(255,255,255,.25)}
+#mpSwatch{width:78px;height:78px;border-radius:50%;border:2px solid rgba(255,255,255,.3);flex:none;display:flex;align-items:center;justify-content:center;
+  font-size:11px;text-align:center;line-height:1.2;background:repeating-linear-gradient(45deg,#333 0 6px,#2a2a2a 6px 12px)}
+#mpCal .calBtns{display:flex;flex-direction:column;gap:6px;font-size:12px}
+#mpCal label{display:flex;align-items:center;gap:6px;opacity:.8}
+#mpColor{width:34px;height:26px;border:0;padding:0;background:none}
+#mpList{list-style:none;display:flex;flex-direction:column;gap:4px;font-size:14px}
+.plRow{display:flex;align-items:center;gap:8px}
+.dotc{width:13px;height:13px;border-radius:50%;border:1px solid rgba(255,255,255,.55);flex:none;background:#555}
+#mpStatus{font-size:13px;color:#ffd0c8;min-height:1.2em;max-width:520px}
+#mpBack{font-size:13px;opacity:.6;text-decoration:underline}
+#board{position:absolute;top:calc(var(--st) + 108px);right:calc(var(--sr) + 12px);padding:6px 10px;font-size:12px;direction:rtl;display:none;min-width:118px;max-width:44vw}
+body.mpmode #board{display:block}
+body.mpmode #hitBtn{display:none}
+#board .plRow{justify-content:space-between;gap:10px;padding:2px 0}
+#board .plRow span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+#board .plRow b{font-family:ui-monospace,Menlo,monospace;color:#ffd60a}
+#board .plRow.me{font-weight:800}
+#board .plRow.out{opacity:.4}
+#deadNote{font-size:15px;opacity:.8}
+
 /* מסכים נמוכים לרוחב – חייב להופיע אחרי הכללים הרגילים */
 @media (orientation:landscape) and (max-height:520px){
   .overlay{gap:9px;padding:12px 24px}
@@ -247,6 +286,8 @@ body.isdead #dead{display:flex}
   #start ul{columns:2;column-gap:28px;font-size:12px;line-height:1.7}
   .bigBtn{padding:11px 44px;font-size:19px}
   #win h2,#dead h2{font-size:40px}
+  #mp h2{font-size:19px}
+  .mpCol{gap:7px}
 }
 </style>
 
@@ -306,6 +347,7 @@ body.isdead #dead{display:flex}
     <div id="scoreBar"><div id="scoreFill"></div></div>
   </div>
   <button id="fsBtn" class="glass">⛶ מסך מלא</button>
+  <div id="board" class="glass"></div>
   <div id="aiChip" class="glass loading"><span class="dot"></span><span id="aiTxt">AI נטען…</span></div>
 
   <button id="hitBtn" class="glass">דמה פגיעה</button>
@@ -331,15 +373,51 @@ body.isdead #dead{display:flex}
     <li>⟳ כפתור RELOAD – טעינת מחסנית</li>
     <li>🩸 "דמה פגיעה" – בדיקת אפקט הפגיעה</li>
   </ul>
-  <button id="startBtn" class="bigBtn" disabled>טוען…</button>
+  <div class="startBtns">
+    <button id="startBtn" class="bigBtn" disabled>טוען…</button>
+    <button id="mpBtn" class="bigBtn alt">👥 משחק עם חברים</button>
+  </div>
   <div id="startErr"></div>
   <div class="small">נדרשת הרשאת מצלמה · הזיהוי מתבצע בטלפון בלבד – שום תמונה לא נשלחת · מומלץ להגביר ווליום</div>
 </div>
 
 <div id="dead" class="overlay">
   <h2>נפגעת אנושות</h2>
+  <div id="deadNote"></div>
   <div id="deadStats"></div>
   <button id="respawnBtn" class="bigBtn">משחק חדש</button>
+</div>
+
+<!-- משחק עם חברים: חדר, צילום חולצה (לזיהוי במי יורים), רשימת שחקנים -->
+<div id="mp" class="overlay">
+  <h2>👥 משחק עם חברים</h2>
+  <div class="mpCols">
+    <div class="mpCol" id="mpJoinCol">
+      <input type="text" id="mpName" maxlength="12" placeholder="השם שלך" autocomplete="off">
+      <button id="mpCreate" class="btn2 pri">צור חדר חדש</button>
+      <div class="row">
+        <input type="text" id="mpCode" inputmode="numeric" maxlength="4" placeholder="קוד חדר" autocomplete="off">
+        <button id="mpJoin" class="btn2">הצטרף</button>
+      </div>
+    </div>
+    <div class="mpCol" id="mpRoomCol" hidden>
+      <div id="mpRoom">חדר <b id="mpRoomCode">----</b><button id="mpShare" class="btn2">📤 הזמן</button></div>
+      <div id="mpCal">
+        <video id="selfie" playsinline muted autoplay></video>
+        <div id="mpSwatch">צבע<br>החולצה</div>
+        <div class="calBtns">
+          <button id="mpShoot" class="btn2">📸 צלם את החולצה שלי</button>
+          <label>או בחרו צבע: <input type="color" id="mpColor" value="#888888"></label>
+        </div>
+      </div>
+    </div>
+    <div class="mpCol" id="mpListCol" hidden>
+      <ul id="mpList"></ul>
+      <button id="mpGo" class="bigBtn" disabled>יאללה לקרב</button>
+    </div>
+  </div>
+  <div id="mpStatus"></div>
+  <button id="mpBack">חזרה</button>
 </div>
 
 <div id="rotate" class="overlay">
@@ -350,7 +428,7 @@ body.isdead #dead{display:flex}
 </div>
 
 <div id="win" class="overlay">
-  <h2>ניצחת! 🏆</h2>
+  <h2 id="winTitle">ניצחת! 🏆</h2>
   <div id="winStats"></div>
   <button id="againBtn" class="bigBtn">משחק חדש</button>
 </div>
@@ -405,6 +483,13 @@ const CONFIG = {
   FIRE_COOLDOWN: 0.11,   // שניות בין יריות (חצי־אוטומטי)
   RELOAD_TIME: 1.7,      // שניות
   HIT_POINTS: 100,       // נקודות לכל פגיעה באדם
+  // משחק עם חברים (WebRTC ישיר בין הטלפונים דרך PeerJS – בלי שרת משלנו)
+  PEERJS_URL: 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js',
+  ROOM_PREFIX: 'arstrike-v1-',
+  HIT_DAMAGE: 20,        // נזק לשחקן שנפגע
+  HEAD_DAMAGE: 35,       // נזק בפגיעת ראש
+  RESPAWN_TIME: 5,       // שניות עד חזרה לקרב אחרי "מוות"
+  COLOR_MATCH: 32,       // מרחק צבע מקסימלי (Lab) כדי לזהות שחקן לפי החולצה
   WIN_SCORE: 300,        // ניקוד לניצחון
   // זיהוי אנשים – MediaPipe Object Detector (EfficientDet-Lite0), רץ מקומית בטלפון
   VISION_URL: 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/vision_bundle.mjs',
@@ -1027,7 +1112,12 @@ function fire() {
 
   // האם הכוונת (מרכז המסך) נמצאת על אדם שזוהה?
   const hit = aimAt(window.innerWidth / 2, window.innerHeight / 2);
-  if (hit) registerHit(hit);
+  if (hit && MP.on) {
+    // משחק עם חברים: מזהים במי ירינו לפי צבע החולצה
+    const who = identify(hit.tg);
+    if (who) registerHit(hit, who);
+    else { floatText('לא זוהה שחקן', window.innerWidth / 2, window.innerHeight / 2 - 34, false, true); Sfx.dry(); }
+  } else if (hit) registerHit(hit);
 
   hideTip();
 }
@@ -1056,22 +1146,44 @@ function updateReload(dt) {
   }
 }
 
-function takeHit() {
+// opts = { dmg, by } – במשחק עם חברים: נזק ושם היורה
+function takeHit(opts = {}) {
   if (!state.started || state.dead || state.won) return;
-  const dmg = Math.round(rand(12, 24));
+  const dmg = opts.dmg || Math.round(rand(12, 24));
+  if (opts.by) toast(`נפגעת ע"י ${opts.by}!`);
   state.hp = Math.max(0, state.hp - dmg);
   updateHP();
   restartAnim($('hitFx')); restartAnim($('bloodFx'));
+  if (MP.on) MP.sendHp();
   const w = $('world'); w.classList.remove('shake'); void w.offsetWidth; w.classList.add('shake');
   Sfx.hit(); vibrate([90, 40, 160]);
   springs.rz[1] += rand(-7, 7); springs.py[1] -= 0.6; springs.rx[1] -= 2; springs.px[1] += rand(-0.5, 0.5);
   if (state.hp <= 0) {
     state.dead = true; state.reloading = false;
     $('deadStats').innerHTML = statsHtml();
-    setTimeout(() => document.body.classList.add('isdead'), 550);
+    if (MP.on) {
+      // במשחק עם חברים "מוות" הוא זמני – חוזרים לקרב אחרי כמה שניות, הניקוד נשמר
+      $('respawnBtn').style.display = 'none';
+      let left = CONFIG.RESPAWN_TIME;
+      const tick = () => {
+        $('deadNote').textContent = (opts.by ? `נפגעת ע"י ${opts.by} · ` : '') + `חוזרים לקרב בעוד ${left}…`;
+        if (left-- <= 0) { respawnMp(); return; }
+        setTimeout(tick, 1000);
+      };
+      tick();
+    } else { $('respawnBtn').style.display = ''; $('deadNote').textContent = ''; }
+    setTimeout(() => { if (state.dead) document.body.classList.add('isdead'); }, 550);
   }
 }
-function newGame() {
+function respawnMp() {
+  if (!state.dead) return;
+  state.dead = false; state.hp = 100; state.ammo = CONFIG.MAG_SIZE; state.slideLocked = false; state.slideT = 9;
+  document.body.classList.remove('isdead'); updateHP(); updateAmmo(); Sfx.rack();
+  MP.sendHp();
+}
+function newGame(fromNet) {
+  if (MP.on && fromNet !== true) MP.send({ t: 'newgame' });
+  if (MP.on) { MP.players.forEach(p => { p.score = 0; p.hp = 100; }); MP.renderBoard(); }
   state.hp = 100; state.ammo = CONFIG.MAG_SIZE; state.dead = false; state.won = false;
   state.slideLocked = false; state.slideT = 9; state.reloading = false;
   state.score = 0; state.hits = 0; state.shots = 0; state.startTime = state.time;
@@ -1083,8 +1195,8 @@ function newGame() {
 }
 
 /* ---------- ניקוד וניצחון ---------- */
-// aim = { tg, head } – המטרה שבכוונת (ראו aimAt)
-function registerHit(aim) {
+// aim = { tg, head } – המטרה שבכוונת (ראו aimAt); who = השחקן שנפגע (במשחק עם חברים)
+function registerHit(aim, who) {
   const cx = window.innerWidth / 2, cy = window.innerHeight / 2, now = performance.now();
   const drops = Array.from({ length: 7 }, () => ({ a: rand(0, 6.28), d: rand(8, 26), r: rand(1.5, 4) }));
   const { tg, head } = aim;
@@ -1093,16 +1205,25 @@ function registerHit(aim) {
   state.score += CONFIG.HIT_POINTS; state.hits++; state.lastHitAt = now;
   updateScore(true);
   const hm = $('hitmarker'); hm.classList.toggle('head', head); restartAnim(hm);
-  floatText(head ? 'HEADSHOT +' + CONFIG.HIT_POINTS : '+' + CONFIG.HIT_POINTS, cx, cy - 34, head);
+  floatText((head ? 'HEADSHOT +' : '+') + CONFIG.HIT_POINTS + (who ? ' ' + who.name : ''), cx, cy - 34, head);
   Sfx.hitMarker(head);
   setTimeout(() => vibrate([30, 30, 70]), 60);
-  if (state.score >= CONFIG.WIN_SCORE) { state.won = true; setTimeout(win, 700); }
+  if (who) { tg.who = who; tg.whoT = now; MP.reportHit(who, head); }
+  if (state.score >= CONFIG.WIN_SCORE) {
+    state.won = true;
+    if (MP.on) MP.send({ t: 'win', id: MP.me.id });
+    setTimeout(() => win(MP.on ? MP.me.id : null), 700);
+  }
 }
-function win() {
-  state.reloading = false;
-  $('winStats').innerHTML = statsHtml();
+function win(winnerId) {
+  state.reloading = false; state.won = true;
+  const mine = !winnerId || winnerId === MP.me.id;
+  const wn = winnerId && MP.players.get(winnerId);
+  $('winTitle').textContent = mine ? 'ניצחת! 🏆' : `${wn ? wn.name : 'שחקן אחר'} ניצח 🏆`;
+  $('winStats').innerHTML = statsHtml() + (MP.on ? MP.boardHtml() : '');
+  document.body.classList.remove('isdead');
   document.body.classList.add('iswon');
-  Sfx.win(); vibrate([60, 60, 60, 60, 200]);
+  if (mine) { Sfx.win(); vibrate([60, 60, 60, 60, 200]); } else { Sfx.hit(); vibrate(300); }
 }
 function statsHtml() {
   const secs = Math.max(0, state.time - state.startTime);
@@ -1117,8 +1238,9 @@ function updateScore(bump) {
   if (bump) restartAnim2($('scoreBox'), 'bump');
 }
 function restartAnim2(el, cls) { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
-function floatText(txt, x, y, head) {
+function floatText(txt, x, y, head, dim) {
   const el = document.createElement('div'); el.className = 'floatScore' + (head ? ' head' : '');
+  if (dim) { el.style.color = '#ccc'; el.style.fontSize = '17px'; }
   el.textContent = txt; el.style.left = x + 'px'; el.style.top = y + 'px';
   document.body.appendChild(el); setTimeout(() => el.remove(), 1050);
 }
@@ -1609,7 +1731,8 @@ function drawDetections(dt) {
     dctx.stroke();
     // תווית
     dctx.shadowBlur = 0;
-    const name = tg.kind === 'hand' ? 'HAND' : 'TARGET';
+    if (MP.on && isLock && (!tg.whoT || now - tg.whoT > 250)) { tg.who = identify(tg); tg.whoT = now; }
+    const name = MP.on && tg.who ? tg.who.name : tg.kind === 'hand' ? 'HAND' : 'TARGET';
     const label = `${name} ${Math.round(tg.score * 100)}%` + (tg.hits.length ? `  ✕${tg.hits.length}` : '');
     dctx.font = 'bold 12px ui-monospace,Menlo,monospace';
     dctx.direction = 'ltr'; dctx.textAlign = 'left';          // הדף RTL – הטקסט בקנבס LTR
@@ -1655,6 +1778,325 @@ function runVision(now) {
     if (tasks[k].update(now)) { visionTurn = k + 1; return; }
   }
 }
+
+/* =====================================================================
+   7ג. משחק עם חברים – חדר משותף, זיהוי במי יורים לפי צבע החולצה
+   ---------------------------------------------------------------------
+   • רשת: PeerJS (WebRTC). המארח יוצר חדר עם קוד בן 4 ספרות; השאר מתחברים אליו,
+     והוא מעביר את ההודעות לכולם (טופולוגיית כוכב). שרת האיתות הציבורי של PeerJS
+     רק מחבר בין הטלפונים – התוכן עובר ישירות ביניהם.
+     לבדיקה עם שרת מקומי: ?peerHost=localhost&peerPort=9000&peerPath=/myapp
+   • זיהוי: כל שחקן מצלם את החולצה שלו במצלמה הקדמית (או בוחר צבע ידנית).
+     כשיורים באדם, דוגמים את צבע החזה שלו בתמונה ומשווים לצבעי השחקנים בחדר.
+   ===================================================================== */
+function srgbToLab(r, g, b) {
+  const f = c => { c /= 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+  const R = f(r), G = f(g), B = f(b);
+  const h = t => t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116;
+  const X = h((R * 0.4124 + G * 0.3576 + B * 0.1805) / 0.95047), Y = h(R * 0.2126 + G * 0.7152 + B * 0.0722),
+        Z = h((R * 0.0193 + G * 0.1192 + B * 0.9505) / 1.08883);
+  return [116 * Y - 16, 500 * (X - Y), 200 * (Y - Z)];
+}
+const median = a => { const s = Float64Array.from(a).sort(); return s.length ? s[s.length >> 1] : 0; };
+// מרחק צבע: משקל נמוך לבהירות (תאורה משתנה בין מצלמות), משקל מלא לגוון
+const colorDist = (a, b) => Math.hypot((a[0] - b[0]) * 0.45, a[1] - b[1], a[2] - b[2]);
+const hexToRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const rgbToHex = (r, g, b) => '#' + [r, g, b].map(v => Math.round(clamp(v, 0, 255)).toString(16).padStart(2, '0')).join('');
+const polyBox = P => { const xs = P.map(p => p.x), ys = P.map(p => p.y);
+  return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) }; };
+// דגימת צבע חציוני מתוך מצולע בקנבס
+function sampleColor(ctx, cw, ch, poly) {
+  const r = polyBox(poly);
+  const x0 = clamp(Math.floor(r.x), 0, cw - 1), y0 = clamp(Math.floor(r.y), 0, ch - 1);
+  const x1 = clamp(Math.ceil(r.x + r.w), 0, cw), y1 = clamp(Math.ceil(r.y + r.h), 0, ch);
+  const w = x1 - x0, h = y1 - y0; if (w < 2 || h < 2) return null;
+  const d = ctx.getImageData(x0, y0, w, h).data, L = [], A = [], B = [];
+  let rs = 0, gs = 0, bs = 0, n = 0;
+  const step = Math.max(1, Math.floor(Math.sqrt(w * h / 500)));
+  for (let y = 0; y < h; y += step) for (let x = 0; x < w; x += step) {
+    if (!inPoly(x0 + x + 0.5, y0 + y + 0.5, poly)) continue;
+    const o = (y * w + x) * 4, lab = srgbToLab(d[o], d[o + 1], d[o + 2]);
+    L.push(lab[0]); A.push(lab[1]); B.push(lab[2]); rs += d[o]; gs += d[o + 1]; bs += d[o + 2]; n++;
+  }
+  if (n < 6) return null;
+  return { lab: [median(L), median(A), median(B)], hex: rgbToHex(rs / n, gs / n, bs / n) };
+}
+// אזור החזה של אדם: בין הכתפיים ולמטה (או החלק העליון-אמצעי של התיבה)
+function chestRegion(lm, box) {
+  const ok = i => lm && lm[i] && lm[i].v > 0.5;
+  if (ok(11) && ok(12)) {
+    const a = lm[11], b = lm[12], sw = Math.hypot(a.x - b.x, a.y - b.y);
+    const ix = (b.x - a.x) * 0.18, iy = (b.y - a.y) * 0.18;
+    const A = { x: a.x + ix, y: a.y + iy + sw * 0.08 }, B = { x: b.x - ix, y: b.y - iy + sw * 0.08 };
+    let C, D;
+    if (ok(23) && ok(24)) {
+      const k = 0.55;   // עד קצת יותר ממחצית הדרך לירכיים
+      D = { x: lerp(A.x, lm[23].x, k), y: lerp(A.y, lm[23].y, k) }; C = { x: lerp(B.x, lm[24].x, k), y: lerp(B.y, lm[24].y, k) };
+    } else { D = { x: A.x, y: A.y + sw * 0.7 }; C = { x: B.x, y: B.y + sw * 0.7 }; }
+    return [A, B, C, D];
+  }
+  if (box) return [{ x: box.x + box.w * 0.32, y: box.y + box.h * 0.24 }, { x: box.x + box.w * 0.68, y: box.y + box.h * 0.24 },
+                   { x: box.x + box.w * 0.68, y: box.y + box.h * 0.46 }, { x: box.x + box.w * 0.32, y: box.y + box.h * 0.46 }];
+  return null;
+}
+// יד → האדם שהיא שייכת לו (שלד/תיבה שמכילים אותה)
+function personFor(tg) {
+  if (tg.kind !== 'hand') return tg;
+  const cx = tg.x + tg.w / 2, cy = tg.y + tg.h / 2;
+  return Tracker.targets.find(p => p.kind !== 'hand' && cx > p.x && cx < p.x + p.w && cy > p.y && cy < p.y + p.h) || null;
+}
+function shirtOf(tg) {
+  const p = personFor(tg); if (!p || !Frame.grab()) return null;
+  const poly = chestRegion(p.kind === 'pose' ? p.lm : null, p); if (!poly) return null;
+  const sx = Frame.canvas.width / window.innerWidth, sy = Frame.canvas.height / window.innerHeight;
+  return sampleColor(Frame.ctx, Frame.canvas.width, Frame.canvas.height, poly.map(q => ({ x: q.x * sx, y: q.y * sy })));
+}
+// במי יורים? השחקן (לא אני, לא "מת") שצבע החולצה שלו הכי קרוב
+function identify(tg) {
+  const s = shirtOf(tg); if (!s) return null;
+  const others = [...MP.players.values()].filter(p => p.id !== MP.me.id && p.lab && p.hp > 0);
+  let best = null, bd = Infinity;
+  for (const p of others) { const d = colorDist(s.lab, p.lab); if (d < bd) { bd = d; best = p; } }
+  const lim = others.length === 1 ? CONFIG.COLOR_MATCH * 1.4 : CONFIG.COLOR_MATCH;
+  return bd < lim ? best : null;
+}
+
+const MP = {
+  on: false, peer: null, isHost: false, code: '', conns: [], hostConn: null,
+  me: { id: 'me', name: '', lab: null, hex: '#888888', score: 0, hp: 100 },
+  players: new Map(),
+  pub: p => ({ id: p.id, name: p.name, lab: p.lab, hex: p.hex, score: p.score, hp: p.hp }),
+  async loadLib() {
+    if (window.Peer || (window.peerjs && window.peerjs.Peer)) return;
+    await new Promise((res, rej) => {
+      const sc = document.createElement('script'); sc.src = CONFIG.PEERJS_URL; sc.onload = res; sc.onerror = rej;
+      document.head.appendChild(sc);
+    });
+  },
+  peerOpts() {
+    const q = new URLSearchParams(location.search), o = { debug: 0 };
+    if (q.get('peerHost')) { o.host = q.get('peerHost'); o.port = +q.get('peerPort') || 9000; o.path = q.get('peerPath') || '/'; o.secure = q.get('peerSecure') === '1'; }
+    return o;
+  },
+  openPeer(id) {
+    const P = window.Peer || window.peerjs.Peer;
+    return new Promise((res, rej) => {
+      const pr = id ? new P(id, this.peerOpts()) : new P(this.peerOpts());
+      const to = setTimeout(() => { rej({ type: 'timeout' }); try { pr.destroy(); } catch (e) {} }, 15000);
+      pr.on('open', () => { clearTimeout(to); res(pr); });
+      pr.on('error', e => { clearTimeout(to); rej(e); });
+    });
+  },
+  async create(name) {
+    await this.loadLib();
+    for (let i = 0; i < 6; i++) {
+      const code = String(Math.floor(1000 + Math.random() * 9000));
+      try { this.peer = await this.openPeer(CONFIG.ROOM_PREFIX + code); this.code = code; break; }
+      catch (e) { if (e.type !== 'unavailable-id') throw e; }
+    }
+    if (!this.peer) throw { type: 'unavailable-id' };
+    this.isHost = true; this.afterOpen(name);
+    this.peer.on('connection', conn => this.setupConn(conn));
+    this.broadcastRoster();
+  },
+  async join(name, code) {
+    await this.loadLib();
+    this.peer = await this.openPeer();
+    this.code = code; this.isHost = false; this.afterOpen(name);
+    await new Promise((res, rej) => {
+      const conn = this.peer.connect(CONFIG.ROOM_PREFIX + code, { reliable: true, serialization: 'json' });
+      const to = setTimeout(() => rej({ type: 'timeout' }), 15000);
+      this.peer.on('error', e => { clearTimeout(to); rej(e); });
+      conn.on('open', () => { clearTimeout(to); this.hostConn = conn; conn.send({ t: 'hello', p: this.pub(this.me) }); res(); });
+      conn.on('data', m => this.onMsg(m, conn));
+      conn.on('close', () => { if (this.on) { toast('החיבור למארח החדר נותק'); setMpStatus('החיבור למארח נותק'); } });
+    });
+  },
+  afterOpen(name) {
+    this.on = true; this.me.id = this.peer.id; this.me.name = name;
+    this.players.clear(); this.players.set(this.me.id, this.me);
+    this.peer.on('disconnected', () => { try { this.peer.reconnect(); } catch (e) {} });
+  },
+  setupConn(conn) {
+    this.conns.push(conn);
+    conn.on('data', m => this.onMsg(m, conn));
+    conn.on('close', () => {
+      this.conns = this.conns.filter(c => c !== conn);
+      const p = conn.playerId && this.players.get(conn.playerId);
+      if (p) { this.players.delete(p.id); toast(`${p.name} יצא מהחדר`); this.broadcastRoster(); }
+    });
+  },
+  broadcast(msg, except) { this.conns.forEach(c => { if (c !== except && c.open) c.send(msg); }); },
+  send(msg) {
+    if (!this.on) return;
+    if (this.isHost) this.broadcast(msg);
+    else if (this.hostConn && this.hostConn.open) this.hostConn.send(msg);
+  },
+  broadcastRoster() {
+    if (!this.isHost) return;
+    this.broadcast({ t: 'roster', players: [...this.players.values()].map(this.pub) });
+    this.renderBoard();
+  },
+  onMsg(m, conn) {
+    if (!m || !m.t) return;
+    const relay = () => { if (this.isHost) this.broadcast(m, conn); };
+    switch (m.t) {
+      case 'hello':
+        if (!this.isHost) return;
+        conn.playerId = m.p.id;
+        this.players.set(m.p.id, { ...m.p, score: 0, hp: 100 });
+        toast(`${m.p.name} הצטרף לחדר`);
+        this.broadcastRoster(); break;
+      case 'update': {
+        const p = this.players.get(m.p.id); if (p) Object.assign(p, { name: m.p.name, lab: m.p.lab, hex: m.p.hex });
+        if (this.isHost) this.broadcastRoster(); else this.renderBoard(); break; }
+      case 'roster':
+        if (this.isHost) return;
+        this.players.clear();
+        m.players.forEach(p => this.players.set(p.id, p.id === this.me.id ? Object.assign(this.me, { score: p.score, hp: p.hp }) : p));
+        if (!this.players.has(this.me.id)) this.players.set(this.me.id, this.me);
+        this.renderBoard(); break;
+      case 'hit': {
+        relay();
+        const from = this.players.get(m.from); if (from) from.score = (from.score || 0) + CONFIG.HIT_POINTS;
+        if (m.to === this.me.id) takeHit({ dmg: m.head ? CONFIG.HEAD_DAMAGE : CONFIG.HIT_DAMAGE, by: from ? from.name : '' });
+        this.renderBoard(); break; }
+      case 'hp': { relay(); const p = this.players.get(m.id); if (p) p.hp = m.hp; this.renderBoard(); break; }
+      case 'win': relay(); if (m.id !== this.me.id) win(m.id); break;
+      case 'newgame': relay(); newGame(true); break;
+    }
+  },
+  reportHit(who, head) {
+    this.me.score = state.score;
+    this.send({ t: 'hit', from: this.me.id, to: who.id, head: !!head });
+    this.renderBoard();
+  },
+  sendHp() { this.me.hp = state.hp; this.send({ t: 'hp', id: this.me.id, hp: state.hp }); this.renderBoard(); },
+  setMyColor(lab, hex) {
+    this.me.lab = lab; this.me.hex = hex;
+    $('mpSwatch').style.background = hex; $('mpSwatch').textContent = ''; $('mpColor').value = hex;
+    this.send({ t: 'update', p: this.pub(this.me) });
+    if (this.isHost) this.broadcastRoster(); else this.renderBoard();
+  },
+  rowsHtml(cls) {
+    return [...this.players.values()].sort((a, b) => (b.score || 0) - (a.score || 0)).map(p =>
+      `<div class="plRow${p.id === this.me.id ? ' me' : ''}${p.hp <= 0 ? ' out' : ''}"><i class="dotc" style="background:${p.lab ? p.hex : '#555'}"></i>` +
+      `<span>${escapeHtml(p.name)}${p.id === this.me.id ? ' (אני)' : ''}${p.lab ? '' : ' · בלי צבע'}</span><b>${p.score || 0}</b></div>`).join('');
+  },
+  boardHtml() { return `<div style="grid-column:1/-1;margin-top:8px;min-width:200px">${this.rowsHtml()}</div>`; },
+  renderBoard() {
+    if (!this.on) return;
+    $('board').innerHTML = this.rowsHtml();
+    $('mpList').innerHTML = this.rowsHtml();
+    $('mpGo').disabled = !this.me.lab;
+  },
+  leave() {
+    try { this.conns.forEach(c => c.close()); this.hostConn && this.hostConn.close(); this.peer && this.peer.destroy(); } catch (e) {}
+    Object.assign(this, { on: false, peer: null, isHost: false, conns: [], hostConn: null }); this.players.clear();
+    document.body.classList.remove('mpmode');
+  },
+};
+const escapeHtml = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function setMpStatus(t) { $('mpStatus').textContent = t || ''; }
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+/* ---------- צילום החולצה במצלמה הקדמית ---------- */
+let selfieStream = null;
+function stopSelfie() {
+  if (selfieStream) { selfieStream.getTracks().forEach(t => t.stop()); selfieStream = null; }
+  $('selfie').style.display = 'none'; $('selfie').srcObject = null;
+}
+async function calibrateShirt() {
+  const v = $('selfie'), btn = $('mpShoot'); btn.disabled = true; btn.textContent = 'מצלם…';
+  try {
+    selfieStream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } } });
+    v.srcObject = selfieStream; v.style.display = 'block'; await v.play().catch(() => {});
+    setMpStatus('החזיקו את הטלפון מולכם כך שרואים את הפנים ואת החולצה…');
+    await sleep(1000);
+    const cv = document.createElement('canvas'), samples = [];
+    for (let i = 0; i < 8; i++) {
+      const vw = v.videoWidth, vh = v.videoHeight; if (!vw) { await sleep(150); continue; }
+      cv.width = 256; cv.height = Math.round(256 * vh / vw);
+      const c = cv.getContext('2d', { willReadFrequently: true }); c.drawImage(v, 0, 0, cv.width, cv.height);
+      let poly = null;
+      if (PoseDet.task) {
+        try {
+          const r = PoseDet.task.detectForVideo(cv, performance.now());
+          if (r.segmentationMasks) r.segmentationMasks.forEach(m => m.close && m.close());
+          const lm = r.landmarks && r.landmarks[0];
+          if (lm) poly = chestRegion(lm.map(p => ({ x: p.x * cv.width, y: p.y * cv.height, v: p.visibility == null ? 1 : p.visibility })), null);
+        } catch (e) {}
+      }
+      // בלי שלד: אזור החזה הטיפוסי בסלפי (מתחת לפנים)
+      if (!poly) { const w = cv.width, h = cv.height; poly = [{ x: w * 0.3, y: h * 0.74 }, { x: w * 0.7, y: h * 0.74 }, { x: w * 0.7, y: h * 0.97 }, { x: w * 0.3, y: h * 0.97 }]; }
+      const smp = sampleColor(c, cv.width, cv.height, poly.map(q => ({ x: clamp(q.x, 0, cv.width), y: clamp(q.y, 0, cv.height) })));
+      if (smp) samples.push(smp);
+      await sleep(140);
+    }
+    if (!samples.length) throw new Error('no samples');
+    MP.setMyColor([0, 1, 2].map(k => median(samples.map(q => q.lab[k]))), samples[samples.length >> 1].hex);
+    setMpStatus('מעולה! זה הצבע שלפיו החברים יזהו אותך.');
+  } catch (e) {
+    console.warn(e); setMpStatus('לא הצלחנו לצלם – בחרו את צבע החולצה ידנית.');
+  } finally { stopSelfie(); btn.disabled = false; btn.textContent = '📸 צלם שוב'; }
+}
+
+/* ---------- מסך הלובי ---------- */
+function mpError(e) {
+  const t = e && e.type;
+  setMpStatus(t === 'peer-unavailable' ? 'לא נמצא חדר עם הקוד הזה.' : t === 'timeout' ? 'אין תגובה – בדקו את החיבור לאינטרנט ונסו שוב.' :
+    t === 'unavailable-id' ? 'לא הצלחנו ליצור חדר, נסו שוב.' : 'שגיאת חיבור. נסו שוב.');
+  MP.leave(); $('mpCreate').disabled = $('mpJoin').disabled = false;
+}
+function mpName() {
+  const n = $('mpName').value.trim();
+  if (!n) { setMpStatus('כתבו קודם את השם שלכם'); $('mpName').focus(); return null; }
+  localStorage.setItem('arName', n); return n;
+}
+function mpConnected() {
+  $('mpJoinCol').hidden = true; $('mpRoomCol').hidden = false; $('mpListCol').hidden = false;
+  $('mpRoomCode').textContent = MP.code; setMpStatus('צלמו את החולצה כדי שהחברים יזהו אתכם');
+  MP.renderBoard();
+}
+$('mpBtn').addEventListener('click', () => {
+  Sfx.init(); Sfx.resume();
+  document.body.classList.add('mpopen');
+  if (!$('mpName').value) $('mpName').value = localStorage.getItem('arName') || '';
+});
+$('mpBack').addEventListener('click', () => {
+  stopSelfie(); MP.leave(); document.body.classList.remove('mpopen');
+  $('mpJoinCol').hidden = false; $('mpRoomCol').hidden = true; $('mpListCol').hidden = true; setMpStatus('');
+  $('mpCreate').disabled = $('mpJoin').disabled = false;
+});
+$('mpCreate').addEventListener('click', async () => {
+  const n = mpName(); if (!n) return;
+  $('mpCreate').disabled = $('mpJoin').disabled = true; setMpStatus('יוצר חדר…');
+  try { await MP.create(n); mpConnected(); } catch (e) { mpError(e); }
+});
+$('mpJoin').addEventListener('click', async () => {
+  const n = mpName(); if (!n) return;
+  const code = $('mpCode').value.replace(/\D/g, '');
+  if (code.length !== 4) { setMpStatus('קוד החדר הוא 4 ספרות'); return; }
+  $('mpCreate').disabled = $('mpJoin').disabled = true; setMpStatus('מתחבר לחדר ' + code + '…');
+  try { await MP.join(n, code); mpConnected(); } catch (e) { mpError(e); }
+});
+$('mpShoot').addEventListener('click', calibrateShirt);
+$('mpColor').addEventListener('input', e => { const [r, g, b] = hexToRgb(e.target.value); MP.setMyColor(srgbToLab(r, g, b), e.target.value); });
+$('mpShare').addEventListener('click', async () => {
+  const url = location.origin + location.pathname + '?room=' + MP.code;
+  const text = `בוא לשחק איתי AR STRIKE – קוד חדר ${MP.code}`;
+  try { if (navigator.share) await navigator.share({ title: 'AR STRIKE', text, url }); else { await navigator.clipboard.writeText(url); toast('הקישור הועתק'); } }
+  catch (e) {}
+});
+$('mpGo').addEventListener('click', () => {
+  stopSelfie();
+  document.body.classList.remove('mpopen'); document.body.classList.add('mpmode');
+  MP.renderBoard(); onStart();
+});
+// קישור הזמנה: ?room=1234 פותח ישר את מסך ההצטרפות
+{ const room = new URLSearchParams(location.search).get('room');
+  if (room && /^\d{4}$/.test(room)) { $('mpCode').value = room; document.body.classList.add('mpopen');
+    $('mpName').value = localStorage.getItem('arName') || ''; setMpStatus('כתבו שם ולחצו "הצטרף"'); } }
 
 /* =====================================================================
    8. פריסה (מיקום האקדח לפי יחס המסך)
@@ -1828,8 +2270,8 @@ $('touch').addEventListener('pointerdown', e => { e.preventDefault(); Sfx.resume
 const onBtn = (id, fn) => $(id).addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); fn(); });
 onBtn('reloadBtn', startReload);
 onBtn('hitBtn', takeHit);
-$('respawnBtn').addEventListener('click', newGame);
-$('againBtn').addEventListener('click', newGame);
+$('respawnBtn').addEventListener('click', () => newGame());
+$('againBtn').addEventListener('click', () => newGame());
 $('startBtn').addEventListener('click', onStart);
 // מקלדת (לבדיקה במחשב): רווח = ירי, R = טעינה, H = פגיעה
 window.addEventListener('keydown', e => {
@@ -1845,7 +2287,7 @@ layout(); updateAmmo(); updateHP(); updateScore();
 Detector.load();   // מתחילים לטעון את מודל הזיהוי כבר עכשיו, כדי שיהיה מוכן בלחיצה על "התחל"
 requestAnimationFrame(frame);
 window.__gameReady = true;
-window.__game = { state, fire, startReload, takeHit, Detector, Tracker, Motion, PoseDet, HandDet, looseHits, aimAt, scene, camera, gunRoot, holdFlash: v => { flashTime = v; flash.visible = true; } };   // לדיבאג
+window.__game = { state, fire, startReload, takeHit, Detector, Tracker, Motion, PoseDet, HandDet, looseHits, aimAt, MP, identify, shirtOf, srgbToLab, scene, camera, gunRoot, holdFlash: v => { flashTime = v; flash.visible = true; } };   // לדיבאג
 $('startBtn').disabled = false; $('startBtn').textContent = 'התחל';
 </script>
 </body>
