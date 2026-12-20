@@ -1,0 +1,1140 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<!-- מניעת זום (pinch / double-tap) + תמיכה במסכים עם "חריץ" (viewport-fit=cover) -->
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#000000">
+<meta name="format-detection" content="telephone=no">
+<title>AR STRIKE — יריות במציאות רבודה</title>
+
+<style>
+/* =====================================================================
+   בסיס: מסך מלא, בלי גלילה, בלי בחירת טקסט, בלי הדגשת נגיעה
+   ===================================================================== */
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{
+  position:fixed;inset:0;width:100%;height:100%;overflow:hidden;background:#000;color:#fff;
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Heebo",Arial,sans-serif;
+  touch-action:none;                 /* אין גלילה / זום במגע */
+  overscroll-behavior:none;
+  -webkit-user-select:none;user-select:none;
+  -webkit-touch-callout:none;
+  -webkit-tap-highlight-color:transparent;
+  -webkit-text-size-adjust:100%;
+}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;touch-action:manipulation}
+
+/* שכבת "העולם" – מצלמה + תלת־ממד + כוונת. זו השכבה שרועדת בפגיעה */
+#world{position:absolute;inset:0;overflow:hidden;will-change:transform}
+#world.shake{animation:shake .48s cubic-bezier(.36,.07,.19,.97) both}
+@keyframes shake{
+  0%{transform:translate(0,0) rotate(0)}
+  10%{transform:translate(-14px,9px) rotate(-1.6deg)}
+  22%{transform:translate(12px,-11px) rotate(1.4deg)}
+  34%{transform:translate(-10px,-6px) rotate(-1deg)}
+  46%{transform:translate(9px,8px) rotate(.8deg)}
+  60%{transform:translate(-6px,3px) rotate(-.5deg)}
+  75%{transform:translate(4px,-3px) rotate(.3deg)}
+  100%{transform:translate(0,0) rotate(0)}
+}
+
+/* וידאו המצלמה האחורית על כל המסך */
+#cam{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#111}
+/* רקע חלופי אם אין מצלמה */
+#noCamBg{position:absolute;inset:0;display:none;
+  background:
+    radial-gradient(ellipse at 50% 35%,#46505c 0%,#262b31 55%,#0d0f12 100%);}
+#noCamBg::after{content:"";position:absolute;left:0;right:0;bottom:0;height:45%;
+  background:repeating-linear-gradient(90deg,rgba(255,255,255,.04) 0 2px,transparent 2px 60px),
+             linear-gradient(#1a1d21,#0b0c0e);
+  transform:perspective(400px) rotateX(55deg);transform-origin:bottom}
+body.nocam #noCamBg{display:block}
+
+/* קנבס ה-WebGL (האקדח) – שקוף, מעל הווידאו */
+#gl{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;display:block}
+
+/* אופציה: אקדח כתמונה (PNG שקוף) במקום תלת־ממד — ראו CONFIG.GUN_MODE */
+#gunImage{position:absolute;right:4%;bottom:-6%;width:62vmin;max-width:520px;display:none;
+  pointer-events:none;transform-origin:70% 90%;filter:drop-shadow(0 10px 18px rgba(0,0,0,.6))}
+
+/* הבזק אור על כל התמונה בזמן ירי */
+#flashFx{position:absolute;inset:0;pointer-events:none;opacity:0;mix-blend-mode:screen;
+  background:radial-gradient(circle at var(--fx,60%) var(--fy,60%),rgba(255,210,140,.75) 0%,rgba(255,150,60,.25) 25%,transparent 60%)}
+
+/* ===== כוונת ===== */
+#crosshair{position:absolute;left:50%;top:50%;width:0;height:0;pointer-events:none;--s:0px}
+#crosshair .ch{position:absolute;background:rgba(255,255,255,.95);
+  box-shadow:0 0 0 1px rgba(0,0,0,.55),0 0 6px rgba(0,0,0,.35);border-radius:1px}
+#crosshair .t,#crosshair .b{width:2px;height:11px;left:-1px}
+#crosshair .l,#crosshair .r{width:11px;height:2px;top:-1px}
+#crosshair .t{top:calc(-8px - var(--s) - 11px)}
+#crosshair .b{top:calc(8px + var(--s))}
+#crosshair .l{left:calc(-8px - var(--s) - 11px)}
+#crosshair .r{left:calc(8px + var(--s))}
+#crosshair .d{width:3px;height:3px;left:-1.5px;top:-1.5px;border-radius:50%}
+#crosshair.reloading{opacity:.35}
+
+/* "פגיעה" קטנה בנקודת הכוונת (אבק/ניצוץ) */
+.impact{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;pointer-events:none;
+  border-radius:50%;background:radial-gradient(circle,rgba(255,240,200,.95) 0 8%,rgba(255,170,60,.6) 18%,rgba(120,110,100,.35) 40%,transparent 70%);
+  animation:impact .35s ease-out forwards}
+@keyframes impact{from{transform:scale(.2);opacity:1}to{transform:scale(1.6);opacity:0}}
+
+/* ===== שכבת מגע לירי ===== */
+#touch{position:absolute;inset:0;z-index:5}
+
+/* ===== אפקטי פגיעה ===== */
+#hitFx{position:absolute;inset:0;pointer-events:none;z-index:8;opacity:0;
+  background:
+    radial-gradient(ellipse at center,rgba(255,0,0,0) 30%,rgba(210,0,0,.55) 62%,rgba(110,0,0,.97) 100%);}
+#hitFx.on{animation:hitFlash 1s ease-out forwards}
+@keyframes hitFlash{
+  0%{opacity:0;background-color:rgba(255,0,0,0)}
+  6%{opacity:1;background-color:rgba(255,0,0,.42)}
+  25%{opacity:1;background-color:rgba(255,0,0,.08)}
+  100%{opacity:0;background-color:rgba(255,0,0,0)}
+}
+/* כתמי דם בפינות בזמן פגיעה */
+#bloodFx{position:absolute;inset:0;pointer-events:none;z-index:8;opacity:0}
+#bloodFx.on{animation:blood 1.6s ease-out forwards}
+@keyframes blood{0%{opacity:0}8%{opacity:.9}100%{opacity:0}}
+/* דופק אדום קבוע כשה-HP נמוך */
+#lowHp{position:absolute;inset:0;pointer-events:none;z-index:7;opacity:0;transition:opacity .4s;
+  background:radial-gradient(ellipse at center,transparent 45%,rgba(150,0,0,.7) 100%)}
+body.lowhp #lowHp{opacity:1;animation:pulse 1s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:.45}50%{opacity:1}}
+
+/* ===== HUD ===== */
+#hud{position:absolute;inset:0;pointer-events:none;z-index:10;direction:ltr;
+  --st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);
+  --sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px)}
+.glass{background:linear-gradient(180deg,rgba(20,24,28,.62),rgba(8,10,12,.62));
+  border:1px solid rgba(255,255,255,.12);border-radius:12px;
+  -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);
+  box-shadow:0 4px 18px rgba(0,0,0,.35)}
+
+#hpBox{position:absolute;top:calc(var(--st) + 12px);left:calc(var(--sl) + 12px);
+  display:flex;align-items:center;gap:8px;padding:8px 12px;min-width:min(56vw,260px)}
+#hpBox .lbl{font-weight:800;font-size:13px;letter-spacing:1px;color:#ff6b5a}
+#hpBar{position:relative;flex:1;height:10px;border-radius:6px;background:rgba(255,255,255,.12);overflow:hidden}
+#hpLag{position:absolute;inset:0;width:100%;background:#fff;opacity:.55;transition:width .6s .15s ease-out}
+#hpFill{position:absolute;inset:0;width:100%;
+  background:linear-gradient(90deg,#ff3b30,#ff9f0a 55%,#34c759);background-size:260px 100%;
+  transition:width .15s ease-out}
+#hpNum{font:800 16px/1 ui-monospace,SFMono-Regular,Menlo,monospace;min-width:34px;text-align:right}
+
+#ammoBox{position:absolute;left:calc(var(--sl) + 12px);bottom:calc(var(--sb) + 14px);padding:10px 14px 10px 14px}
+#ammoTxt{display:flex;align-items:baseline;gap:4px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+#ammoCur{font-size:38px;font-weight:800;line-height:1}
+#ammoMax{font-size:18px;opacity:.7}
+#ammoCur.low{color:#ff9f0a}
+#ammoCur.empty{color:#ff453a;animation:blink .6s steps(2) infinite}
+@keyframes blink{50%{opacity:.3}}
+#pips{display:flex;gap:3px;margin-top:6px}
+.pip{width:5px;height:13px;border-radius:2px 2px 1px 1px;background:linear-gradient(#ffd27a,#c08a2a);box-shadow:0 0 0 1px rgba(0,0,0,.4)}
+.pip.spent{background:rgba(255,255,255,.14)}
+
+#reloadBtn{position:absolute;left:calc(var(--sl) + 12px);bottom:calc(var(--sb) + 112px);
+  pointer-events:auto;padding:12px 18px;border-radius:12px;font-weight:800;font-size:15px;letter-spacing:.5px;
+  overflow:hidden;--p:0}
+#reloadBtn::before{content:"";position:absolute;left:0;top:0;bottom:0;width:calc(var(--p)*100%);
+  background:linear-gradient(90deg,rgba(255,159,10,.35),rgba(255,159,10,.7))}
+#reloadBtn span{position:relative}
+#reloadBtn:active{transform:scale(.96)}
+#reloadBtn.need{border-color:#ff9f0a;animation:needReload .8s ease-in-out infinite}
+@keyframes needReload{50%{box-shadow:0 0 0 4px rgba(255,159,10,.45),0 4px 18px rgba(0,0,0,.35)}}
+
+#hitBtn{position:absolute;left:calc(var(--sl) + 12px);top:50%;transform:translateY(-50%);
+  pointer-events:auto;padding:10px 12px;border-radius:12px;font-weight:700;font-size:13px;
+  color:#ffb4ab;border-color:rgba(255,80,60,.45);direction:rtl}
+#hitBtn:active{transform:translateY(-50%) scale(.95)}
+
+#tip{position:absolute;left:50%;bottom:calc(var(--sb) + 18px);transform:translateX(-50%);
+  font-size:12px;opacity:.6;white-space:nowrap;direction:rtl;text-shadow:0 1px 3px #000;transition:opacity 1s}
+
+#toast{position:absolute;left:50%;top:calc(var(--st) + 70px);transform:translateX(-50%);z-index:30;direction:rtl;
+  padding:9px 14px;border-radius:10px;font-size:13px;max-width:90vw;text-align:center;opacity:0;transition:opacity .3s;pointer-events:none}
+#toast.show{opacity:1}
+
+/* ===== מסכי פתיחה / מוות ===== */
+.overlay{position:absolute;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:18px;padding:24px;text-align:center;direction:rtl}
+#start{background:radial-gradient(ellipse at 50% 30%,rgba(40,48,58,.92),rgba(5,6,8,.97))}
+#start h1{font-size:clamp(38px,11vw,64px);font-weight:900;letter-spacing:3px;direction:ltr;
+  background:linear-gradient(180deg,#fff,#9aa3ad);-webkit-background-clip:text;background-clip:text;color:transparent;
+  text-shadow:0 6px 30px rgba(255,140,40,.15)}
+#start h1 b{color:#ff9f0a;-webkit-text-fill-color:#ff9f0a}
+#start p{max-width:420px;line-height:1.55;opacity:.85;font-size:15px}
+#start ul{list-style:none;font-size:13px;opacity:.7;line-height:1.9}
+.bigBtn{padding:16px 54px;border-radius:16px;font-size:22px;font-weight:900;letter-spacing:1px;
+  background:linear-gradient(180deg,#ffb340,#ff7a00);color:#1a0d00;
+  box-shadow:0 10px 30px rgba(255,122,0,.4),inset 0 1px 0 rgba(255,255,255,.5)}
+.bigBtn:active{transform:scale(.96)}
+.bigBtn[disabled]{opacity:.5}
+#startErr{color:#ff8a80;font-size:13px;max-width:420px;min-height:1em;line-height:1.5}
+.small{font-size:12px;opacity:.5}
+
+#dead{display:none;background:radial-gradient(ellipse at center,rgba(90,0,0,.55),rgba(20,0,0,.92))}
+#dead h2{font-size:clamp(32px,9vw,52px);font-weight:900;color:#ff453a;text-shadow:0 4px 30px rgba(255,0,0,.5)}
+body.isdead #dead{display:flex}
+</style>
+
+<!-- Three.js נטען כמודול ES מ-CDN (קובץ אחד, ללא build). דורש חיבור אינטרנט בטעינה הראשונה. -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+
+<div id="world">
+  <!-- playsinline + muted + autoplay: חובה ב-iOS כדי שהווידאו לא ייפתח בנגן מסך מלא -->
+  <video id="cam" playsinline webkit-playsinline muted autoplay></video>
+  <div id="noCamBg"></div>
+  <canvas id="gl"></canvas>
+  <!-- אופציה: תמונת אקדח אמיתית (PNG שקוף). מוצג רק כש-CONFIG.GUN_MODE = 'image' -->
+  <img id="gunImage" alt="">
+  <div id="flashFx"></div>
+  <div id="crosshair">
+    <div class="ch t"></div><div class="ch b"></div><div class="ch l"></div><div class="ch r"></div><div class="ch d"></div>
+  </div>
+</div>
+
+<div id="touch"></div>
+
+<div id="lowHp"></div>
+<div id="hitFx"></div>
+<svg id="bloodFx" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+  <defs>
+    <radialGradient id="bg1"><stop offset="0" stop-color="#7a0000" stop-opacity=".95"/><stop offset=".6" stop-color="#9b0000" stop-opacity=".6"/><stop offset="1" stop-color="#600" stop-opacity="0"/></radialGradient>
+  </defs>
+  <g fill="url(#bg1)">
+    <ellipse cx="2" cy="8" rx="16" ry="11"/><ellipse cx="97" cy="4" rx="13" ry="9"/>
+    <ellipse cx="0" cy="92" rx="18" ry="12"/><ellipse cx="100" cy="95" rx="15" ry="13"/>
+    <ellipse cx="12" cy="3" rx="6" ry="3"/><ellipse cx="88" cy="99" rx="7" ry="4"/>
+  </g>
+</svg>
+
+<div id="hud">
+  <div id="hpBox" class="glass">
+    <div class="lbl">HP</div>
+    <div id="hpBar"><div id="hpLag"></div><div id="hpFill"></div></div>
+    <div id="hpNum">100</div>
+  </div>
+
+  <button id="hitBtn" class="glass">דמה פגיעה</button>
+
+  <button id="reloadBtn" class="glass"><span>⟳ RELOAD</span></button>
+  <div id="ammoBox" class="glass">
+    <div id="ammoTxt"><span id="ammoCur">12</span><span id="ammoMax">/ 12</span></div>
+    <div id="pips"></div>
+  </div>
+
+  <div id="tip">הקש על המסך כדי לירות</div>
+  <div id="toast" class="glass"></div>
+</div>
+
+<div id="start" class="overlay">
+  <h1>AR <b>STRIKE</b></h1>
+  <p>משחק יריות בגוף ראשון על גבי המצלמה האחורית של הטלפון. כוונו לעולם האמיתי – והקישו על המסך.</p>
+  <ul>
+    <li>👆 הקשה על המסך – ירייה</li>
+    <li>⟳ כפתור RELOAD – טעינת מחסנית</li>
+    <li>🩸 "דמה פגיעה" – בדיקת אפקט הפגיעה</li>
+  </ul>
+  <button id="startBtn" class="bigBtn" disabled>טוען…</button>
+  <div id="startErr"></div>
+  <div class="small">נדרשת הרשאת מצלמה · יש לפתוח בכתובת HTTPS · מומלץ להגביר ווליום</div>
+</div>
+
+<div id="dead" class="overlay">
+  <h2>נפגעת אנושות</h2>
+  <button id="respawnBtn" class="bigBtn">חזרה לקרב</button>
+</div>
+
+<!-- =====================================================================
+     סקריפט רגיל (לא מודול): חוסם מחוות זום/גלילה מיד עם טעינת הדף,
+     ומציג שגיאה אם Three.js לא נטען מה-CDN.
+     ===================================================================== -->
+<script>
+(function(){
+  const block = e => { if (e.cancelable) e.preventDefault(); };
+  document.addEventListener('touchmove', block, {passive:false});
+  document.addEventListener('gesturestart', block, {passive:false});   // iOS pinch
+  document.addEventListener('gesturechange', block, {passive:false});
+  document.addEventListener('dblclick', block, {passive:false});
+  document.addEventListener('contextmenu', block);                     // לחיצה ארוכה
+  let lastTouchEnd = 0;                                                // double-tap zoom
+  document.addEventListener('touchend', e => {
+    const now = Date.now();
+    if (now - lastTouchEnd < 320 && e.target.id === 'touch') block(e);
+    lastTouchEnd = now;
+  }, {passive:false});
+  document.addEventListener('wheel', e => { if (e.ctrlKey) block(e); }, {passive:false});
+
+  setTimeout(() => {
+    if (!window.__gameReady) {
+      document.getElementById('startErr').textContent =
+        'לא הצלחנו לטעון את מנוע התלת־ממד (Three.js). בדקו חיבור לאינטרנט ורעננו.';
+    }
+  }, 9000);
+})();
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+/* =====================================================================
+   הגדרות
+   ---------------------------------------------------------------------
+   GUN_MODE:
+     'procedural' – אקדח תלת־ממדי שנבנה בקוד (ברירת מחדל, ללא קבצים חיצוניים)
+     'glb'        – טעינת מודל .glb חיצוני מ-GLB_URL   (ראו loadGlbGun למטה)
+     'image'      – תמונת PNG שקופה מ-IMAGE_URL         (ראו setupImageGun למטה)
+   ===================================================================== */
+const CONFIG = {
+  GUN_MODE: 'procedural',
+  GLB_URL: './models/pistol.glb',
+  IMAGE_URL: './images/pistol.png',
+  MAG_SIZE: 12,
+  FIRE_COOLDOWN: 0.11,   // שניות בין יריות (חצי־אוטומטי)
+  RELOAD_TIME: 1.7,      // שניות
+};
+
+const $ = id => document.getElementById(id);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const rand = (a, b) => a + Math.random() * (b - a);
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+
+/* =====================================================================
+   1. SOUND — כל הצלילים מסונתזים ב-Web Audio API (אין קבצי MP3)
+   ===================================================================== */
+const Sfx = {
+  ctx: null,
+  init() {
+    if (this.ctx) return;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    const ctx = this.ctx = new AC();
+
+    this.master = ctx.createGain(); this.master.gain.value = 0.9;
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -12; comp.knee.value = 8; comp.ratio.value = 5;
+    comp.attack.value = 0.002; comp.release.value = 0.2;
+    this.master.connect(comp).connect(ctx.destination);
+
+    // רעש לבן (2 שניות) לשימוש חוזר
+    const len = ctx.sampleRate * 2;
+    this.noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = this.noiseBuf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+
+    // הד (Reverb) – תגובת דחף סינתטית שדועכת
+    const rlen = Math.floor(ctx.sampleRate * 1.9);
+    const ir = ctx.createBuffer(2, rlen, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) {
+      const ch = ir.getChannelData(c);
+      for (let i = 0; i < rlen; i++) ch[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / rlen, 3.2);
+    }
+    this.reverb = ctx.createConvolver(); this.reverb.buffer = ir;
+    this.revSend = ctx.createGain(); this.revSend.gain.value = 0.32;
+    this.revSend.connect(this.reverb).connect(this.master);
+
+    // עיוות רך – נותן "אגרוף" לירייה
+    this.shaper = ctx.createWaveShaper();
+    const n = 1024, curve = new Float32Array(n);
+    for (let i = 0; i < n; i++) { const x = i / (n - 1) * 2 - 1; curve[i] = Math.tanh(x * 3.2); }
+    this.shaper.curve = curve; this.shaper.oversample = '4x';
+    this.shotBus = ctx.createGain(); this.shotBus.gain.value = 0.85;
+    this.shaper.connect(this.shotBus);
+    this.shotBus.connect(this.master); this.shotBus.connect(this.revSend);
+  },
+  resume() { if (this.ctx && this.ctx.state !== 'running') this.ctx.resume(); },
+  noise(t, dur, dest, offset = Math.random()) {
+    const s = this.ctx.createBufferSource(); s.buffer = this.noiseBuf;
+    s.connect(dest); s.start(t, offset, dur + 0.05); return s;
+  },
+  env(t, peak, attack, decay) {
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(peak, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + attack + decay);
+    return g;
+  },
+  filter(type, freq, Q = 0.7) {
+    const f = this.ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = Q; return f;
+  },
+  tone(t, type, f0, f1, dur, vol, dest = this.master) {
+    const o = this.ctx.createOscillator(); o.type = type;
+    o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    const g = this.env(t, vol, 0.002, dur);
+    o.connect(g).connect(dest); o.start(t); o.stop(t + dur + 0.05);
+  },
+  click(t, freq, vol, dur = 0.018) {
+    const f = this.filter('bandpass', freq, 3.5);
+    const g = this.env(t, vol, 0.0008, dur);
+    this.noise(t, dur + 0.01, f); f.connect(g).connect(this.master);
+    this.tone(t, 'square', freq * 0.9, freq * 0.6, dur * 0.7, vol * 0.12);
+  },
+
+  // ירייה: "סדק" חד + גוף נמוך עם מסנן יורד + "בום" סינוס + הד + נקישת מכניזם
+  shot() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime + 0.005;
+    const crackF = this.filter('highpass', 1400);
+    const crackG = this.env(t, 1.0, 0.0008, 0.07);
+    this.noise(t, 0.12, crackF); crackF.connect(crackG).connect(this.shaper);
+
+    const bodyF = this.filter('lowpass', 7000, 0.9);
+    bodyF.frequency.setValueAtTime(7000, t);
+    bodyF.frequency.exponentialRampToValueAtTime(320, t + 0.28);
+    const bodyG = this.env(t, 1.3, 0.001, 0.34);
+    this.noise(t, 0.4, bodyF); bodyF.connect(bodyG).connect(this.shaper);
+
+    this.tone(t, 'sine', 190, 42, 0.22, 1.1, this.shaper);
+    this.tone(t, 'triangle', 95, 30, 0.3, 0.6, this.shaper);
+
+    this.click(t + 0.03, 3600, 0.22);
+    this.click(t + 0.055, 2200, 0.16);
+  },
+  dry() { if (!this.ctx) return; const t = this.ctx.currentTime; this.click(t, 3200, 0.5, 0.012); this.click(t + 0.02, 1500, 0.25); },
+  magOut() {
+    if (!this.ctx) return; const t = this.ctx.currentTime;
+    this.click(t, 2600, 0.5); this.click(t + 0.03, 1100, 0.45, 0.03);
+    const f = this.filter('bandpass', 2400, 1.2), g = this.env(t + 0.04, 0.18, 0.01, 0.12);
+    this.noise(t + 0.04, 0.15, f); f.connect(g).connect(this.master);
+  },
+  magIn() {
+    if (!this.ctx) return; const t = this.ctx.currentTime;
+    const f = this.filter('bandpass', 1800, 1), g = this.env(t, 0.2, 0.03, 0.06);
+    this.noise(t, 0.1, f); f.connect(g).connect(this.master);
+    this.click(t + 0.08, 1300, 0.9, 0.025); this.tone(t + 0.08, 'sine', 320, 110, 0.07, 0.5);
+    this.click(t + 0.105, 2900, 0.55);
+  },
+  rack() {
+    if (!this.ctx) return; const t = this.ctx.currentTime;
+    const f = this.filter('bandpass', 2600, 1.5);
+    f.frequency.setValueAtTime(1800, t); f.frequency.linearRampToValueAtTime(4200, t + 0.08);
+    const g = this.env(t, 0.35, 0.01, 0.08);
+    this.noise(t, 0.12, f); f.connect(g).connect(this.master);
+    this.click(t + 0.08, 2000, 0.8, 0.02);
+    this.click(t + 0.17, 3000, 0.7, 0.02); this.tone(t + 0.17, 'sine', 500, 180, 0.05, 0.35);
+  },
+  // פגיעה: חבטה נמוכה + רעש עמום + צפצוף "טנטון" באוזניים
+  hit() {
+    if (!this.ctx) return; const t = this.ctx.currentTime;
+    this.tone(t, 'sine', 120, 32, 0.45, 1.4);
+    this.tone(t, 'triangle', 70, 28, 0.35, 0.7);
+    const f = this.filter('lowpass', 420, 1.2), g = this.env(t, 1.1, 0.002, 0.3);
+    this.noise(t, 0.35, f); f.connect(g).connect(this.master);
+    const f2 = this.filter('bandpass', 900, 2), g2 = this.env(t, 0.35, 0.002, 0.08);
+    this.noise(t, 0.12, f2); f2.connect(g2).connect(this.master);
+    [3780, 3795].forEach(fr => {
+      const o = this.ctx.createOscillator(); o.frequency.value = fr;
+      const gg = this.ctx.createGain();
+      gg.gain.setValueAtTime(0.0001, t); gg.gain.exponentialRampToValueAtTime(0.035, t + 0.08);
+      gg.gain.exponentialRampToValueAtTime(0.0001, t + 2.2);
+      o.connect(gg).connect(this.master); o.start(t); o.stop(t + 2.3);
+    });
+  },
+};
+
+const vibrate = p => { try { navigator.vibrate && navigator.vibrate(p); } catch (e) {} };
+
+/* =====================================================================
+   2. THREE.JS — סצנה, מצלמה, תאורה
+   ===================================================================== */
+const canvas = $('gl');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setClearColor(0x000000, 0);                // רקע שקוף -> המצלמה נראית מאחור
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(50, 1, 0.01, 50);
+
+// מפת סביבה – נותנת למתכת השתקפויות אמיתיות
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+scene.add(new THREE.HemisphereLight(0xe6eeff, 0x3a3026, 0.7));
+const keyLight = new THREE.DirectionalLight(0xfff4e6, 2.6);
+keyLight.castShadow = true;
+keyLight.shadow.mapSize.set(1024, 1024);
+Object.assign(keyLight.shadow.camera, { left: -0.18, right: 0.18, top: 0.18, bottom: -0.18, near: 0.05, far: 2 });
+keyLight.shadow.bias = -0.0004; keyLight.shadow.normalBias = 0.0015;
+scene.add(keyLight, keyLight.target);
+const rimLight = new THREE.DirectionalLight(0x9fc0ff, 1.4);
+scene.add(rimLight, rimLight.target);
+
+/* היררכיית האקדח:
+     gunRoot   – מיקום על המסך + כיוון לכוונת
+       gunSway – נשימה, תנועת יד, רתיעה, אנימציית טעינה
+         gunModel – המודל עצמו (פרוצדורלי / GLB) + עוגנים לאפקטים       */
+const gunRoot = new THREE.Group();
+const gunSway = new THREE.Group();
+const gunModel = new THREE.Group();
+gunRoot.add(gunSway); gunSway.add(gunModel); scene.add(gunRoot);
+
+// עוגנים: מיקום הלוע (הבזק/עשן) ופתח הפליטה (תרמילים) – יחידות: מטרים
+const muzzleAnchor = new THREE.Object3D(); muzzleAnchor.position.set(0, 0.043, -0.158);
+const ejectAnchor = new THREE.Object3D(); ejectAnchor.position.set(0.012, 0.06, -0.035);
+gunModel.add(muzzleAnchor);
+
+// חלקים מונפשים – ממולאים ע"י buildProceduralGun או loadGlbGun
+const parts = { slide: new THREE.Group(), mag: new THREE.Group(), proc: null };
+
+/* =====================================================================
+   3. טקסטורות פרוצדורליות (Canvas)
+   ===================================================================== */
+function canvasTex(w, h, draw, srgb = true) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+// טקסטורת "גרעיני אחיזה" (stippling) לידית
+const texStipple = canvasTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#808080'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 5000; i++) {
+    const v = Math.floor(rand(40, 230)); g.fillStyle = `rgb(${v},${v},${v})`;
+    g.beginPath(); g.arc(rand(0, w), rand(0, h), rand(0.8, 2.2), 0, 7); g.fill();
+  }
+}, false);
+texStipple.wrapS = texStipple.wrapT = THREE.RepeatWrapping; texStipple.repeat.set(2, 4);
+// מתכת מוברשת לשקופית
+const texBrushed = canvasTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#7a7a7a'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 900; i++) {
+    const v = Math.floor(rand(90, 170)); g.strokeStyle = `rgba(${v},${v},${v},.5)`;
+    g.lineWidth = rand(0.4, 1.4); const y = rand(0, h);
+    g.beginPath(); g.moveTo(0, y); g.lineTo(w, y + rand(-2, 2)); g.stroke();
+  }
+}, false);
+texBrushed.wrapS = texBrushed.wrapT = THREE.RepeatWrapping;
+// הבזק לוע (כוכב)
+const texFlash = canvasTex(256, 256, (g, w, h) => {
+  const cx = w / 2, cy = h / 2;
+  g.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2 + rand(-0.2, 0.2), L = rand(60, 125), W = rand(5, 12);
+    g.save(); g.translate(cx, cy); g.rotate(a);
+    const gr = g.createLinearGradient(0, 0, L, 0);
+    gr.addColorStop(0, 'rgba(255,240,200,.9)'); gr.addColorStop(1, 'rgba(255,120,20,0)');
+    g.fillStyle = gr; g.beginPath(); g.moveTo(0, -W); g.lineTo(L, 0); g.lineTo(0, W); g.fill(); g.restore();
+  }
+  const r = g.createRadialGradient(cx, cy, 0, cx, cy, w / 2);
+  r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.12, 'rgba(255,245,200,1)');
+  r.addColorStop(0.3, 'rgba(255,170,60,.75)'); r.addColorStop(0.65, 'rgba(255,90,10,.2)'); r.addColorStop(1, 'rgba(255,40,0,0)');
+  g.fillStyle = r; g.fillRect(0, 0, w, h);
+});
+// להבה מוארכת (לצדי הקנה) – הבסיס בתחתית הקנבס
+const texFlame = canvasTex(128, 256, (g, w, h) => {
+  g.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 9; i++) {
+    const y = h - 10 - i * 24 - rand(0, 10), rr = 50 - i * 4.5;
+    const r = g.createRadialGradient(w / 2, y, 0, w / 2, y, rr);
+    r.addColorStop(0, `rgba(255,${230 - i * 12},${170 - i * 18},${0.9 - i * 0.08})`);
+    r.addColorStop(0.5, `rgba(255,${130 - i * 8},20,${0.45 - i * 0.04})`);
+    r.addColorStop(1, 'rgba(255,60,0,0)');
+    g.fillStyle = r; g.fillRect(0, 0, w, h);
+  }
+});
+// עשן
+const texSmoke = canvasTex(128, 128, (g, w, h) => {
+  for (let i = 0; i < 14; i++) {
+    const x = w / 2 + rand(-22, 22), y = h / 2 + rand(-22, 22), rr = rand(20, 44);
+    const r = g.createRadialGradient(x, y, 0, x, y, rr);
+    r.addColorStop(0, 'rgba(230,230,230,.22)'); r.addColorStop(1, 'rgba(200,200,200,0)');
+    g.fillStyle = r; g.fillRect(0, 0, w, h);
+  }
+});
+
+/* =====================================================================
+   4. מודל האקדח הפרוצדורלי (פולימר + שקופית פלדה, בסגנון אקדח 9 מ"מ)
+   ---------------------------------------------------------------------
+   ►►► החלפה במודל חיצוני:
+       • קובץ GLB  → שנו CONFIG.GUN_MODE ל-'glb' ו-CONFIG.GLB_URL לנתיב הקובץ.
+                      הפונקציה loadGlbGun() מסתירה את המודל הזה ומכניסה את שלכם.
+       • תמונה PNG → שנו CONFIG.GUN_MODE ל-'image' ו-CONFIG.IMAGE_URL.
+   קואורדינטות: מטרים. הקנה מצביע ל- Z שלילי, Y למעלה,
+   נקודת (0,0,0) = ראש הידית (נקודת הציר לרתיעה).
+   ===================================================================== */
+function buildProceduralGun() {
+  const M = {
+    slide:  new THREE.MeshStandardMaterial({ color: 0x575c64, metalness: 0.82, roughness: 0.32, roughnessMap: texBrushed, envMapIntensity: 1.6 }),
+    serr:   new THREE.MeshStandardMaterial({ color: 0x141518, metalness: 1, roughness: 0.55 }),
+    frame:  new THREE.MeshStandardMaterial({ color: 0x1c1d20, metalness: 0.05, roughness: 0.58 }),
+    grip:   new THREE.MeshStandardMaterial({ color: 0x1a1b1e, metalness: 0.02, roughness: 0.9, bumpMap: texStipple, bumpScale: 1.2 }),
+    barrel: new THREE.MeshStandardMaterial({ color: 0x8a867e, metalness: 1, roughness: 0.32 }),
+    steel:  new THREE.MeshStandardMaterial({ color: 0x5a5e66, metalness: 1, roughness: 0.3 }),
+    dark:   new THREE.MeshStandardMaterial({ color: 0x050506, metalness: 0.2, roughness: 0.9 }),
+    brass:  new THREE.MeshStandardMaterial({ color: 0xd8a84a, metalness: 1, roughness: 0.25 }),
+    trit:   new THREE.MeshBasicMaterial({ color: 0x7dff6a }),
+    white:  new THREE.MeshBasicMaterial({ color: 0xf2f2f2 }),
+  };
+  const box = (w, h, d, mat, x, y, z, r = 0.0015) => {
+    r = Math.min(r, Math.min(w, h, d) / 2 - 0.0001);
+    const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 2, Math.max(r, 0.0001)), mat);
+    m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; return m;
+  };
+  const cyl = (rt, rb, len, mat, x, y, z, seg = 20) => {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, len, seg), mat);
+    m.rotation.x = Math.PI / 2; m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; return m;
+  };
+  const sphere = (r, mat, x, y, z) => { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), mat); m.position.set(x, y, z); return m; };
+
+  const proc = new THREE.Group();
+  const slide = parts.slide;          // שקופית – זזה אחורה בירי
+  proc.add(slide);
+
+  /* --- שקופית --- */
+  slide.add(box(0.025, 0.028, 0.19, M.slide, 0, 0.041, -0.055, 0.003));
+  slide.add(box(0.019, 0.008, 0.188, M.slide, 0, 0.056, -0.055, 0.003));       // גב משופע
+  for (let i = 0; i < 8; i++)                                                     // חריצי אחיזה אחוריים
+    slide.add(box(0.0258, 0.021, 0.0016, M.serr, 0, 0.040, 0.034 - i * 0.0042, 0.0004));
+  for (let i = 0; i < 5; i++)                                                     // חריצים קדמיים
+    slide.add(box(0.0258, 0.016, 0.0014, M.serr, 0, 0.041, -0.118 - i * 0.004, 0.0004));
+  slide.add(box(0.011, 0.0042, 0.04, M.dark, 0.0045, 0.0592, -0.036, 0.0008));   // פתח פליטה
+  slide.add(box(0.0085, 0.0042, 0.034, M.barrel, 0.0045, 0.0596, -0.037, 0.0008)); // מכסה הקנה
+  // כוונת אחורית (שני עמודים) + נקודות טריטיום
+  slide.add(box(0.0075, 0.0075, 0.007, M.frame, 0.0068, 0.0625, 0.03, 0.001));
+  slide.add(box(0.0075, 0.0075, 0.007, M.frame, -0.0068, 0.0625, 0.03, 0.001));
+  slide.add(sphere(0.0012, M.trit, 0.0068, 0.0635, 0.0337));
+  slide.add(sphere(0.0012, M.trit, -0.0068, 0.0635, 0.0337));
+  // כוונת קדמית
+  slide.add(box(0.0038, 0.0065, 0.005, M.frame, 0, 0.0623, -0.143, 0.0008));
+  slide.add(sphere(0.0013, M.trit, 0, 0.0638, -0.1403));
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.0018, 0.0004, 6, 16), M.white);
+  ring.position.set(0, 0.0638, -0.1401); slide.add(ring);
+  // חזית: קנה + חור הלוע
+  slide.add(cyl(0.0068, 0.0068, 0.004, M.barrel, 0, 0.043, -0.1505));
+  slide.add(cyl(0.0048, 0.0048, 0.0045, M.dark, 0, 0.043, -0.1508));
+  // חריטת דגם על השקופית (צד שמאל, הצד שנראה למצלמה)
+  const label = new THREE.Mesh(new THREE.PlaneGeometry(0.05, 0.008),
+    new THREE.MeshStandardMaterial({ map: canvasTex(256, 40, (g, w, h) => {
+      g.clearRect(0, 0, w, h); g.fillStyle = 'rgba(200,205,212,.85)';
+      g.font = 'bold 26px Arial'; g.textBaseline = 'middle'; g.fillText('AR-17  9x19', 6, h / 2);
+    }), transparent: true, metalness: 0.6, roughness: 0.4 }));
+  label.rotation.y = -Math.PI / 2; label.position.set(-0.01255, 0.042, -0.075);
+  slide.add(label);
+  slide.add(ejectAnchor);
+
+  /* --- מסגרת (פולימר) --- */
+  proc.add(box(0.023, 0.016, 0.118, M.frame, 0, 0.0205, -0.085, 0.003));        // כיסוי אבק
+  for (let i = 0; i < 3; i++) proc.add(box(0.0234, 0.0026, 0.004, M.dark, 0, 0.0128, -0.1 - i * 0.012, 0.0005)); // מסילה
+  proc.add(box(0.023, 0.019, 0.07, M.frame, 0, 0.022, 0.0, 0.003));
+  proc.add(box(0.021, 0.014, 0.02, M.frame, 0, 0.018, 0.043, 0.005));           // זנב (beavertail)
+  proc.add(cyl(0.0032, 0.0032, 0.004, M.dark, 0, 0.024, -0.1435));             // מוט מוביל
+  proc.add(box(0.0022, 0.0042, 0.024, M.steel, -0.0124, 0.0305, -0.036, 0.0008)); // ידית עצירת שקופית
+  proc.add(box(0.0022, 0.006, 0.007, M.steel, -0.0123, 0.024, -0.058, 0.0008));   // ידית פירוק
+  proc.add(box(0.003, 0.0075, 0.0075, M.frame, -0.0125, 0.009, -0.009, 0.0012));  // משחרר מחסנית
+  const hammer = box(0.0075, 0.012, 0.007, M.steel, 0, 0.047, 0.044, 0.0012); hammer.rotation.x = -0.45; proc.add(hammer);
+
+  // מגן הדק (חצי טבעת) + הדק
+  const tg = new THREE.Group();
+  const torus = new THREE.Mesh(new THREE.TorusGeometry(0.0185, 0.0029, 10, 32, Math.PI), M.frame);
+  torus.rotation.z = Math.PI; torus.castShadow = true; tg.add(torus);
+  tg.rotation.y = Math.PI / 2; tg.position.set(0, 0.013, -0.031); proc.add(tg);
+  const trig = box(0.0055, 0.02, 0.0048, M.frame, 0, 0.004, -0.027, 0.0015); trig.rotation.x = 0.28; proc.add(trig);
+
+  /* --- ידית (מוטה אחורה) + מחסנית --- */
+  const gripG = new THREE.Group(); gripG.position.set(0, 0.012, 0.012); gripG.rotation.x = -0.3; proc.add(gripG);
+  gripG.add(box(0.029, 0.104, 0.05, M.grip, 0, -0.052, 0.002, 0.009));
+  gripG.add(box(0.0295, 0.06, 0.006, M.frame, 0, -0.045, -0.022, 0.003));        // חזית הידית
+  for (let i = 0; i < 3; i++) gripG.add(box(0.0298, 0.003, 0.0065, M.dark, 0, -0.03 - i * 0.02, -0.0225, 0.001)); // שקעי אצבעות
+  const mag = parts.mag; gripG.add(mag);                                         // מחסנית – נשלפת בטעינה
+  mag.add(box(0.022, 0.1, 0.033, M.steel, 0, -0.05, 0.004, 0.002));
+  mag.add(cyl(0.0045, 0.0045, 0.016, M.brass, 0, 0.0005, 0.0));
+  mag.add(box(0.031, 0.009, 0.054, M.frame, 0, -0.1075, 0.002, 0.003));          // בסיס מחסנית
+
+  proc.traverse(o => { if (o.isMesh && o.material !== M.trit && o.material !== M.white) { o.castShadow = true; o.receiveShadow = true; } });
+  gunModel.add(proc);
+  parts.proc = proc;
+  parts.brassMat = M.brass;
+}
+
+/* =====================================================================
+   4ב. טעינת מודל GLB חיצוני  (CONFIG.GUN_MODE = 'glb')
+   ---------------------------------------------------------------------
+   • שימו את הקובץ ליד ה-HTML ועדכנו CONFIG.GLB_URL.
+   • כוונו קנה המידה/סיבוב כך שהקנה יצביע ל- -Z ושאורך האקדח ≈ 0.19 מ'.
+   • אם יש במודל אובייקטים בשם "Slide" ו-"Magazine" – הם יונפשו אוטומטית.
+   • עדכנו את muzzleAnchor / ejectAnchor למיקום הלוע ופתח הפליטה במודל שלכם.
+   ===================================================================== */
+async function loadGlbGun() {
+  const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+  new GLTFLoader().load(CONFIG.GLB_URL, gltf => {
+    const m = gltf.scene;
+    // --- כוונון המודל שלכם ---
+    const size = new THREE.Box3().setFromObject(m).getSize(new THREE.Vector3());
+    m.scale.setScalar(0.19 / Math.max(size.x, size.y, size.z));
+    // m.rotation.y = Math.PI;               // אם הקנה מצביע לכיוון ההפוך
+    // m.position.set(0, -0.02, -0.05);      // הזזה כך ש-(0,0,0) יהיה בראש הידית
+    m.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; } });
+    if (parts.proc) parts.proc.visible = false;
+    gunModel.add(m);
+    parts.slide = m.getObjectByName('Slide') || new THREE.Group();
+    parts.mag = m.getObjectByName('Magazine') || new THREE.Group();
+    parts.slideBase = parts.slide.position.z; parts.magBase = parts.mag.position.y;
+    // muzzleAnchor.position.set(0, 0.043, -0.158);
+    // ejectAnchor.position.set(0.012, 0.06, -0.035);  gunModel.add(ejectAnchor);
+  }, undefined, err => toast('טעינת GLB נכשלה – מוצג המודל המובנה'));
+}
+
+/* =====================================================================
+   4ג. אקדח כתמונה (CONFIG.GUN_MODE = 'image')
+   ---------------------------------------------------------------------
+   • PNG שקוף של אקדח בגוף ראשון (קנה מצביע למרכז המסך).
+   • הרתיעה והנשימה מוחלות כ-CSS transform ב-applyImageGun().
+   • הבזק, עשן ותרמילים עדיין מצוירים בתלת־ממד – כוונו את gunRoot ב-layout()
+     כך שהלוע הבלתי־נראה ייפול על לוע התמונה.
+   ===================================================================== */
+function setupImageGun() {
+  const img = $('gunImage'); img.src = CONFIG.IMAGE_URL; img.style.display = 'block';
+  if (parts.proc) parts.proc.visible = false;
+}
+function applyImageGun() {
+  const img = $('gunImage');
+  const px = window.innerHeight;
+  img.style.transform =
+    `translate(${(gunSway.position.x) * px * 2}px, ${(-gunSway.position.y + gunSway.position.z * 0.6) * px * 2}px) ` +
+    `rotate(${(-gunSway.rotation.z - gunSway.rotation.x * 0.5) * 57.3}deg) scale(${1 - gunSway.position.z * 1.5})`;
+}
+
+/* =====================================================================
+   5. אפקטים: הבזק לוע, עשן, תרמילים
+   ===================================================================== */
+// הבזק – ספרייט קדמי + שתי להבות מוצלבות לאורך הקנה + אור נקודתי
+const flash = new THREE.Group(); muzzleAnchor.add(flash); flash.visible = false;
+const addMat = map => new THREE.MeshBasicMaterial({ map, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+const flashSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texFlash, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+flashSprite.scale.setScalar(0.07); flashSprite.position.z = -0.012; flash.add(flashSprite);
+const flameGeo = new THREE.PlaneGeometry(0.034, 0.1); flameGeo.translate(0, 0.05, 0);
+const flameA = new THREE.Mesh(flameGeo, addMat(texFlame)); flameA.rotation.x = -Math.PI / 2;
+const flameHolderB = new THREE.Group(); flameHolderB.rotation.z = Math.PI / 2;
+const flameB2 = new THREE.Mesh(flameGeo, addMat(texFlame)); flameB2.rotation.x = -Math.PI / 2; flameHolderB.add(flameB2);
+flash.add(flameA, flameHolderB);
+const muzzleLight = new THREE.PointLight(0xffa24a, 0, 1.2, 2); muzzleLight.position.z = -0.02; muzzleAnchor.add(muzzleLight);
+let flashTime = 0;
+
+// עשן
+const smokePool = [];
+function spawnSmoke() {
+  const p = new THREE.Vector3(), q = new THREE.Quaternion();
+  muzzleAnchor.getWorldPosition(p); muzzleAnchor.getWorldQuaternion(q);
+  const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
+  for (let i = 0; i < 6; i++) {
+    let s = smokePool.find(s => !s.alive);
+    if (!s) {
+      s = { spr: new THREE.Sprite(new THREE.SpriteMaterial({ map: texSmoke, transparent: true, depthWrite: false, color: 0xd8d8d8 })) };
+      scene.add(s.spr); smokePool.push(s);
+    }
+    s.alive = true; s.t = 0; s.life = rand(0.7, 1.3);
+    s.spr.visible = true;
+    s.spr.position.copy(p).addScaledVector(fwd, rand(0.005, 0.03));
+    s.vel = fwd.clone().multiplyScalar(rand(0.05, 0.25)).add(new THREE.Vector3(rand(-0.03, 0.03), rand(0.03, 0.09), rand(-0.02, 0.02)));
+    s.size0 = rand(0.015, 0.03); s.size1 = rand(0.09, 0.16); s.op = rand(0.35, 0.6);
+    s.spr.material.rotation = rand(0, 6.28); s.rot = rand(-1.5, 1.5);
+  }
+}
+function updateSmoke(dt) {
+  for (const s of smokePool) {
+    if (!s.alive) continue;
+    s.t += dt; const k = s.t / s.life;
+    if (k >= 1) { s.alive = false; s.spr.visible = false; continue; }
+    s.vel.multiplyScalar(Math.pow(0.12, dt)); s.vel.y += 0.04 * dt;
+    s.spr.position.addScaledVector(s.vel, dt);
+    s.spr.scale.setScalar(lerp(s.size0, s.size1, 1 - Math.pow(1 - k, 2)));
+    s.spr.material.opacity = s.op * (1 - k) * Math.min(1, s.t * 25);
+    s.spr.material.rotation += s.rot * dt;
+  }
+}
+
+// תרמילים
+const shellGeo = new THREE.CylinderGeometry(0.0047, 0.0047, 0.019, 14);
+const rimGeo = new THREE.CylinderGeometry(0.005, 0.005, 0.0015, 14); rimGeo.translate(0, -0.009, 0);
+const shells = [];
+function spawnShell() {
+  let s = shells.find(s => !s.alive);
+  if (!s) {
+    const mat = parts.brassMat || new THREE.MeshStandardMaterial({ color: 0xd8a84a, metalness: 1, roughness: 0.25 });
+    const g = new THREE.Group();
+    const a = new THREE.Mesh(shellGeo, mat), b = new THREE.Mesh(rimGeo, mat);
+    a.castShadow = b.castShadow = true; g.add(a, b);
+    s = { mesh: g }; scene.add(g); shells.push(s);
+  }
+  const p = new THREE.Vector3(), q = new THREE.Quaternion();
+  ejectAnchor.getWorldPosition(p); gunRoot.getWorldQuaternion(q);
+  s.alive = true; s.t = 0; s.mesh.visible = true; s.mesh.position.copy(p);
+  s.mesh.quaternion.copy(q); s.mesh.rotateZ(Math.PI / 2);
+  s.vel = new THREE.Vector3(rand(0.45, 0.7), rand(0.7, 1.0), rand(0.05, 0.25)).applyQuaternion(q);
+  s.spin = new THREE.Vector3(rand(-25, 25), rand(-10, 10), rand(15, 35));
+}
+function updateShells(dt) {
+  for (const s of shells) {
+    if (!s.alive) continue;
+    s.t += dt;
+    if (s.t > 1.4) { s.alive = false; s.mesh.visible = false; continue; }
+    s.vel.y -= 3.6 * dt;
+    s.mesh.position.addScaledVector(s.vel, dt);
+    s.mesh.rotation.x += s.spin.x * dt; s.mesh.rotation.y += s.spin.y * dt; s.mesh.rotation.z += s.spin.z * dt;
+  }
+}
+
+/* =====================================================================
+   6. תנועה: קפיצים לרתיעה, נשימה, תנועת יד (gyro), שקופית, טעינה
+   ===================================================================== */
+const springs = { pz: [0, 0], py: [0, 0], px: [0, 0], rx: [0, 0], ry: [0, 0], rz: [0, 0] };
+function stepSprings(dt) {
+  const k = 260, c = 21;
+  for (const s of Object.values(springs)) { const a = -k * s[0] - c * s[1]; s[1] += a * dt; s[0] += s[1] * dt; }
+}
+const motion = { x: 0, y: 0, tx: 0, ty: 0 };
+window.addEventListener('devicemotion', e => {
+  const r = e.rotationRate; if (!r) return;
+  // gamma = סיבוב סביב ציר אנכי של הטלפון (פנייה), beta = הטיה למעלה/למטה
+  motion.tx = clamp(-(r.gamma || 0) * 0.00011 - (r.alpha || 0) * 0.00004, -0.018, 0.018);
+  motion.ty = clamp((r.beta || 0) * 0.00009, -0.014, 0.014);
+});
+
+const state = {
+  ammo: CONFIG.MAG_SIZE, hp: 100, dead: false, started: false,
+  lastShot: -1, reloading: false, reloadT: 0, rFlags: {},
+  slideT: 9, slideLocked: false, spread: 0, time: 0,
+};
+
+function slideOffset(dt) {
+  const MAX = 0.042;
+  if (state.reloading) {
+    const p = state.reloadT / CONFIG.RELOAD_TIME;
+    if (p > 0.72 && p < 0.84) { const k = (p - 0.72) / 0.12; return MAX * (k < 0.4 ? k / 0.4 : 1 - (k - 0.4) / 0.6); }
+    return (p <= 0.72 && state.slideLocked) ? MAX : 0;
+  }
+  state.slideT += dt; const t = state.slideT;
+  if (t < 0.022) return MAX * (t / 0.022);
+  if (state.slideLocked) return MAX;
+  if (t < 0.085) return MAX * (1 - (t - 0.022) / 0.063);
+  return 0;
+}
+
+function reloadPose() {
+  if (!state.reloading) return { rx: 0, rz: 0, py: 0, px: 0, mag: 0 };
+  const p = state.reloadT / CONFIG.RELOAD_TIME;
+  const tilt = smooth(0, 0.14, p) * (1 - smooth(0.84, 1, p));
+  let mag = 0;
+  if (p > 0.14 && p < 0.34) mag = -0.2 * Math.pow((p - 0.14) / 0.2, 2);
+  else if (p >= 0.34 && p < 0.4) mag = -0.25;
+  else if (p >= 0.4 && p < 0.58) mag = lerp(-0.14, -0.02, smooth(0.4, 0.58, p));
+  else if (p >= 0.58 && p < 0.63) mag = lerp(-0.02, 0, (p - 0.58) / 0.05);
+  return { rx: tilt * 0.32 + (p > 0.6 && p < 0.66 ? 0.04 : 0), rz: tilt * 0.55, py: -tilt * 0.025, px: -tilt * 0.012, mag };
+}
+
+/* =====================================================================
+   7. פעולות משחק
+   ===================================================================== */
+function fire() {
+  if (!state.started || state.dead || state.reloading) return;
+  if (state.time - state.lastShot < CONFIG.FIRE_COOLDOWN) return;
+  state.lastShot = state.time;
+  if (state.ammo <= 0) {                       // נקישה ריקה
+    Sfx.dry(); vibrate(10);
+    springs.rx[1] += 0.6;
+    $('reloadBtn').classList.add('need'); toast('המחסנית ריקה – לחצו RELOAD');
+    return;
+  }
+  state.ammo--; updateAmmo();
+  Sfx.shot();
+  vibrate(state.ammo === 0 ? [45, 30, 15] : 45);
+
+  // רתיעה: למעלה ואחורה + סטייה אקראית קטנה
+  springs.rx[1] += rand(5.5, 6.8);
+  springs.pz[1] += rand(1.1, 1.35);
+  springs.py[1] += rand(0.25, 0.4);
+  springs.ry[1] += rand(-1.2, 1.2);
+  springs.rz[1] += rand(-2.5, 1.5);
+
+  // שקופית
+  state.slideT = 0;
+  if (state.ammo === 0) state.slideLocked = true;
+
+  // הבזק
+  flashTime = 0.055; flash.visible = true;
+  flash.rotation.z = rand(0, Math.PI * 2);
+  const fs = rand(0.85, 1.25);
+  flashSprite.scale.setScalar(0.07 * fs); flashSprite.material.rotation = rand(0, 6.28);
+  flameA.scale.set(1, rand(0.7, 1.3), 1); flameB2.scale.set(1, rand(0.7, 1.3), 1);
+  muzzleLight.intensity = 6;
+  screenFlash();
+
+  spawnSmoke();
+  setTimeout(spawnShell, 18);
+
+  state.spread = Math.min(state.spread + 14, 34);
+  const imp = document.createElement('div'); imp.className = 'impact';
+  imp.style.transform = `translate(${rand(-4, 4)}px,${rand(-4, 4)}px)`;
+  $('world').appendChild(imp); setTimeout(() => imp.remove(), 400);
+
+  hideTip();
+}
+
+function startReload() {
+  if (!state.started || state.dead || state.reloading || state.ammo === CONFIG.MAG_SIZE) return;
+  state.reloading = true; state.reloadT = 0; state.rFlags = {};
+  $('reloadBtn').classList.remove('need');
+  $('crosshair').classList.add('reloading');
+  vibrate(15);
+}
+function updateReload(dt) {
+  if (!state.reloading) return;
+  state.reloadT += dt;
+  const p = state.reloadT / CONFIG.RELOAD_TIME, f = state.rFlags;
+  if (p > 0.14 && !f.out) { f.out = 1; Sfx.magOut(); state.ammo = 0; updateAmmo(); }
+  if (p > 0.55 && !f.in) { f.in = 1; Sfx.magIn(); vibrate(25); }
+  if (p > 0.62 && !f.fill) { f.fill = 1; state.ammo = CONFIG.MAG_SIZE; updateAmmo(); }
+  if (p > 0.72 && !f.rack) { f.rack = 1; Sfx.rack(); vibrate([15, 60, 20]); springs.pz[1] += 0.4; }
+  if (p > 0.8 && !f.unlock) { f.unlock = 1; state.slideLocked = false; state.slideT = 9; }
+  $('reloadBtn').style.setProperty('--p', clamp(p, 0, 1).toFixed(3));
+  if (p >= 1) {
+    state.reloading = false;
+    $('reloadBtn').style.setProperty('--p', 0);
+    $('crosshair').classList.remove('reloading');
+  }
+}
+
+function takeHit() {
+  if (!state.started || state.dead) return;
+  const dmg = Math.round(rand(12, 24));
+  state.hp = Math.max(0, state.hp - dmg);
+  updateHP();
+  restartAnim($('hitFx')); restartAnim($('bloodFx'));
+  const w = $('world'); w.classList.remove('shake'); void w.offsetWidth; w.classList.add('shake');
+  Sfx.hit(); vibrate([90, 40, 160]);
+  springs.rz[1] += rand(-7, 7); springs.py[1] -= 0.6; springs.rx[1] -= 2; springs.px[1] += rand(-0.5, 0.5);
+  if (state.hp <= 0) {
+    state.dead = true; state.reloading = false;
+    setTimeout(() => document.body.classList.add('isdead'), 550);
+  }
+}
+function respawn() {
+  state.hp = 100; state.ammo = CONFIG.MAG_SIZE; state.dead = false;
+  state.slideLocked = false; state.slideT = 9; state.reloading = false;
+  $('crosshair').classList.remove('reloading');
+  document.body.classList.remove('isdead');
+  updateHP(); updateAmmo(); Sfx.rack();
+}
+
+/* ---------- UI ---------- */
+function restartAnim(el) { el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); }
+const pipsEl = $('pips');
+for (let i = 0; i < CONFIG.MAG_SIZE; i++) pipsEl.appendChild(document.createElement('div')).className = 'pip';
+function updateAmmo() {
+  const cur = $('ammoCur');
+  cur.textContent = state.ammo;
+  $('ammoMax').textContent = '/ ' + CONFIG.MAG_SIZE;
+  cur.classList.toggle('low', state.ammo > 0 && state.ammo <= 3);
+  cur.classList.toggle('empty', state.ammo === 0);
+  [...pipsEl.children].forEach((p, i) => p.classList.toggle('spent', i >= state.ammo));
+  if (state.ammo === 0 && !state.reloading) $('reloadBtn').classList.add('need');
+}
+function updateHP() {
+  $('hpFill').style.width = state.hp + '%';
+  $('hpFill').style.backgroundPosition = `${-(100 - state.hp) * 1.6}px 0`;
+  $('hpLag').style.width = state.hp + '%';
+  $('hpNum').textContent = state.hp;
+  document.body.classList.toggle('lowhp', state.hp > 0 && state.hp <= 30);
+}
+let toastTimer;
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+}
+let tipHidden = false;
+function hideTip() { if (!tipHidden) { tipHidden = true; $('tip').style.opacity = 0; } }
+
+// הבזק אור על התמונה – ממוקם לפי הלוע במסך
+const _v = new THREE.Vector3();
+function screenFlash() {
+  muzzleAnchor.getWorldPosition(_v).project(camera);
+  const fx = $('flashFx');
+  fx.style.setProperty('--fx', ((_v.x + 1) * 50).toFixed(1) + '%');
+  fx.style.setProperty('--fy', ((1 - _v.y) * 50).toFixed(1) + '%');
+  fx.style.transition = 'none'; fx.style.opacity = 1;
+  requestAnimationFrame(() => requestAnimationFrame(() => { fx.style.transition = 'opacity .12s ease-out'; fx.style.opacity = 0; }));
+}
+
+/* =====================================================================
+   8. פריסה (מיקום האקדח לפי יחס המסך)
+   ===================================================================== */
+function layout() {
+  const w = window.innerWidth, h = window.innerHeight, portrait = h > w;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.fov = portrait ? 58 : 46;
+  camera.updateProjectionMatrix();
+  const d = 0.34;
+  const halfH = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * d, halfW = halfH * camera.aspect;
+  gunRoot.position.set(portrait ? halfW * 0.6 : halfW * 0.4, portrait ? -halfH * 0.66 : -halfH * 0.62, -d);
+  // מכוונים את הקנה לנקודה במרכז המסך במרחק ~6 מ'
+  const T = new THREE.Vector3(0, 0, -2.5);
+  gunRoot.lookAt(gunRoot.position.clone().multiplyScalar(2).sub(T));  // lookAt מכוון את +Z, הקנה ב- -Z
+  // אורות יחסית לאקדח
+  keyLight.position.copy(gunRoot.position).add(new THREE.Vector3(-0.35, 0.6, 0.35));
+  keyLight.target.position.copy(gunRoot.position);
+  rimLight.position.copy(gunRoot.position).add(new THREE.Vector3(0.6, 0.2, -0.6));
+  rimLight.target.position.copy(gunRoot.position);
+}
+window.addEventListener('resize', layout);
+window.addEventListener('orientationchange', () => setTimeout(layout, 250));
+
+/* =====================================================================
+   9. לולאת אנימציה
+   ===================================================================== */
+const clock = new THREE.Clock();
+function frame() {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  state.time += dt;
+  const t = state.time;
+
+  // קפיצים בתת־צעדים יציבים
+  let rem = dt; while (rem > 0) { const s = Math.min(rem, 1 / 120); stepSprings(s); rem -= s; }
+
+  updateReload(dt);
+  const rp = reloadPose();
+
+  // נשימה (idle sway) – תנועה איטית בצורת 8 + "רעד יד" עדין
+  const breathe = Math.sin(t * 1.6);
+  const swayX = Math.sin(t * 0.8) * 0.0026 + Math.sin(t * 2.3) * 0.0004;
+  const swayY = breathe * 0.0019 + Math.sin(t * 1.6 + 1.2) * 0.0007;
+  motion.x = lerp(motion.x, motion.tx, 1 - Math.pow(0.002, dt)); motion.tx *= Math.pow(0.05, dt);
+  motion.y = lerp(motion.y, motion.ty, 1 - Math.pow(0.002, dt)); motion.ty *= Math.pow(0.05, dt);
+
+  gunSway.position.set(
+    swayX + motion.x + springs.px[0] + rp.px,
+    swayY + motion.y + springs.py[0] + rp.py,
+    springs.pz[0]);
+  gunSway.rotation.set(
+    breathe * 0.006 + springs.rx[0] + rp.rx - motion.y * 1.5,
+    Math.sin(t * 0.8) * 0.008 + springs.ry[0] - motion.x * 2.2,
+    Math.sin(t * 0.55) * 0.01 + springs.rz[0] + rp.rz - motion.x * 3);
+
+  // שקופית ומחסנית
+  parts.slide.position.z = (parts.slideBase || 0) + slideOffset(dt);
+  parts.mag.position.y = (parts.magBase || 0) + rp.mag;
+  parts.mag.visible = rp.mag > -0.24;
+
+  // הבזק
+  if (flashTime > 0) {
+    flashTime -= dt;
+    const k = clamp(flashTime / 0.055, 0, 1);
+    flashSprite.material.opacity = k; flameA.material.opacity = k; flameB2.material.opacity = k;
+    if (flashTime <= 0) flash.visible = false;
+  }
+  muzzleLight.intensity *= Math.pow(0.0005, dt);
+
+  updateSmoke(dt);
+  updateShells(dt);
+
+  // כוונת
+  state.spread = lerp(state.spread, 0, 1 - Math.pow(0.0015, dt));
+  $('crosshair').style.setProperty('--s', (state.spread + Math.abs(motion.x) * 300).toFixed(1) + 'px');
+
+  if (CONFIG.GUN_MODE === 'image') applyImageGun();
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+
+/* =====================================================================
+   10. מצלמה + התחלה
+   ===================================================================== */
+async function startCamera() {
+  const video = $('cam');
+  if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)
+    throw new Error('insecure');
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+    });
+  } catch (e) {
+    if (e.name === 'NotAllowedError' || e.name === 'SecurityError') throw e;
+    stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });   // ניסיון חלופי
+  }
+  video.muted = true; video.setAttribute('playsinline', ''); video.setAttribute('muted', '');
+  video.srcObject = stream;
+  await video.play().catch(() => {});
+  document.body.classList.remove('nocam');
+}
+
+async function onStart() {
+  const btn = $('startBtn'); btn.disabled = true; btn.textContent = 'מתחבר…';
+  // כל הבקשות שדורשות "מחוות משתמש" נפתחות מיד באותו אירוע click
+  Sfx.init(); Sfx.resume();
+  const motionReq = (window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission === 'function')
+    ? DeviceMotionEvent.requestPermission().catch(() => {}) : null;
+  const camReq = startCamera();
+  try { const el = document.documentElement; (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el, { navigationUI: 'hide' })?.catch?.(() => {}); } catch (e) {}
+
+  try { await camReq; }
+  catch (e) {
+    document.body.classList.add('nocam');
+    const msg = e.message === 'insecure'
+      ? 'המצלמה זמינה רק בכתובת HTTPS (או localhost). ממשיכים בלי מצלמה.'
+      : (e.name === 'NotAllowedError' ? 'הגישה למצלמה נדחתה. אפשר לאשר בהגדרות הדפדפן. ממשיכים בלי מצלמה.'
+        : 'לא נמצאה מצלמה זמינה. ממשיכים בלי מצלמה.');
+    setTimeout(() => toast(msg), 300);
+  }
+  await motionReq;
+  try { await navigator.wakeLock?.request('screen'); } catch (e) {}
+
+  $('start').style.display = 'none';
+  state.started = true;
+  setTimeout(() => Sfx.rack(), 150);
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) { $('cam').play().catch(() => {}); Sfx.resume(); }
+});
+
+/* ---------- קלט ---------- */
+$('touch').addEventListener('pointerdown', e => { e.preventDefault(); Sfx.resume(); fire(); });
+const onBtn = (id, fn) => $(id).addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); fn(); });
+onBtn('reloadBtn', startReload);
+onBtn('hitBtn', takeHit);
+$('respawnBtn').addEventListener('click', respawn);
+$('startBtn').addEventListener('click', onStart);
+// מקלדת (לבדיקה במחשב): רווח = ירי, R = טעינה, H = פגיעה
+window.addEventListener('keydown', e => {
+  if (e.repeat) return;
+  if (e.code === 'Space') fire(); else if (e.code === 'KeyR') startReload(); else if (e.code === 'KeyH') takeHit();
+});
+
+/* ---------- אתחול ---------- */
+buildProceduralGun();
+if (CONFIG.GUN_MODE === 'glb') loadGlbGun();
+if (CONFIG.GUN_MODE === 'image') setupImageGun();
+layout(); updateAmmo(); updateHP();
+requestAnimationFrame(frame);
+window.__gameReady = true;
+window.__game = { state, fire, startReload, takeHit, scene, camera, gunRoot, holdFlash: v => { flashTime = v; flash.visible = true; } };   // לדיבאג
+$('startBtn').disabled = false; $('startBtn').textContent = 'התחל';
+</script>
+</body>
+</html>
