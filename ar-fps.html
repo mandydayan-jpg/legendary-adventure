@@ -201,6 +201,23 @@ body.iswon #win{display:flex}
 #winStats,#deadStats{display:grid;grid-template-columns:auto auto;gap:6px 24px;font-size:15px}
 #winStats b,#deadStats b{font-family:ui-monospace,Menlo,monospace;color:#ffd60a;text-align:left;direction:ltr}
 
+/* ===== לרוחב + מסך מלא ===== */
+#fsBtn{position:absolute;top:calc(var(--st) + 12px);left:50%;transform:translateX(-50%);pointer-events:auto;
+  padding:7px 12px;border-radius:10px;font-size:12px;font-weight:800;direction:rtl;display:none}
+body.canfs:not(.isfs) #fsBtn{display:block}
+#ammoBox{min-width:136px}
+@media (orientation:landscape){
+  #reloadBtn{bottom:calc(var(--sb) + 14px);left:calc(var(--sl) + 158px)}
+}
+#rotate{display:none;z-index:40;background:#000;gap:14px}
+@media (orientation:portrait){ body.started:not(.portraitok) #rotate{display:flex} }
+#rotate .phone{width:46px;height:80px;border:4px solid #fff;border-radius:10px;position:relative;animation:rot 1.8s ease-in-out infinite}
+#rotate .phone::after{content:"";position:absolute;left:50%;bottom:5px;width:10px;height:3px;margin-left:-5px;background:#fff;border-radius:2px}
+@keyframes rot{0%,20%{transform:rotate(0)}55%,80%{transform:rotate(-90deg)}100%{transform:rotate(0)}}
+#rotate h3{font-size:22px;font-weight:900}
+#rotate p{font-size:13px;opacity:.65;max-width:300px;line-height:1.5}
+#rotate button{margin-top:6px;padding:9px 16px;border-radius:10px;font-size:13px;opacity:.8;border:1px solid rgba(255,255,255,.25)}
+
 /* ===== מסכי פתיחה / מוות ===== */
 .overlay{position:absolute;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;
   gap:18px;padding:24px;text-align:center;direction:rtl}
@@ -222,6 +239,15 @@ body.iswon #win{display:flex}
 #dead{display:none;background:radial-gradient(ellipse at center,rgba(90,0,0,.55),rgba(20,0,0,.92))}
 #dead h2{font-size:clamp(32px,9vw,52px);font-weight:900;color:#ff453a;text-shadow:0 4px 30px rgba(255,0,0,.5)}
 body.isdead #dead{display:flex}
+/* מסכים נמוכים לרוחב – חייב להופיע אחרי הכללים הרגילים */
+@media (orientation:landscape) and (max-height:520px){
+  .overlay{gap:9px;padding:12px 24px}
+  #start h1{font-size:40px}
+  #start p{font-size:13px;line-height:1.4;max-width:560px}
+  #start ul{columns:2;column-gap:28px;font-size:12px;line-height:1.7}
+  .bigBtn{padding:11px 44px;font-size:19px}
+  #win h2,#dead h2{font-size:40px}
+}
 </style>
 
 <!-- Three.js נטען כמודול ES מ-CDN (קובץ אחד, ללא build). דורש חיבור אינטרנט בטעינה הראשונה. -->
@@ -279,6 +305,7 @@ body.isdead #dead{display:flex}
     <div id="scoreNum">0<small> / 300</small></div>
     <div id="scoreBar"><div id="scoreFill"></div></div>
   </div>
+  <button id="fsBtn" class="glass">⛶ מסך מלא</button>
   <div id="aiChip" class="glass loading"><span class="dot"></span><span id="aiTxt">AI נטען…</span></div>
 
   <button id="hitBtn" class="glass">דמה פגיעה</button>
@@ -297,7 +324,8 @@ body.isdead #dead{display:flex}
   <h1>AR <b>STRIKE</b></h1>
   <p>משחק יריות בגוף ראשון על גבי המצלמה האחורית של הטלפון. כוונו לעולם האמיתי – והקישו על המסך.</p>
   <ul>
-    <li>🎯 המצלמה מזהה אנשים בזמן אמת ומסמנת אותם כמטרה</li>
+    <li>🎯 המצלמה מזהה בזמן אמת אנשים וכל איבר גוף – יד, רגל, פנים</li>
+    <li>📱 משחקים לרוחב, במסך מלא</li>
     <li>💥 כל פגיעה = 100 נקודות · ב-300 ניצחת!</li>
     <li>👆 הקשה על המסך – ירייה</li>
     <li>⟳ כפתור RELOAD – טעינת מחסנית</li>
@@ -312,6 +340,13 @@ body.isdead #dead{display:flex}
   <h2>נפגעת אנושות</h2>
   <div id="deadStats"></div>
   <button id="respawnBtn" class="bigBtn">משחק חדש</button>
+</div>
+
+<div id="rotate" class="overlay">
+  <div class="phone"></div>
+  <h3>סובבו את הטלפון לרוחב</h3>
+  <p>המשחק מיועד למסך לרוחב. אם המסך לא מסתובב – בטלו את נעילת הסיבוב בהגדרות המהירות של הטלפון.</p>
+  <button id="portraitBtn">המשך לאורך בכל זאת</button>
 </div>
 
 <div id="win" class="overlay">
@@ -376,6 +411,14 @@ const CONFIG = {
   VISION_WASM: 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/wasm',
   DETECT_MODEL: 'https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float16/1/efficientdet_lite0.tflite',
   DETECT_MIN_SCORE: 0.45, // סף ביטחון לזיהוי אדם (0..1)
+  // סגמנטציה – מסמנת כל פיקסל ששייך לאדם (יד, זרוע, רגל, פנים...) גם כשרואים רק חלק מהגוף
+  // שני מודלים משלימים: DeepLab – אנשים בסצנה רחבה; Selfie – יד/זרוע/פלג גוף עליון קרוב למצלמה
+  SEG_MODELS: [
+    'https://storage.googleapis.com/mediapipe-models/image_segmenter/deeplab_v3/float32/1/deeplab_v3.tflite',
+    'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite',
+  ],
+  SEG_THRESHOLD: 0.5,     // מעל ערך זה הפיקסל נחשב "גוף אדם"
+  SEG_SIZE: 224,          // רזולוציית הסגמנטציה (הצלע הארוכה) – גבוה = מדויק ואיטי יותר
 };
 
 const $ = id => document.getElementById(id);
@@ -976,7 +1019,7 @@ function fire() {
   $('world').appendChild(imp); setTimeout(() => imp.remove(), 400);
 
   // האם הכוונת (מרכז המסך) נמצאת על אדם שזוהה?
-  const hit = targetAt(window.innerWidth / 2, window.innerHeight / 2);
+  const hit = aimAt(window.innerWidth / 2, window.innerHeight / 2);
   if (hit) registerHit(hit);
 
   hideTip();
@@ -1025,7 +1068,7 @@ function newGame() {
   state.hp = 100; state.ammo = CONFIG.MAG_SIZE; state.dead = false; state.won = false;
   state.slideLocked = false; state.slideT = 9; state.reloading = false;
   state.score = 0; state.hits = 0; state.shots = 0; state.startTime = state.time;
-  Detector.targets.forEach(t => { t.hits = []; t.flash = 0; });
+  Detector.targets.forEach(t => { t.hits = []; t.flash = 0; }); looseHits.length = 0;
   $('crosshair').classList.remove('reloading');
   $('reloadBtn').classList.remove('need');
   document.body.classList.remove('isdead', 'iswon');
@@ -1033,13 +1076,21 @@ function newGame() {
 }
 
 /* ---------- ניקוד וניצחון ---------- */
-function registerHit({ tg, r }) {
-  const cx = window.innerWidth / 2, cy = window.innerHeight / 2;
-  const u = (cx - r.x) / r.w, v = (cy - r.y) / r.h;
-  const head = v < 0.16;                               // החלק העליון של התיבה ≈ ראש
+// aim = { tg, r } (פגיעה באדם עם תיבה) או { part: true } (פגיעה באיבר שזוהה בסגמנטציה בלבד)
+function registerHit(aim) {
+  const cx = window.innerWidth / 2, cy = window.innerHeight / 2, now = performance.now();
   const drops = Array.from({ length: 7 }, () => ({ a: rand(0, 6.28), d: rand(8, 26), r: rand(1.5, 4) }));
-  tg.hits.push({ u, v, t: performance.now(), drops }); tg.flash = 1;
-  state.score += CONFIG.HIT_POINTS; state.hits++;
+  let head = false;
+  if (aim.tg) {
+    const { tg, r } = aim;
+    const u = (cx - r.x) / r.w, v = (cy - r.y) / r.h;
+    head = v < 0.16;                                   // החלק העליון של התיבה ≈ ראש
+    tg.hits.push({ u, v, t: now, drops }); tg.flash = 1;
+  } else {
+    looseHits.push({ x: cx, y: cy, t: now, drops });   // סימון במקום הפגיעה על האיבר
+    segFlash = 1;
+  }
+  state.score += CONFIG.HIT_POINTS; state.hits++; state.lastHitAt = now;
   updateScore(true);
   const hm = $('hitmarker'); hm.classList.toggle('head', head); restartAnim(hm);
   floatText(head ? 'HEADSHOT +' + CONFIG.HIT_POINTS : '+' + CONFIG.HIT_POINTS, cx, cy - 34, head);
@@ -1150,23 +1201,25 @@ const Detector = {
       catch (e) { console.warn('GPU delegate failed, falling back to CPU', e);
                   this.det = await vision.ObjectDetector.createFromOptions(fileset, opts('CPU')); }
       this.status = 'ready'; setAiChip('scan', 'AI מוכן');
+      Segs.forEach(sg => sg.load(vision, fileset));
     } catch (e) {
       console.error('Person detector failed to load', e);
       this.status = 'failed'; setAiChip('off', 'זיהוי אנשים לא זמין');
     }
   },
   update(now) {
-    if (!this.det || !state.started || video.readyState < 2 || !video.videoWidth) return;
-    if (now < this.nextRun || video.currentTime === this.lastVideoTime) return;
+    if (!this.det || !state.started || video.readyState < 2 || !video.videoWidth) return false;
+    if (now < this.nextRun || video.currentTime === this.lastVideoTime) return false;
     this.lastVideoTime = video.currentTime;
     const t0 = performance.now();
     let res;
     try { res = this.det.detectForVideo(video, t0); }
-    catch (e) { console.warn(e); this.nextRun = now + 500; return; }
+    catch (e) { console.warn(e); this.nextRun = now + 500; return false; }
     this.cost = lerp(this.cost, performance.now() - t0, 0.2);
     this.gap = Math.max(45, this.cost * 1.5);            // קצב זיהוי מותאם לביצועי המכשיר
     this.nextRun = now + this.gap;
     this.ingest(res.detections || [], now);
+    return true;
   },
   ingest(dets, now) {
     const boxes = dets.filter(d => d.boundingBox).map(d => ({
@@ -1183,7 +1236,16 @@ const Detector = {
       }
     }
     boxes.forEach((b, i) => { if (!used.has(i)) this.targets.push({ ...b, id: this.nextId++, seen: now, hits: [], flash: 0 }); });
-    const ttl = targetTTL(); this.targets = this.targets.filter(tg => now - tg.seen < ttl);
+    const ttl = targetTTL();
+    this.targets = this.targets.filter(tg => {
+      if (now - tg.seen < ttl) return true;
+      // האדם "נעלם" לרגע מהזיהוי – סימוני הפגיעה שלו נשארים במקומם על המסך
+      if (tg.hits.length && video.videoWidth) {
+        const r = videoToScreen(tg);
+        tg.hits.forEach(h => looseHits.push({ x: r.x + h.u * r.w, y: r.y + h.v * r.h, t: h.t, drops: h.drops }));
+      }
+      return false;
+    });
   },
 };
 function videoToScreen(tg) {
@@ -1191,6 +1253,119 @@ function videoToScreen(tg) {
   const s = Math.max(W / vw, H / vh), ox = (W - vw * s) / 2, oy = (H - vh * s) / 2;
   return { x: ox + tg.x * s, y: oy + tg.y * s, w: tg.w * s, h: tg.h * s };
 }
+/* ---------- סגמנטציית גוף: כל פיקסל ששייך לאדם ---------- */
+const looseHits = [];
+class BodySeg {
+  constructor(url) {
+    Object.assign(this, { url, seg: null, personIdx: -1, nextRun: 0, cost: 30, gap: 80, seen: -1e9,
+      w: 0, h: 0, mw: 0, mh: 0, conf: null, frac: 0 });
+    this.canvas = document.createElement('canvas'); this.maskCanvas = document.createElement('canvas');
+    this.resize();
+  }
+  async load(vision, fileset) {
+    const opts = delegate => ({ baseOptions: { modelAssetPath: this.url, delegate },
+      runningMode: 'VIDEO', outputConfidenceMasks: true, outputCategoryMask: false });
+    try {
+      try { this.seg = await vision.ImageSegmenter.createFromOptions(fileset, opts('GPU')); }
+      catch (e) { this.seg = await vision.ImageSegmenter.createFromOptions(fileset, opts('CPU')); }
+      // במודלים מרובי־קטגוריות (DeepLab) בוחרים את מסכת "person"; במודל selfie יש מסכה אחת
+      this.personIdx = this.seg.getLabels().map(l => l.toLowerCase()).indexOf('person');
+    } catch (e) { console.warn('Body segmenter failed to load', e); }
+  }
+  resize() {
+    const W = window.innerWidth, H = window.innerHeight, L = CONFIG.SEG_SIZE;
+    this.w = W >= H ? L : Math.round(L * W / H); this.h = W >= H ? Math.round(L * H / W) : L;
+    this.canvas.width = this.maskCanvas.width = this.w; this.canvas.height = this.maskCanvas.height = this.h;
+    this.ctx = this.canvas.getContext('2d', { willReadFrequently: true });
+    this.mctx = this.maskCanvas.getContext('2d');
+    this.img = this.mctx.createImageData(this.w, this.h);
+    this.conf = null;
+  }
+  ttl() { return Math.max(400, this.gap + this.cost + 250); }
+  valid(now = performance.now()) { return !!this.conf && now - this.seen < this.ttl(); }
+  update(now) {
+    if (!this.seg || !state.started || video.readyState < 2 || !video.videoWidth || now < this.nextRun) return false;
+    // מעתיקים לקנבס קטן בדיוק את החלק של הווידאו שנראה במסך (object-fit: cover) –
+    // כך כל פיקסל במסכה מתאים ישירות לנקודה במסך
+    const W = window.innerWidth, H = window.innerHeight, vw = video.videoWidth, vh = video.videoHeight;
+    const s = Math.max(W / vw, H / vh), sw = W / s, sh = H / s;
+    this.ctx.drawImage(video, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, this.w, this.h);
+    const t0 = performance.now();
+    let res;
+    try { res = this.seg.segmentForVideo(this.canvas, t0); }
+    catch (e) { console.warn(e); this.nextRun = now + 600; return false; }
+    const masks = res && res.confidenceMasks;
+    if (masks && masks.length) {
+      const m = masks[this.personIdx < 0 ? masks.length - 1 : this.personIdx];  // מסכת "אדם"
+      this.mw = m.width; this.mh = m.height;
+      this.conf = Float32Array.from(m.getAsFloat32Array());
+    }
+    if (res && res.close) res.close();
+    this.cost = lerp(this.cost, performance.now() - t0, 0.2);
+    this.gap = Math.max(60, this.cost * 2); this.nextRun = now + this.gap; this.seen = now;
+    this.paint();
+    return true;
+  }
+  // מצייר שכבה אדומה-שקופה על כל איבר גוף שזוהה, עם קו מתאר בהיר
+  paint() {
+    const { conf, mw, mh } = this; if (!conf) return;
+    if (this.img.width !== mw || this.img.height !== mh) {
+      this.maskCanvas.width = mw; this.maskCanvas.height = mh; this.img = this.mctx.createImageData(mw, mh);
+    }
+    const d = this.img.data, T = CONFIG.SEG_THRESHOLD; let n = 0;
+    for (let y = 0; y < mh; y++) for (let x = 0; x < mw; x++) {
+      const i = y * mw + x, c = conf[i], o = i * 4;
+      if (c < T) { d[o + 3] = 0; continue; }
+      n++;
+      const edge = (x > 0 && conf[i - 1] < T) || (x < mw - 1 && conf[i + 1] < T) ||
+                   (y > 0 && conf[i - mw] < T) || (y < mh - 1 && conf[i + mw] < T);
+      d[o] = 255; d[o + 1] = edge ? 120 : 40; d[o + 2] = edge ? 90 : 30; d[o + 3] = edge ? 210 : 70;
+    }
+    this.frac = n / (mw * mh);
+    this.mctx.putImageData(this.img, 0, 0);
+  }
+  // ערך הביטחון המקסימלי סביב נקודה במסך (3x3), 0 אם אין מסכה עדכנית
+  at(px, py) {
+    if (!this.valid()) return 0;
+    const mx = Math.floor(px / window.innerWidth * this.mw), my = Math.floor(py / window.innerHeight * this.mh);
+    let best = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const x = mx + dx, y = my + dy;
+      if (x >= 0 && y >= 0 && x < this.mw && y < this.mh) best = Math.max(best, this.conf[y * this.mw + x]);
+    }
+    return best;
+  }
+  // איזה חלק מהתיבה מכוסה בפיקסלים של גוף (לבדוק אם הסגמנטציה "רואה" את האדם הזה)
+  coverage(r) {
+    if (!this.valid()) return 0;
+    let n = 0, hit = 0; const W = window.innerWidth, H = window.innerHeight;
+    for (let j = 0; j < 8; j++) for (let i = 0; i < 6; i++) {
+      const px = r.x + (i + 0.5) / 6 * r.w, py = r.y + (j + 0.5) / 8 * r.h;
+      if (px < 0 || py < 0 || px >= W || py >= H) continue;
+      n++; if (this.at(px, py) >= CONFIG.SEG_THRESHOLD) hit++;
+    }
+    return n ? hit / n : 0;
+  }
+}
+const Segs = CONFIG.SEG_MODELS.map(u => new BodySeg(u));
+let segFlash = 0;
+const segValid = () => Segs.some(sg => sg.valid());
+const segAt = (px, py) => Segs.reduce((m, sg) => Math.max(m, sg.at(px, py)), 0);
+const segCoverage = r => Segs.reduce((m, sg) => Math.max(m, sg.coverage(r)), 0);
+const segFrac = () => Segs.reduce((m, sg) => Math.max(m, sg.valid() ? sg.frac : 0), 0);
+
+// מה נמצא בכוונת? אדם עם תיבה, איבר גוף מהסגמנטציה, או כלום
+function aimAt(px, py) {
+  const box = targetAt(px, py), segV = segAt(px, py);
+  if (box) {
+    // אם הסגמנטציה רואה את האדם הזה – דורשים פגיעה בגוף עצמו ולא ברקע שבתוך התיבה
+    if (segValid() && segCoverage(box.r) > 0.12 && segV < CONFIG.SEG_THRESHOLD * 0.7) return null;
+    return box;
+  }
+  if (segV >= CONFIG.SEG_THRESHOLD) return { part: true };
+  return null;
+}
+
 // מחזיר את האדם שנמצא בנקודה (px,py) במסך, אם יש
 function targetAt(px, py) {
   const now = performance.now(), ttl = targetTTL(); let best = null, bestD = Infinity;
@@ -1207,15 +1382,34 @@ function targetAt(px, py) {
 function drawDetections(dt) {
   const W = window.innerWidth, H = window.innerHeight, now = performance.now();
   dctx.clearRect(0, 0, W, H);
-  const locked = targetAt(W / 2, H / 2);
-  $('crosshair').classList.toggle('on', !!locked);
+  const aim = aimAt(W / 2, H / 2), locked = aim && aim.tg ? aim : null;
+  $('crosshair').classList.toggle('on', !!aim);
+  const segOn = segFrac() > 0.002;
   if (Detector.status === 'ready' && state.started && !document.body.classList.contains('nocam')) {
     const n = Detector.targets.length;
-    if (locked) setAiChip('lock', 'מטרה בכוונת!');
+    if (aim) setAiChip('lock', 'מטרה בכוונת!');
     else if (n) setAiChip('scan', n === 1 ? 'זוהה אדם' : `זוהו ${n} אנשים`);
+    else if (segOn) setAiChip('scan', 'זוהה איבר גוף');
     else setAiChip('scan', 'סורק מטרות…');
   }
   if (!video.videoWidth) return;
+  // שכבת איברי הגוף שזוהו
+  segFlash = Math.max(0, segFlash - dt * 3);
+  for (const sg of Segs) {
+    if (!sg.valid(now) || sg.frac <= 0.002) continue;
+    const age = now - sg.seen, ttl = sg.ttl();
+    dctx.save();
+    dctx.globalAlpha = (1 - clamp((age - ttl * 0.6) / (ttl * 0.4), 0, 1)) * (0.6 + segFlash * 0.5);
+    dctx.imageSmoothingEnabled = true;
+    dctx.drawImage(sg.maskCanvas, 0, 0, W, H);
+    dctx.restore();
+  }
+  // סימוני פגיעה באיברים (בלי תיבה)
+  for (let i = looseHits.length - 1; i >= 0; i--) {
+    const h = looseHits[i], k = (now - h.t) / 2200;
+    if (k >= 1) { looseHits.splice(i, 1); continue; }
+    drawHitMark(h.x, h.y, k, h.drops, 1);
+  }
   for (const tg of Detector.targets) {
     const age = now - tg.seen, ttl = targetTTL();
     const alpha = 1 - clamp((age - ttl * 0.6) / (ttl * 0.4), 0, 1);
@@ -1244,18 +1438,39 @@ function drawDetections(dt) {
     dctx.fillStyle = '#fff'; dctx.fillText(label, lx + 5, ly + 12.5);
     // סימוני פגיעה – "נדבקים" לאדם (מיקום יחסי בתוך התיבה)
     tg.hits = tg.hits.filter(h => now - h.t < 2200);
-    for (const h of tg.hits) {
-      const k = (now - h.t) / 2200, hx = r.x + h.u * r.w, hy = r.y + h.v * r.h;
-      dctx.globalAlpha = alpha * (1 - k * k);
-      const g = dctx.createRadialGradient(hx, hy, 0, hx, hy, 22 + k * 14);
-      g.addColorStop(0, 'rgba(255,40,30,.95)'); g.addColorStop(0.35, 'rgba(200,0,0,.6)'); g.addColorStop(1, 'rgba(120,0,0,0)');
-      dctx.fillStyle = g; dctx.beginPath(); dctx.arc(hx, hy, 22 + k * 14, 0, 7); dctx.fill();
-      dctx.fillStyle = 'rgba(150,0,0,.9)';
-      for (const d of h.drops) { dctx.beginPath(); dctx.arc(hx + Math.cos(d.a) * d.d * (1 + k), hy + Math.sin(d.a) * d.d * (1 + k) + k * 10, d.r, 0, 7); dctx.fill(); }
-      dctx.strokeStyle = '#fff'; dctx.lineWidth = 2.5; const s = 7;
-      dctx.beginPath(); dctx.moveTo(hx - s, hy - s); dctx.lineTo(hx + s, hy + s); dctx.moveTo(hx + s, hy - s); dctx.lineTo(hx - s, hy + s); dctx.stroke();
-    }
+    for (const h of tg.hits) drawHitMark(r.x + h.u * r.w, r.y + h.v * r.h, (now - h.t) / 2200, h.drops, alpha);
     dctx.restore();
+  }
+}
+// סימון פגיעה: כתם אדום + טיפות + X לבן, דועך לאורך k (0..1)
+function drawHitMark(hx, hy, k, drops, alpha) {
+  dctx.save();
+  dctx.globalAlpha = alpha * (1 - k * k * k);
+  const R = 22 + k * 14, g = dctx.createRadialGradient(hx, hy, 0, hx, hy, R);
+  g.addColorStop(0, 'rgba(255,40,30,.95)'); g.addColorStop(0.35, 'rgba(200,0,0,.6)'); g.addColorStop(1, 'rgba(120,0,0,0)');
+  dctx.fillStyle = g; dctx.beginPath(); dctx.arc(hx, hy, R, 0, 7); dctx.fill();
+  dctx.fillStyle = 'rgba(150,0,0,.9)';
+  for (const d of drops) { dctx.beginPath(); dctx.arc(hx + Math.cos(d.a) * d.d * (1 + k), hy + Math.sin(d.a) * d.d * (1 + k) + k * 10, d.r, 0, 7); dctx.fill(); }
+  if (k < 0.12) {                                       // הבזק פגיעה רגעי
+    const f = 1 - k / 0.12, g2 = dctx.createRadialGradient(hx, hy, 0, hx, hy, 30);
+    g2.addColorStop(0, `rgba(255,250,220,${f})`); g2.addColorStop(1, 'rgba(255,200,80,0)');
+    dctx.fillStyle = g2; dctx.beginPath(); dctx.arc(hx, hy, 30, 0, 7); dctx.fill();
+  }
+  const s = 9;
+  dctx.beginPath(); dctx.moveTo(hx - s, hy - s); dctx.lineTo(hx + s, hy + s); dctx.moveTo(hx + s, hy - s); dctx.lineTo(hx - s, hy + s);
+  dctx.lineCap = 'round';
+  dctx.strokeStyle = 'rgba(0,0,0,.75)'; dctx.lineWidth = 5.5; dctx.stroke();   // מתאר כהה – בולט גם על השכבה האדומה
+  dctx.strokeStyle = '#fff'; dctx.lineWidth = 3; dctx.stroke();
+  dctx.restore();
+}
+
+// מתזמן: מודל AI אחד לכל פריים, לפי תור (זיהוי אנשים → סגמנטציה 1 → סגמנטציה 2 ...)
+let visionTurn = 0;
+function runVision(now) {
+  const tasks = [Detector, ...Segs];
+  for (let i = 0; i < tasks.length; i++) {
+    const k = (visionTurn + i) % tasks.length;
+    if (tasks[k].update(now)) { visionTurn = k + 1; return; }
   }
 }
 
@@ -1268,6 +1483,7 @@ function layout() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   detCanvas.width = Math.round(w * dpr); detCanvas.height = Math.round(h * dpr);
   dctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (typeof Segs !== 'undefined') Segs.forEach(sg => sg.resize());
   camera.aspect = w / h;
   camera.fov = portrait ? 58 : 46;
   camera.updateProjectionMatrix();
@@ -1338,7 +1554,7 @@ function frame() {
   state.spread = lerp(state.spread, 0, 1 - Math.pow(0.0015, dt));
   $('crosshair').style.setProperty('--s', (state.spread + Math.abs(motion.x) * 300).toFixed(1) + 'px');
 
-  Detector.update(performance.now());
+  runVision(performance.now());
   drawDetections(dt);
 
   if (CONFIG.GUN_MODE === 'image') applyImageGun();
@@ -1375,7 +1591,7 @@ async function onStart() {
   const motionReq = (window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission === 'function')
     ? DeviceMotionEvent.requestPermission().catch(() => {}) : null;
   const camReq = startCamera();
-  try { const el = document.documentElement; (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el, { navigationUI: 'hide' })?.catch?.(() => {}); } catch (e) {}
+  enterFullscreen();
 
   try { await camReq; }
   catch (e) {
@@ -1391,10 +1607,35 @@ async function onStart() {
   try { await navigator.wakeLock?.request('screen'); } catch (e) {}
 
   $('start').style.display = 'none';
+  document.body.classList.add('started');
   state.started = true; state.startTime = state.time;
   if (Detector.status === 'loading') setAiChip('loading', 'AI נטען…');
   setTimeout(() => Sfx.rack(), 150);
 }
+
+/* ---------- מסך מלא + נעילה לרוחב ----------
+   Android/Chrome: Fullscreen API + screen.orientation.lock('landscape') (הנעילה עובדת רק במסך מלא).
+   iPhone/Safari: אין API למסך מלא/נעילה – מוצג מסך "סובבו לרוחב". להסתרת סרגלי Safari:
+   "הוספה למסך הבית" (המטא-תגים apple-mobile-web-app-* כבר מוגדרים). */
+const fsEl = document.documentElement;
+const fsSupported = !!(fsEl.requestFullscreen || fsEl.webkitRequestFullscreen);
+const isFullscreen = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+function lockLandscape() {
+  try { screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape').catch(() => {}); } catch (e) {}
+}
+function enterFullscreen() {
+  if (!fsSupported || isFullscreen()) { lockLandscape(); return; }
+  try {
+    const p = fsEl.requestFullscreen ? fsEl.requestFullscreen({ navigationUI: 'hide' }) : fsEl.webkitRequestFullscreen();
+    if (p && p.then) p.then(lockLandscape, () => {}); else setTimeout(lockLandscape, 300);
+  } catch (e) {}
+}
+function onFsChange() { document.body.classList.toggle('isfs', isFullscreen()); setTimeout(layout, 120); }
+document.body.classList.toggle('canfs', fsSupported);
+document.addEventListener('fullscreenchange', onFsChange);
+document.addEventListener('webkitfullscreenchange', onFsChange);
+$('fsBtn').addEventListener('click', enterFullscreen);
+$('portraitBtn').addEventListener('click', () => { document.body.classList.add('portraitok'); setTimeout(layout, 50); });
 
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) { $('cam').play().catch(() => {}); Sfx.resume(); }
@@ -1422,7 +1663,7 @@ layout(); updateAmmo(); updateHP(); updateScore();
 Detector.load();   // מתחילים לטעון את מודל הזיהוי כבר עכשיו, כדי שיהיה מוכן בלחיצה על "התחל"
 requestAnimationFrame(frame);
 window.__gameReady = true;
-window.__game = { state, fire, startReload, takeHit, Detector, scene, camera, gunRoot, holdFlash: v => { flashTime = v; flash.visible = true; } };   // לדיבאג
+window.__game = { state, fire, startReload, takeHit, Detector, Segs, segAt, looseHits, aimAt, scene, camera, gunRoot, holdFlash: v => { flashTime = v; flash.visible = true; } };   // לדיבאג
 $('startBtn').disabled = false; $('startBtn').textContent = 'התחל';
 </script>
 </body>
