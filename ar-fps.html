@@ -118,7 +118,7 @@ body.lowhp #lowHp{opacity:1;animation:pulse 1s ease-in-out infinite}
   box-shadow:0 4px 18px rgba(0,0,0,.35)}
 
 #hpBox{position:absolute;top:calc(var(--st) + 12px);left:calc(var(--sl) + 12px);
-  display:flex;align-items:center;gap:8px;padding:8px 12px;min-width:min(56vw,260px)}
+  display:flex;align-items:center;gap:8px;padding:8px 12px;min-width:min(48vw,240px)}
 #hpBox .lbl{font-weight:800;font-size:13px;letter-spacing:1px;color:#ff6b5a}
 #hpBar{position:relative;flex:1;height:10px;border-radius:6px;background:rgba(255,255,255,.12);overflow:hidden}
 #hpLag{position:absolute;inset:0;width:100%;background:#fff;opacity:.55;transition:width .6s .15s ease-out}
@@ -156,9 +156,50 @@ body.lowhp #lowHp{opacity:1;animation:pulse 1s ease-in-out infinite}
 #tip{position:absolute;left:50%;bottom:calc(var(--sb) + 18px);transform:translateX(-50%);
   font-size:12px;opacity:.6;white-space:nowrap;direction:rtl;text-shadow:0 1px 3px #000;transition:opacity 1s}
 
-#toast{position:absolute;left:50%;top:calc(var(--st) + 70px);transform:translateX(-50%);z-index:30;direction:rtl;
+#toast{position:absolute;left:50%;top:calc(var(--st) + 116px);transform:translateX(-50%);z-index:30;direction:rtl;
   padding:9px 14px;border-radius:10px;font-size:13px;max-width:90vw;text-align:center;opacity:0;transition:opacity .3s;pointer-events:none}
 #toast.show{opacity:1}
+
+/* ===== זיהוי אנשים (AI) – תיבות מטרה, סימון פגיעה, ניקוד ===== */
+#det{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;display:block}
+#crosshair.on .ch{background:#ff3b30;box-shadow:0 0 0 1px rgba(0,0,0,.6),0 0 8px rgba(255,40,20,.9)}
+#hitmarker{position:absolute;left:50%;top:50%;width:0;height:0;pointer-events:none;opacity:0}
+#hitmarker i{position:absolute;width:3px;height:11px;left:-1.5px;top:-5.5px;background:#fff;border-radius:1px;
+  box-shadow:0 0 0 1px rgba(0,0,0,.55)}
+#hitmarker i:nth-child(1){transform:rotate(45deg) translateY(-15px)}
+#hitmarker i:nth-child(2){transform:rotate(135deg) translateY(-15px)}
+#hitmarker i:nth-child(3){transform:rotate(225deg) translateY(-15px)}
+#hitmarker i:nth-child(4){transform:rotate(315deg) translateY(-15px)}
+#hitmarker.head i{background:#ff3b30}
+#hitmarker.on{animation:hm .4s ease-out forwards}
+@keyframes hm{0%{opacity:1;transform:scale(1.45)}30%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1)}}
+.floatScore{position:absolute;z-index:9;pointer-events:none;font-weight:900;font-size:26px;color:#ffd60a;white-space:nowrap;direction:ltr;
+  text-shadow:0 2px 0 #7a4b00,0 0 14px rgba(255,180,0,.6);animation:floatUp 1s ease-out forwards}
+.floatScore.head{color:#ff453a;text-shadow:0 2px 0 #5a0000,0 0 14px rgba(255,40,0,.6)}
+@keyframes floatUp{0%{opacity:0;transform:translate(-50%,-30%) scale(.6)}15%{opacity:1;transform:translate(-50%,-60%) scale(1.15)}
+  100%{opacity:0;transform:translate(-50%,-190%) scale(1)}}
+
+#scoreBox{position:absolute;top:calc(var(--st) + 12px);right:calc(var(--sr) + 12px);padding:7px 12px;min-width:118px;text-align:right}
+#scoreBox .lbl{font-size:10px;letter-spacing:2px;opacity:.7;font-weight:800}
+#scoreNum{font:900 26px/1.05 ui-monospace,SFMono-Regular,Menlo,monospace;color:#ffd60a}
+#scoreNum small{font-size:13px;opacity:.6;color:#fff;font-weight:700}
+#scoreBar{height:5px;border-radius:3px;background:rgba(255,255,255,.12);margin-top:5px;overflow:hidden}
+#scoreFill{height:100%;width:0;background:linear-gradient(90deg,#ff9f0a,#ffd60a);transition:width .35s ease-out}
+#scoreBox.bump{animation:bump .35s ease-out}
+@keyframes bump{35%{transform:scale(1.14)}}
+#aiChip{position:absolute;top:calc(var(--st) + 76px);right:calc(var(--sr) + 12px);padding:5px 10px;border-radius:999px;
+  font-size:12px;font-weight:700;direction:rtl;display:flex;gap:7px;align-items:center}
+#aiChip .dot{width:8px;height:8px;border-radius:50%;background:#8e8e93;flex:none}
+#aiChip.loading .dot{background:#ff9f0a;animation:blink .8s steps(2) infinite}
+#aiChip.scan .dot{background:#34c759}
+#aiChip.lock{border-color:rgba(255,59,48,.7)}
+#aiChip.lock .dot{background:#ff3b30;box-shadow:0 0 8px #ff3b30}
+
+#win{display:none;background:radial-gradient(ellipse at center,rgba(70,50,0,.55),rgba(5,5,5,.94))}
+body.iswon #win{display:flex}
+#win h2{font-size:clamp(44px,13vw,76px);font-weight:900;color:#ffd60a;text-shadow:0 4px 40px rgba(255,200,0,.55)}
+#winStats,#deadStats{display:grid;grid-template-columns:auto auto;gap:6px 24px;font-size:15px}
+#winStats b,#deadStats b{font-family:ui-monospace,Menlo,monospace;color:#ffd60a;text-align:left;direction:ltr}
 
 /* ===== מסכי פתיחה / מוות ===== */
 .overlay{position:absolute;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;
@@ -199,6 +240,8 @@ body.isdead #dead{display:flex}
   <!-- playsinline + muted + autoplay: חובה ב-iOS כדי שהווידאו לא ייפתח בנגן מסך מלא -->
   <video id="cam" playsinline webkit-playsinline muted autoplay></video>
   <div id="noCamBg"></div>
+  <!-- שכבת 2D: תיבות מטרה סביב אנשים שזוהו + סימוני פגיעה -->
+  <canvas id="det"></canvas>
   <canvas id="gl"></canvas>
   <!-- אופציה: תמונת אקדח אמיתית (PNG שקוף). מוצג רק כש-CONFIG.GUN_MODE = 'image' -->
   <img id="gunImage" alt="">
@@ -206,6 +249,7 @@ body.isdead #dead{display:flex}
   <div id="crosshair">
     <div class="ch t"></div><div class="ch b"></div><div class="ch l"></div><div class="ch r"></div><div class="ch d"></div>
   </div>
+  <div id="hitmarker"><i></i><i></i><i></i><i></i></div>
 </div>
 
 <div id="touch"></div>
@@ -230,6 +274,13 @@ body.isdead #dead{display:flex}
     <div id="hpNum">100</div>
   </div>
 
+  <div id="scoreBox" class="glass">
+    <div class="lbl">SCORE</div>
+    <div id="scoreNum">0<small> / 300</small></div>
+    <div id="scoreBar"><div id="scoreFill"></div></div>
+  </div>
+  <div id="aiChip" class="glass loading"><span class="dot"></span><span id="aiTxt">AI נטען…</span></div>
+
   <button id="hitBtn" class="glass">דמה פגיעה</button>
 
   <button id="reloadBtn" class="glass"><span>⟳ RELOAD</span></button>
@@ -238,7 +289,7 @@ body.isdead #dead{display:flex}
     <div id="pips"></div>
   </div>
 
-  <div id="tip">הקש על המסך כדי לירות</div>
+  <div id="tip">כוונו לאדם והקישו על המסך כדי לירות</div>
   <div id="toast" class="glass"></div>
 </div>
 
@@ -246,18 +297,27 @@ body.isdead #dead{display:flex}
   <h1>AR <b>STRIKE</b></h1>
   <p>משחק יריות בגוף ראשון על גבי המצלמה האחורית של הטלפון. כוונו לעולם האמיתי – והקישו על המסך.</p>
   <ul>
+    <li>🎯 המצלמה מזהה אנשים בזמן אמת ומסמנת אותם כמטרה</li>
+    <li>💥 כל פגיעה = 100 נקודות · ב-300 ניצחת!</li>
     <li>👆 הקשה על המסך – ירייה</li>
     <li>⟳ כפתור RELOAD – טעינת מחסנית</li>
     <li>🩸 "דמה פגיעה" – בדיקת אפקט הפגיעה</li>
   </ul>
   <button id="startBtn" class="bigBtn" disabled>טוען…</button>
   <div id="startErr"></div>
-  <div class="small">נדרשת הרשאת מצלמה · יש לפתוח בכתובת HTTPS · מומלץ להגביר ווליום</div>
+  <div class="small">נדרשת הרשאת מצלמה · הזיהוי מתבצע בטלפון בלבד – שום תמונה לא נשלחת · מומלץ להגביר ווליום</div>
 </div>
 
 <div id="dead" class="overlay">
   <h2>נפגעת אנושות</h2>
-  <button id="respawnBtn" class="bigBtn">חזרה לקרב</button>
+  <div id="deadStats"></div>
+  <button id="respawnBtn" class="bigBtn">משחק חדש</button>
+</div>
+
+<div id="win" class="overlay">
+  <h2>ניצחת! 🏆</h2>
+  <div id="winStats"></div>
+  <button id="againBtn" class="bigBtn">משחק חדש</button>
 </div>
 
 <!-- =====================================================================
@@ -309,6 +369,13 @@ const CONFIG = {
   MAG_SIZE: 12,
   FIRE_COOLDOWN: 0.11,   // שניות בין יריות (חצי־אוטומטי)
   RELOAD_TIME: 1.7,      // שניות
+  HIT_POINTS: 100,       // נקודות לכל פגיעה באדם
+  WIN_SCORE: 300,        // ניקוד לניצחון
+  // זיהוי אנשים – MediaPipe Object Detector (EfficientDet-Lite0), רץ מקומית בטלפון
+  VISION_URL: 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/vision_bundle.mjs',
+  VISION_WASM: 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/wasm',
+  DETECT_MODEL: 'https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float16/1/efficientdet_lite0.tflite',
+  DETECT_MIN_SCORE: 0.45, // סף ביטחון לזיהוי אדם (0..1)
 };
 
 const $ = id => document.getElementById(id);
@@ -430,6 +497,22 @@ const Sfx = {
     this.noise(t, 0.12, f); f.connect(g).connect(this.master);
     this.click(t + 0.08, 2000, 0.8, 0.02);
     this.click(t + 0.17, 3000, 0.7, 0.02); this.tone(t + 0.17, 'sine', 500, 180, 0.05, 0.35);
+  },
+  // "טיק" של פגיעה במטרה (hit-marker); בראש – צליל גבוה נוסף
+  hitMarker(head) {
+    if (!this.ctx) return; const t = this.ctx.currentTime + 0.03;
+    this.click(t, 4200, 0.7, 0.012); this.click(t + 0.03, 3400, 0.5, 0.012);
+    this.tone(t, 'sine', 1900, 1500, 0.06, 0.25);
+    if (head) { this.tone(t + 0.02, 'sine', 2600, 2550, 0.35, 0.22); this.tone(t + 0.02, 'sine', 3900, 3850, 0.25, 0.08); }
+  },
+  // מנגינת ניצחון קצרה
+  win() {
+    if (!this.ctx) return; const t = this.ctx.currentTime + 0.05;
+    [[523, 0], [659, 0.12], [784, 0.24], [1047, 0.38], [784, 0.56], [1047, 0.68]].forEach(([f, d], i) => {
+      const len = i >= 4 ? 0.5 : 0.16;
+      this.tone(t + d, 'square', f, f * 0.999, len, 0.12);
+      this.tone(t + d, 'triangle', f / 2, f / 2 * 0.999, len, 0.18);
+    });
   },
   // פגיעה: חבטה נמוכה + רעש עמום + צפצוף "טנטון" באוזניים
   hit() {
@@ -818,6 +901,7 @@ const state = {
   ammo: CONFIG.MAG_SIZE, hp: 100, dead: false, started: false,
   lastShot: -1, reloading: false, reloadT: 0, rFlags: {},
   slideT: 9, slideLocked: false, spread: 0, time: 0,
+  score: 0, hits: 0, shots: 0, startTime: 0, won: false,
 };
 
 function slideOffset(dt) {
@@ -850,7 +934,7 @@ function reloadPose() {
    7. פעולות משחק
    ===================================================================== */
 function fire() {
-  if (!state.started || state.dead || state.reloading) return;
+  if (!state.started || state.dead || state.won || state.reloading) return;
   if (state.time - state.lastShot < CONFIG.FIRE_COOLDOWN) return;
   state.lastShot = state.time;
   if (state.ammo <= 0) {                       // נקישה ריקה
@@ -859,7 +943,7 @@ function fire() {
     $('reloadBtn').classList.add('need'); toast('המחסנית ריקה – לחצו RELOAD');
     return;
   }
-  state.ammo--; updateAmmo();
+  state.ammo--; state.shots++; updateAmmo();
   Sfx.shot();
   vibrate(state.ammo === 0 ? [45, 30, 15] : 45);
 
@@ -891,11 +975,15 @@ function fire() {
   imp.style.transform = `translate(${rand(-4, 4)}px,${rand(-4, 4)}px)`;
   $('world').appendChild(imp); setTimeout(() => imp.remove(), 400);
 
+  // האם הכוונת (מרכז המסך) נמצאת על אדם שזוהה?
+  const hit = targetAt(window.innerWidth / 2, window.innerHeight / 2);
+  if (hit) registerHit(hit);
+
   hideTip();
 }
 
 function startReload() {
-  if (!state.started || state.dead || state.reloading || state.ammo === CONFIG.MAG_SIZE) return;
+  if (!state.started || state.dead || state.won || state.reloading || state.ammo === CONFIG.MAG_SIZE) return;
   state.reloading = true; state.reloadT = 0; state.rFlags = {};
   $('reloadBtn').classList.remove('need');
   $('crosshair').classList.add('reloading');
@@ -919,7 +1007,7 @@ function updateReload(dt) {
 }
 
 function takeHit() {
-  if (!state.started || state.dead) return;
+  if (!state.started || state.dead || state.won) return;
   const dmg = Math.round(rand(12, 24));
   state.hp = Math.max(0, state.hp - dmg);
   updateHP();
@@ -929,15 +1017,59 @@ function takeHit() {
   springs.rz[1] += rand(-7, 7); springs.py[1] -= 0.6; springs.rx[1] -= 2; springs.px[1] += rand(-0.5, 0.5);
   if (state.hp <= 0) {
     state.dead = true; state.reloading = false;
+    $('deadStats').innerHTML = statsHtml();
     setTimeout(() => document.body.classList.add('isdead'), 550);
   }
 }
-function respawn() {
-  state.hp = 100; state.ammo = CONFIG.MAG_SIZE; state.dead = false;
+function newGame() {
+  state.hp = 100; state.ammo = CONFIG.MAG_SIZE; state.dead = false; state.won = false;
   state.slideLocked = false; state.slideT = 9; state.reloading = false;
+  state.score = 0; state.hits = 0; state.shots = 0; state.startTime = state.time;
+  Detector.targets.forEach(t => { t.hits = []; t.flash = 0; });
   $('crosshair').classList.remove('reloading');
-  document.body.classList.remove('isdead');
-  updateHP(); updateAmmo(); Sfx.rack();
+  $('reloadBtn').classList.remove('need');
+  document.body.classList.remove('isdead', 'iswon');
+  updateHP(); updateAmmo(); updateScore(); Sfx.rack();
+}
+
+/* ---------- ניקוד וניצחון ---------- */
+function registerHit({ tg, r }) {
+  const cx = window.innerWidth / 2, cy = window.innerHeight / 2;
+  const u = (cx - r.x) / r.w, v = (cy - r.y) / r.h;
+  const head = v < 0.16;                               // החלק העליון של התיבה ≈ ראש
+  const drops = Array.from({ length: 7 }, () => ({ a: rand(0, 6.28), d: rand(8, 26), r: rand(1.5, 4) }));
+  tg.hits.push({ u, v, t: performance.now(), drops }); tg.flash = 1;
+  state.score += CONFIG.HIT_POINTS; state.hits++;
+  updateScore(true);
+  const hm = $('hitmarker'); hm.classList.toggle('head', head); restartAnim(hm);
+  floatText(head ? 'HEADSHOT +' + CONFIG.HIT_POINTS : '+' + CONFIG.HIT_POINTS, cx, cy - 34, head);
+  Sfx.hitMarker(head);
+  setTimeout(() => vibrate([30, 30, 70]), 60);
+  if (state.score >= CONFIG.WIN_SCORE) { state.won = true; setTimeout(win, 700); }
+}
+function win() {
+  state.reloading = false;
+  $('winStats').innerHTML = statsHtml();
+  document.body.classList.add('iswon');
+  Sfx.win(); vibrate([60, 60, 60, 60, 200]);
+}
+function statsHtml() {
+  const secs = Math.max(0, state.time - state.startTime);
+  const acc = state.shots ? Math.round(state.hits / state.shots * 100) : 0;
+  return `<span>ניקוד</span><b>${state.score}</b><span>פגיעות</span><b>${state.hits}</b>` +
+         `<span>יריות</span><b>${state.shots}</b><span>דיוק</span><b>${acc}%</b>` +
+         `<span>זמן</span><b>${Math.floor(secs / 60)}:${String(Math.floor(secs % 60)).padStart(2, '0')}</b>`;
+}
+function updateScore(bump) {
+  $('scoreNum').innerHTML = `${state.score}<small> / ${CONFIG.WIN_SCORE}</small>`;
+  $('scoreFill').style.width = clamp(state.score / CONFIG.WIN_SCORE * 100, 0, 100) + '%';
+  if (bump) restartAnim2($('scoreBox'), 'bump');
+}
+function restartAnim2(el, cls) { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
+function floatText(txt, x, y, head) {
+  const el = document.createElement('div'); el.className = 'floatScore' + (head ? ' head' : '');
+  el.textContent = txt; el.style.left = x + 'px'; el.style.top = y + 'px';
+  document.body.appendChild(el); setTimeout(() => el.remove(), 1050);
 }
 
 /* ---------- UI ---------- */
@@ -980,11 +1112,162 @@ function screenFlash() {
 }
 
 /* =====================================================================
+   7ב. זיהוי אנשים בזמן אמת – MediaPipe Object Detector
+   ---------------------------------------------------------------------
+   • כל הזיהוי רץ מקומית בטלפון (WASM + GPU). אף פריים לא נשלח לשרת.
+   • מחזיר תיבות (bounding boxes) של "person" בקואורדינטות פיקסלים של הווידאו;
+     videoToScreen() ממיר אותן למסך בהתאם ל-object-fit: cover.
+   • מעקב פשוט בין פריימים (IoU) כדי שהתיבות לא יקפצו וסימוני הפגיעה "יידבקו" לאדם.
+   ===================================================================== */
+const video = $('cam');
+const detCanvas = $('det'), dctx = detCanvas.getContext('2d');
+let aiChipState = '';
+function setAiChip(cls, txt) {
+  const key = cls + txt; if (key === aiChipState) return; aiChipState = key;
+  $('aiChip').className = 'glass ' + cls; $('aiTxt').textContent = txt;
+}
+function iou(a, b) {
+  const x1 = Math.max(a.x, b.x), y1 = Math.max(a.y, b.y);
+  const x2 = Math.min(a.x + a.w, b.x + b.w), y2 = Math.min(a.y + a.h, b.y + b.h);
+  const i = Math.max(0, x2 - x1) * Math.max(0, y2 - y1);
+  return i / (a.w * a.h + b.w * b.h - i + 1e-6);
+}
+// ms – כמה זמן תיבה נשארת אחרי שהאדם לא זוהה (מותאם לקצב הזיהוי של המכשיר)
+const targetTTL = () => Math.max(450, Detector.gap + Detector.cost + 250);
+const Detector = {
+  det: null, status: 'loading', lastVideoTime: -1, nextRun: 0, cost: 40, gap: 60, targets: [], nextId: 1,
+  async load() {
+    setAiChip('loading', 'AI נטען…');
+    try {
+      const vision = await import(CONFIG.VISION_URL);
+      const fileset = await vision.FilesetResolver.forVisionTasks(CONFIG.VISION_WASM);
+      const opts = delegate => ({
+        baseOptions: { modelAssetPath: CONFIG.DETECT_MODEL, delegate },
+        runningMode: 'VIDEO', scoreThreshold: CONFIG.DETECT_MIN_SCORE, maxResults: 6,
+        categoryAllowlist: ['person'],
+      });
+      try { this.det = await vision.ObjectDetector.createFromOptions(fileset, opts('GPU')); }
+      catch (e) { console.warn('GPU delegate failed, falling back to CPU', e);
+                  this.det = await vision.ObjectDetector.createFromOptions(fileset, opts('CPU')); }
+      this.status = 'ready'; setAiChip('scan', 'AI מוכן');
+    } catch (e) {
+      console.error('Person detector failed to load', e);
+      this.status = 'failed'; setAiChip('off', 'זיהוי אנשים לא זמין');
+    }
+  },
+  update(now) {
+    if (!this.det || !state.started || video.readyState < 2 || !video.videoWidth) return;
+    if (now < this.nextRun || video.currentTime === this.lastVideoTime) return;
+    this.lastVideoTime = video.currentTime;
+    const t0 = performance.now();
+    let res;
+    try { res = this.det.detectForVideo(video, t0); }
+    catch (e) { console.warn(e); this.nextRun = now + 500; return; }
+    this.cost = lerp(this.cost, performance.now() - t0, 0.2);
+    this.gap = Math.max(45, this.cost * 1.5);            // קצב זיהוי מותאם לביצועי המכשיר
+    this.nextRun = now + this.gap;
+    this.ingest(res.detections || [], now);
+  },
+  ingest(dets, now) {
+    const boxes = dets.filter(d => d.boundingBox).map(d => ({
+      x: d.boundingBox.originX, y: d.boundingBox.originY, w: d.boundingBox.width, h: d.boundingBox.height,
+      score: (d.categories && d.categories[0] && d.categories[0].score) || 0 }));
+    const used = new Set();
+    for (const tg of this.targets) {
+      let best = -1, bestIou = 0.15;
+      boxes.forEach((b, i) => { if (!used.has(i)) { const v = iou(tg, b); if (v > bestIou) { bestIou = v; best = i; } } });
+      if (best >= 0) {
+        used.add(best); const b = boxes[best], k = 0.6;
+        tg.x = lerp(tg.x, b.x, k); tg.y = lerp(tg.y, b.y, k); tg.w = lerp(tg.w, b.w, k); tg.h = lerp(tg.h, b.h, k);
+        tg.score = b.score; tg.seen = now;
+      }
+    }
+    boxes.forEach((b, i) => { if (!used.has(i)) this.targets.push({ ...b, id: this.nextId++, seen: now, hits: [], flash: 0 }); });
+    const ttl = targetTTL(); this.targets = this.targets.filter(tg => now - tg.seen < ttl);
+  },
+};
+function videoToScreen(tg) {
+  const W = window.innerWidth, H = window.innerHeight, vw = video.videoWidth, vh = video.videoHeight;
+  const s = Math.max(W / vw, H / vh), ox = (W - vw * s) / 2, oy = (H - vh * s) / 2;
+  return { x: ox + tg.x * s, y: oy + tg.y * s, w: tg.w * s, h: tg.h * s };
+}
+// מחזיר את האדם שנמצא בנקודה (px,py) במסך, אם יש
+function targetAt(px, py) {
+  const now = performance.now(), ttl = targetTTL(); let best = null, bestD = Infinity;
+  for (const tg of Detector.targets) {
+    if (now - tg.seen > ttl || !video.videoWidth) continue;
+    const r = videoToScreen(tg), pad = r.w * 0.1;          // התיבה קצת רחבה מהגוף
+    if (px < r.x + pad || px > r.x + r.w - pad || py < r.y || py > r.y + r.h) continue;
+    const d = Math.hypot(px - (r.x + r.w / 2), py - (r.y + r.h / 2));
+    if (d < bestD) { bestD = d; best = { tg, r }; }
+  }
+  return best;
+}
+// ציור תיבות המטרה וסימוני הפגיעה
+function drawDetections(dt) {
+  const W = window.innerWidth, H = window.innerHeight, now = performance.now();
+  dctx.clearRect(0, 0, W, H);
+  const locked = targetAt(W / 2, H / 2);
+  $('crosshair').classList.toggle('on', !!locked);
+  if (Detector.status === 'ready' && state.started && !document.body.classList.contains('nocam')) {
+    const n = Detector.targets.length;
+    if (locked) setAiChip('lock', 'מטרה בכוונת!');
+    else if (n) setAiChip('scan', n === 1 ? 'זוהה אדם' : `זוהו ${n} אנשים`);
+    else setAiChip('scan', 'סורק מטרות…');
+  }
+  if (!video.videoWidth) return;
+  for (const tg of Detector.targets) {
+    const age = now - tg.seen, ttl = targetTTL();
+    const alpha = 1 - clamp((age - ttl * 0.6) / (ttl * 0.4), 0, 1);
+    if (alpha <= 0) continue;
+    const r = videoToScreen(tg), isLock = locked && locked.tg === tg;
+    tg.flash = Math.max(0, tg.flash - dt * 3);
+    dctx.save(); dctx.globalAlpha = alpha;
+    if (tg.flash > 0) { dctx.fillStyle = `rgba(255,30,20,${0.28 * tg.flash})`; dctx.fillRect(r.x, r.y, r.w, r.h); }
+    // פינות התיבה
+    const L = Math.min(32, Math.min(r.w, r.h) * 0.2);
+    dctx.strokeStyle = isLock || tg.flash > 0 ? '#ff3b30' : 'rgba(255,255,255,.9)';
+    dctx.lineWidth = isLock ? 3 : 2; dctx.shadowColor = 'rgba(0,0,0,.6)'; dctx.shadowBlur = 4;
+    dctx.beginPath();
+    [[r.x, r.y, 1, 1], [r.x + r.w, r.y, -1, 1], [r.x, r.y + r.h, 1, -1], [r.x + r.w, r.y + r.h, -1, -1]].forEach(([x, y, sx, sy]) => {
+      dctx.moveTo(x + sx * L, y); dctx.lineTo(x, y); dctx.lineTo(x, y + sy * L);
+    });
+    dctx.stroke();
+    // תווית
+    dctx.shadowBlur = 0;
+    const label = `TARGET ${Math.round(tg.score * 100)}%` + (tg.hits.length ? `  ✕${tg.hits.length}` : '');
+    dctx.font = 'bold 12px ui-monospace,Menlo,monospace';
+    dctx.direction = 'ltr'; dctx.textAlign = 'left';          // הדף RTL – הטקסט בקנבס LTR
+    const tw = dctx.measureText(label).width + 10, ly = Math.max(2, r.y - 20), lx = clamp(r.x, 2, W - tw - 2);
+    dctx.fillStyle = isLock ? 'rgba(255,59,48,.85)' : 'rgba(0,0,0,.55)';
+    dctx.fillRect(lx, ly, tw, 17);
+    dctx.fillStyle = '#fff'; dctx.fillText(label, lx + 5, ly + 12.5);
+    // סימוני פגיעה – "נדבקים" לאדם (מיקום יחסי בתוך התיבה)
+    tg.hits = tg.hits.filter(h => now - h.t < 2200);
+    for (const h of tg.hits) {
+      const k = (now - h.t) / 2200, hx = r.x + h.u * r.w, hy = r.y + h.v * r.h;
+      dctx.globalAlpha = alpha * (1 - k * k);
+      const g = dctx.createRadialGradient(hx, hy, 0, hx, hy, 22 + k * 14);
+      g.addColorStop(0, 'rgba(255,40,30,.95)'); g.addColorStop(0.35, 'rgba(200,0,0,.6)'); g.addColorStop(1, 'rgba(120,0,0,0)');
+      dctx.fillStyle = g; dctx.beginPath(); dctx.arc(hx, hy, 22 + k * 14, 0, 7); dctx.fill();
+      dctx.fillStyle = 'rgba(150,0,0,.9)';
+      for (const d of h.drops) { dctx.beginPath(); dctx.arc(hx + Math.cos(d.a) * d.d * (1 + k), hy + Math.sin(d.a) * d.d * (1 + k) + k * 10, d.r, 0, 7); dctx.fill(); }
+      dctx.strokeStyle = '#fff'; dctx.lineWidth = 2.5; const s = 7;
+      dctx.beginPath(); dctx.moveTo(hx - s, hy - s); dctx.lineTo(hx + s, hy + s); dctx.moveTo(hx + s, hy - s); dctx.lineTo(hx - s, hy + s); dctx.stroke();
+    }
+    dctx.restore();
+  }
+}
+
+/* =====================================================================
    8. פריסה (מיקום האקדח לפי יחס המסך)
    ===================================================================== */
 function layout() {
   const w = window.innerWidth, h = window.innerHeight, portrait = h > w;
   renderer.setSize(w, h, false);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  detCanvas.width = Math.round(w * dpr); detCanvas.height = Math.round(h * dpr);
+  dctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   camera.aspect = w / h;
   camera.fov = portrait ? 58 : 46;
   camera.updateProjectionMatrix();
@@ -1055,6 +1338,9 @@ function frame() {
   state.spread = lerp(state.spread, 0, 1 - Math.pow(0.0015, dt));
   $('crosshair').style.setProperty('--s', (state.spread + Math.abs(motion.x) * 300).toFixed(1) + 'px');
 
+  Detector.update(performance.now());
+  drawDetections(dt);
+
   if (CONFIG.GUN_MODE === 'image') applyImageGun();
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
@@ -1064,7 +1350,6 @@ function frame() {
    10. מצלמה + התחלה
    ===================================================================== */
 async function startCamera() {
-  const video = $('cam');
   if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)
     throw new Error('insecure');
   let stream;
@@ -1095,6 +1380,7 @@ async function onStart() {
   try { await camReq; }
   catch (e) {
     document.body.classList.add('nocam');
+    setAiChip('off', 'אין מצלמה – אין זיהוי');
     const msg = e.message === 'insecure'
       ? 'המצלמה זמינה רק בכתובת HTTPS (או localhost). ממשיכים בלי מצלמה.'
       : (e.name === 'NotAllowedError' ? 'הגישה למצלמה נדחתה. אפשר לאשר בהגדרות הדפדפן. ממשיכים בלי מצלמה.'
@@ -1105,7 +1391,8 @@ async function onStart() {
   try { await navigator.wakeLock?.request('screen'); } catch (e) {}
 
   $('start').style.display = 'none';
-  state.started = true;
+  state.started = true; state.startTime = state.time;
+  if (Detector.status === 'loading') setAiChip('loading', 'AI נטען…');
   setTimeout(() => Sfx.rack(), 150);
 }
 
@@ -1118,7 +1405,8 @@ $('touch').addEventListener('pointerdown', e => { e.preventDefault(); Sfx.resume
 const onBtn = (id, fn) => $(id).addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); fn(); });
 onBtn('reloadBtn', startReload);
 onBtn('hitBtn', takeHit);
-$('respawnBtn').addEventListener('click', respawn);
+$('respawnBtn').addEventListener('click', newGame);
+$('againBtn').addEventListener('click', newGame);
 $('startBtn').addEventListener('click', onStart);
 // מקלדת (לבדיקה במחשב): רווח = ירי, R = טעינה, H = פגיעה
 window.addEventListener('keydown', e => {
@@ -1130,10 +1418,11 @@ window.addEventListener('keydown', e => {
 buildProceduralGun();
 if (CONFIG.GUN_MODE === 'glb') loadGlbGun();
 if (CONFIG.GUN_MODE === 'image') setupImageGun();
-layout(); updateAmmo(); updateHP();
+layout(); updateAmmo(); updateHP(); updateScore();
+Detector.load();   // מתחילים לטעון את מודל הזיהוי כבר עכשיו, כדי שיהיה מוכן בלחיצה על "התחל"
 requestAnimationFrame(frame);
 window.__gameReady = true;
-window.__game = { state, fire, startReload, takeHit, scene, camera, gunRoot, holdFlash: v => { flashTime = v; flash.visible = true; } };   // לדיבאג
+window.__game = { state, fire, startReload, takeHit, Detector, scene, camera, gunRoot, holdFlash: v => { flashTime = v; flash.visible = true; } };   // לדיבאג
 $('startBtn').disabled = false; $('startBtn').textContent = 'התחל';
 </script>
 </body>
