@@ -56,6 +56,9 @@ export function visitorKey(address: string): string {
 
 /* ---------- For the whole server ---------- */
 
+/** How long to stay away from a service that refused us. */
+export const REFUSED_PAUSE_MS = 60_000;
+
 export class BusyError extends Error {
   readonly retryAfterSeconds: number;
 
@@ -77,14 +80,22 @@ export interface Pacer {
 export function createPacer({ intervalMs, maxWaiting }: { readonly intervalMs: number; readonly maxWaiting: number }, now: Clock = monotonic): Pacer {
   let nextStart = 0;
   let pausedUntil = 0;
+  const refuseWhilePaused = (): void => {
+    const left = pausedUntil - now();
+    if (left > 0) throw new BusyError(Math.ceil(left / 1000));
+  };
   return {
     async run(task) {
+      refuseWhilePaused();
       const time = now();
-      if (time < pausedUntil) throw new BusyError(Math.ceil((pausedUntil - time) / 1000));
       const start = Math.max(time, nextStart);
       if (start - time > maxWaiting * intervalMs) throw new BusyError(Math.ceil((start - time) / 1000));
       nextStart = start + intervalMs;
-      if (start > time) await delay(start - time);
+      if (start > time) {
+        await delay(start - time);
+        // The service may have asked us to stop while this task was in line.
+        refuseWhilePaused();
+      }
       return task();
     },
     pause(milliseconds) {

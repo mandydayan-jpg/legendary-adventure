@@ -63,7 +63,9 @@ const UNSAFE_CHARACTERS = /[\u0000-\u001f\u007f-\u009f\u200b\u200e\u200f\u2028\u
 
 /** Free text typed by the user: bounded, single line, without invisible characters. */
 export function cleanText(value: string, maxLength: number): string {
-  return value.replace(UNSAFE_CHARACTERS, ' ').replaceAll(/ {2,}/g, ' ').trim().slice(0, maxLength);
+  const text = value.replace(UNSAFE_CHARACTERS, ' ').replaceAll(/ {2,}/g, ' ').trim();
+  // A cut may leave a space or half a character at the end. Without them, cleaning twice changes nothing.
+  return text.slice(0, maxLength).replace(/[\s\ud800-\udbff]+$/, '');
 }
 
 export const TEXT_LIMITS = { name: 80, label: 160, note: 300 } as const;

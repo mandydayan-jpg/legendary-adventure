@@ -73,8 +73,11 @@ async function bundle(target: Target): Promise<Bundle> {
   });
   const text = (extension: string): string => result.outputFiles.find((file) => file.path.endsWith(extension))?.text ?? '';
   // Inside a script element only this sequence ends the script, whatever the string it is in.
+  const script = text('.js').replaceAll('</script', '<\\/script');
+  // After this one the parser would look for the end elsewhere.
+  if (script.includes('<!--')) throw new Error('The bundle contains <!--, which breaks an inline script');
   return {
-    script: text('.js').replaceAll('</script', '<\\/script'),
+    script,
     style: text('.css').trim(),
     licences: notices(Object.keys(result.metafile.inputs)),
   };

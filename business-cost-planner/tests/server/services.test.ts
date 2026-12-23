@@ -120,7 +120,12 @@ describe('geocoder', () => {
     const nominatim = await service(sendJson({ error: 'Unable to geocode' }));
     expect(await geocoderAt(nominatim.base).reverse(0, 0)).toBeNull();
     const locationiq = await service(sendJson({ error: 'Unable to geocode' }, 404));
-    expect(await geocoderAt(locationiq.base).search('nowhere')).toEqual([]);
+    expect(await geocoderAt(locationiq.base, { provider: 'locationiq', key: 'k' }).search('nowhere')).toEqual([]);
+  });
+
+  it('does not take a wrong address of the service for an empty answer', async () => {
+    const { base } = await service(sendJson({ error: 'Not Found' }, 404));
+    await expect(geocoderAt(base).search('Herzl 10')).rejects.toMatchObject({ problem: 'bad_answer' });
   });
 
   it.each([401, 403, 429])('stays away for a while after %d', async (status) => {
@@ -228,6 +233,16 @@ describe('street map tiles', () => {
       response.writeHead(403).end();
     });
     await expect(sourceAt(denied.base).get({ z: 0, x: 0, y: 0 })).rejects.toMatchObject({ problem: 'refused' });
+  });
+
+  it('stays away for a while when the provider asks for it', async () => {
+    const { base, requests } = await service((response) => {
+      response.writeHead(429).end();
+    });
+    const source = sourceAt(base);
+    await expect(source.get({ z: 1, x: 0, y: 0 })).rejects.toMatchObject({ problem: 'refused' });
+    await expect(source.get({ z: 1, x: 1, y: 0 })).rejects.toBeInstanceOf(BusyError);
+    expect(requests).toHaveLength(1);
   });
 
   it('knows which tiles exist', () => {

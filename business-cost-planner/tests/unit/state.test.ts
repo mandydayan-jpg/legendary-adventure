@@ -36,7 +36,9 @@ describe('numbers as people type them', () => {
     ['.5', 0.5],
     ['5.', 5],
     ['0', 0],
-    ['3.500', 3.5],
+    ['3.50', 3.5],
+    ['0.500', 0.5],
+    ['1234.500', 1234.5],
     ['1000000', 1e6],
   ])('reads %j', (input, value) => {
     expect(parseNumber(input, bounds)).toEqual({ ok: true, value });
@@ -59,9 +61,15 @@ describe('numbers as people type them', () => {
     ['<b>5</b>', 'not_a_number'],
     ['1000001', 'too_large'],
     ['9'.repeat(400), 'too_large'],
-    ['1.234', 'too_precise'],
+    ['1.2345', 'too_precise'],
+    ['12.500', 'ambiguous'],
+    ['€ 1.250.000', 'ambiguous'],
   ])('refuses %j', (input, problem) => {
     expect(parseNumber(input, bounds)).toEqual({ ok: false, problem });
+  });
+
+  it('accepts three decimals where the currency has them', () => {
+    expect(parseNumber('12.500', { ...bounds, decimals: 3 })).toEqual({ ok: true, value: 12.5 });
   });
 
   it('enforces the lower bound', () => {
@@ -184,7 +192,9 @@ describe('CSV', () => {
   const plan = run(
     { type: 'set_override', item: 'rent', override: manual(9000, '=HYPERLINK("https://evil.example","x")') },
     { type: 'set_override', item: 'wages', override: manual(100, 'say "hi", then leave') },
+    { type: 'set_override', item: 'fit_out', override: manual(100, "deposit; =cmd|' /C calc'!A0; -5%") },
     { type: 'add_item', item: { id: 'custom-a', name: '@SUM(A1:A9)', category: 'opex', tax_class: 'services' } },
+    { type: 'add_item', item: { id: 'custom-b', name: '＝1+1', category: 'opex', tax_class: 'services' } },
   ).plan;
   const csv = toCsv(results(plan));
 
@@ -196,7 +206,10 @@ describe('CSV', () => {
 
   it('defuses text that a spreadsheet would run as a formula', () => {
     expect(csv).toContain(`"'=HYPERLINK(""https://evil.example"",""x"")"`);
-    expect(csv).toContain(`'@SUM(A1:A9)`);
+    expect(csv).toContain(`,'@SUM(A1:A9),`);
+    expect(csv).toContain(`,'＝1+1,`);
+    // A spreadsheet that splits at semicolons finds no formula either.
+    expect(csv).toContain(`"deposit;' =cmd|' /C calc'!A0;' -5%"`);
     const cells = csv.split('\r\n').flatMap((row) => row.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/));
     expect(cells.filter((cell) => /^"?[=+@\t]/.test(cell) || /^"?-(?!\d)/.test(cell))).toEqual([]);
   });

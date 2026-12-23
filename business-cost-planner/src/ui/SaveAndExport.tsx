@@ -40,7 +40,9 @@ export function SaveAndExport({ plan, results, today, remember, onRemember, disp
       report(null, `${IMPORT_PROBLEMS.too_large}.`);
       return;
     }
-    const outcome = readFile(await file.text());
+    // Reading fails when the file was moved or deleted after it was chosen.
+    const text = await file.text().catch(() => null);
+    const outcome = text === null ? ({ ok: false, problem: 'unreadable' } as const) : readFile(text);
     if (outcome.ok) {
       dispatch({ type: 'load', plan: outcome.plan });
       report('האומדן נטען מהקובץ, והסכומים חושבו מחדש.');

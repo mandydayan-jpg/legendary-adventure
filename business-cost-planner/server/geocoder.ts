@@ -1,7 +1,7 @@
 import * as z from 'zod';
 import { cleanText } from '../src/engine/schema.ts';
 import { ADDRESS_QUERY, type GeoResult } from '../src/shared/protocol.ts';
-import { createCache, createPacer, type Cache, type Pacer } from './limits.ts';
+import { REFUSED_PAUSE_MS, createCache, createPacer, type Cache, type Pacer } from './limits.ts';
 import { UpstreamError, requestUpstream } from './upstream.ts';
 
 export type Provider = 'nominatim' | 'locationiq';
@@ -25,8 +25,6 @@ export interface Geocoder {
 const DAY_MS = 86_400_000;
 const MAX_ANSWER_BYTES = 256 * 1024;
 const MAX_RESULTS = 6;
-/** How long to stay away from a service that refused us. */
-const REFUSED_PAUSE_MS = 60_000;
 
 /* ---------- What the service sends ---------- */
 
@@ -112,8 +110,8 @@ export function createGeocoder(
       maxBytes: MAX_ANSWER_BYTES,
       timeoutMs: options.timeoutMs ?? 6000,
     });
-    // LocationIQ answers 404 when nothing matches.
-    if (status === 404) return [];
+    // LocationIQ says this when nothing matches. From Nominatim it means a wrong address in the settings.
+    if (status === 404 && options.provider === 'locationiq') return [];
     if (status === 401 || status === 403 || status === 429) {
       pacer.pause(REFUSED_PAUSE_MS);
       throw new UpstreamError('refused');

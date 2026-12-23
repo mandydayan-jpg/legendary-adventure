@@ -1,4 +1,4 @@
-import { createCache, createPacer, type Cache, type Pacer } from './limits.ts';
+import { REFUSED_PAUSE_MS, createCache, createPacer, type Cache, type Pacer } from './limits.ts';
 import { UpstreamError, requestUpstream } from './upstream.ts';
 
 export interface Tile {
@@ -50,6 +50,8 @@ export function createTileSource(
       const url = new URL(template.replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y)));
       const { status, type, body } = await pacer.run(() => requestUpstream({ url, agent, types: IMAGE_TYPES, maxBytes: MAX_TILE_BYTES, timeoutMs }));
       if (status === 404) return null;
+      // Some providers answer 403 for a single tile outside their coverage, so that one does not stop the rest.
+      if (status === 401 || status === 429) pacer.pause(REFUSED_PAUSE_MS);
       if (status !== 200) throw new UpstreamError('refused');
       const image = { type, body };
       cache.set(key, image);

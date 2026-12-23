@@ -1,3 +1,4 @@
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { CostItem, LocationSelection, Override, Scenario, cleanText } from '../../src/engine/schema.ts';
 import { ASOF, LOCATION, manual, scenario } from './fixtures.ts';
@@ -106,5 +107,17 @@ describe('user input', () => {
     expect(cleanText('x'.repeat(500), 80)).toHaveLength(80);
     expect(accepts(Override, manual(1, { note: 'a\u202Eb' }))).toBe(false);
     expect(accepts(Override, { ...manual(1), edited_on: ASOF.replaceAll('-', '/') })).toBe(false);
+  });
+
+  it('cleans text once and for all, or a saved plan could not be opened again', async () => {
+    expect(cleanText(`${'x'.repeat(79)} tail`, 80)).toBe('x'.repeat(79));
+    expect(cleanText('abc😀', 4)).toBe('abc');
+    await fc.assert(
+      fc.property(fc.string({ unit: fc.constantFrom('a', ' ', '\u00a0', '\u200e', '\n', '😀', '\ud83d', 'ש') }), fc.integer({ min: 1, max: 12 }), (text, max) => {
+        const once = cleanText(text, max);
+        expect(once.length).toBeLessThanOrEqual(max);
+        expect(cleanText(once, max)).toBe(once);
+      }),
+    );
   });
 });

@@ -296,9 +296,9 @@ function AddressOfPoint({ location, onSelect }: { readonly location: LocationSel
     try {
       const result = await addressAt(location.lat, location.lon, controller.signal);
       if (controller.signal.aborted) return;
-      // The point stays where the user put it; the service only adds its name and settles the country.
+      // The point stays where the user put it, and so does the place they chose for its data. The service adds a name and settles the country.
       const named = result && selectPoint(location, { radius: location.radius_m, address: result.label, country: result.country ?? location.country });
-      if (named) onSelect(named.selection);
+      if (named) onSelect(named.selection.country === location.country ? assignPlace(named.selection, location.place_id) : named.selection);
       else setMessage('לא נמצאה כתובת ליד הנקודה הזאת');
     } catch (error) {
       if (controller.signal.aborted) return;

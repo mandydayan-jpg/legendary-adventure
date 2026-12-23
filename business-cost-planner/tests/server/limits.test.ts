@@ -80,6 +80,19 @@ describe('pacer', () => {
     time.advance(5_001);
     expect(await run()).toBe('done');
   });
+
+  it('a pause also stops the tasks that are already in line', async () => {
+    const pacer = createPacer({ intervalMs: 20, maxWaiting: 5 });
+    let runs = 0;
+    const task = () => {
+      runs += 1;
+      pacer.pause(5_000);
+      return Promise.resolve();
+    };
+    const outcomes = await Promise.allSettled([pacer.run(task), pacer.run(task), pacer.run(task)]);
+    expect(outcomes.map((outcome) => outcome.status)).toEqual(['fulfilled', 'rejected', 'rejected']);
+    expect(runs).toBe(1);
+  });
 });
 
 describe('cache', () => {

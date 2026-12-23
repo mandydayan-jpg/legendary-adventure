@@ -17,15 +17,16 @@ type Cell = string | number | null;
 
 /**
  * Spreadsheets run text that starts with these characters as a formula, so such
- * text gets a leading apostrophe. Numbers come from the engine and stay numbers.
+ * text gets a leading apostrophe. In some languages they also split cells at a
+ * semicolon. Numbers come from the engine and stay numbers.
  */
-const FORMULA_START = /^[\s]*[=+\-@\t\r|]/;
+const FORMULA_START = /(^|[;\t])(?=\s*[=+\-@|＝＋－＠])/g;
 
 function csvCell(value: Cell): string {
   if (value === null) return '';
   if (typeof value === 'number') return String(value);
-  const text = FORMULA_START.test(value) ? `'${value}` : value;
-  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+  const text = value.replace(FORMULA_START, "$1'");
+  return /[",;\t\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 
 const HEADER = [
@@ -110,7 +111,7 @@ const ImportedFile = z.object({ kind: z.literal(FILE_KIND), version: z.literal(1
 
 export const MAX_IMPORT_BYTES = 1_000_000;
 
-export type ImportProblem = 'too_large' | 'not_json' | 'not_ours';
+export type ImportProblem = 'unreadable' | 'too_large' | 'not_json' | 'not_ours';
 export type ImportResult = { readonly ok: true; readonly plan: Plan } | { readonly ok: false; readonly problem: ImportProblem };
 
 /** Overrides may point only at lines that exist; anything else in the file is dropped. */

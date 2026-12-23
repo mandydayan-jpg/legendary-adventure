@@ -77,6 +77,7 @@ export const NUMBER_PROBLEMS: Readonly<Record<NumberProblem, string>> = {
   empty: 'חסר מספר',
   not_a_number: 'זה לא מספר',
   decimal_comma: 'לשבר עשרוני השתמשו בנקודה',
+  ambiguous: 'לא ברור אם הנקודה מפרידה אלפים או שבר. כתבו את המספר בלי מפריד אלפים',
   negative: 'המספר לא יכול להיות שלילי',
   too_small: 'המספר קטן מדי',
   too_large: 'המספר גדול מדי',
@@ -94,6 +95,7 @@ export const CALC_PROBLEMS: Readonly<Record<CalcErrorCode, string>> = {
 };
 
 export const IMPORT_PROBLEMS: Readonly<Record<ImportProblem, string>> = {
+  unreadable: 'הדפדפן לא הצליח לקרוא את הקובץ',
   too_large: 'הקובץ גדול מדי',
   not_json: 'הקובץ אינו JSON תקין',
   not_ours: 'הקובץ לא נוצר כאן, או שהשתנה באופן שאי אפשר לקרוא',
