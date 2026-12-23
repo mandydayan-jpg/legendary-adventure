@@ -108,7 +108,7 @@ export const UNITED_STATES: Jurisdiction = {
     construction: 'exempt',
   },
   tax_note:
-    'אין מע"מ: Sales tax על רכישות הוא עלות סופית. שיפור הון ומלאי למכירה פטורים בניו יורק בכפוף לטפסים; שירותים מסוימים כן חייבים',
+    'אין מע"מ: Sales tax על רכישות הוא עלות סופית. שיפור הון ומלאי למכירה פטורים בניו יורק בכפוף לטפסים; שירותים מסוימים כן חייבים.',
   tax_sources: ['us_sales_tax', 'us_capital_improvements'],
   full_time: { weekly: 40 },
   forms: [

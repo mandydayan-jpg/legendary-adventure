@@ -6,6 +6,8 @@ import { canPrint, saveFile, type SaveOutcome } from './platform.ts';
 
 const OUTCOMES: Readonly<Record<SaveOutcome, string>> = {
   saved: 'הקובץ נשמר.',
+  declined: 'השמירה בוטלה.',
+  busy: 'בקשת שמירה קודמת עדיין פתוחה. נסו שוב בעוד רגע.',
   copied: 'ההורדה חסומה כאן, ולכן התוכן הועתק ללוח.',
   failed: 'לא הצלחנו לשמור את הקובץ. נסו מדפדפן אחר.',
 };

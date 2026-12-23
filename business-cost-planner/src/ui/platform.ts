@@ -25,7 +25,10 @@ function artifactHost(): ArtifactHost | null {
 export const canLocate = __TARGET__ === 'standalone' && 'geolocation' in navigator;
 export const canPrint = __TARGET__ === 'standalone';
 
-export type SaveOutcome = 'saved' | 'copied' | 'failed';
+export type SaveOutcome = 'saved' | 'declined' | 'busy' | 'copied' | 'failed';
+
+/** Asked for once, when the page starts: the answer can take a while, and a click should not wait for it. */
+const downloads: Promise<Downloads | null> = (async () => (await artifactHost()?.use?.('downloads')) ?? null)().catch(() => null);
 
 async function copy(text: string): Promise<SaveOutcome> {
   try {
@@ -39,16 +42,17 @@ async function copy(text: string): Promise<SaveOutcome> {
 /** Runs in the click that asked for the file. Nothing leaves the device. */
 export async function saveFile(filename: string, text: string, type: string): Promise<SaveOutcome> {
   if (__TARGET__ === 'artifact') {
+    const host = await downloads;
+    if (!host) return copy(text);
     try {
-      const downloads = (await artifactHost()?.use?.('downloads')) ?? null;
-      if (downloads) {
-        await downloads.save({ filename, data: text });
-        return 'saved';
-      }
-    } catch {
-      // Declined or unavailable: the clipboard is the next best thing.
+      await host.save({ filename, data: text });
+      return 'saved';
+    } catch (error) {
+      const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : null;
+      if (code === 'declined') return 'declined';
+      if (code === 'rate_limited') return 'busy';
+      return copy(text);
     }
-    return copy(text);
   }
   const url = URL.createObjectURL(new Blob([text], { type }));
   const link = document.createElement('a');

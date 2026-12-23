@@ -187,18 +187,30 @@ describe('other ways to open the page', () => {
     await page.route('**/artifact', (route) => route.fulfill({ contentType: 'text/html', body: readDist('artifact.html') }));
     await page.addInitScript(() => {
       const saved: unknown[] = [];
-      Object.assign(window, {
-        saved,
-        claude: { use: (name: string) => Promise.resolve(name === 'downloads' ? { save: (file: unknown) => Promise.resolve(saved.push(file)) } : null) },
-      });
+      const copied: string[] = [];
+      const answers = [null, 'declined', 'rate_limited', 'unavailable'];
+      const save = async (file: unknown): Promise<void> => {
+        const code = answers.shift() ?? null;
+        if (code !== null) throw Object.assign(new Error(code), { code });
+        await Promise.resolve(saved.push(file));
+      };
+      Object.assign(window, { saved, copied, claude: { use: (name: string) => Promise.resolve(name === 'downloads' ? { save } : null) } });
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText: (text: string) => Promise.resolve(copied.push(text)) } });
     });
     await page.goto(`${stage.origin()}/artifact`);
     await amount(page, 'rent').fill('5000');
     expect(await page.getByRole('button', { name: 'הדפסה' }).count()).toBe(0);
     expect(await page.getByRole('button', { name: 'המיקום שלי' }).count()).toBe(0);
-    await page.getByRole('button', { name: 'הורדת CSV' }).click();
-    await expect.poll(() => page.locator('#save [role=status]').textContent()).toContain('נשמר');
-    const saved = await page.evaluate(() => (window as unknown as { saved: { filename: string; data: string }[] }).saved);
+    // The viewer accepts, declines, still has an open question, and then the host cannot save at all.
+    for (const message of ['הקובץ נשמר', 'השמירה בוטלה', 'עדיין פתוחה', 'הועתק ללוח']) {
+      await page.getByRole('button', { name: 'הורדת CSV' }).click();
+      await expect.poll(() => page.locator('#save [role=status]').textContent()).toContain(message);
+    }
+    const { saved, copied } = await page.evaluate(() => {
+      const host = window as unknown as { saved: { filename: string; data: string }[]; copied: string[] };
+      return { saved: host.saved, copied: host.copied };
+    });
+    expect([saved.length, copied.length]).toEqual([1, 1]);
     expect(saved[0]?.filename).toBe('business-estimate-2026-12-23.csv');
     expect(saved[0]?.data).toContain('5000');
   });
