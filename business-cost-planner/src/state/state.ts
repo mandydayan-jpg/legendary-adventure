@@ -32,6 +32,14 @@ export type DraftScenario = z.infer<typeof DraftScenario>;
 
 const FIRST_BUSINESS = BUSINESSES[0]?.id ?? '';
 
+const sameItem = (a: NewItem, b: NewItem): boolean => a.name === b.name && a.category === b.category && a.tax_class === b.tax_class;
+
+/** One id means one line in all scenarios. */
+function consistentItems(scenarios: readonly DraftScenario[]): boolean {
+  const items = scenarios.flatMap((scenario) => scenario.custom_items);
+  return items.every((item) => items.every((other) => other.id !== item.id || sameItem(item, other)));
+}
+
 export const Plan = z
   .strictObject({
     business_id: z.string().refine((id) => BUSINESSES.some((business) => business.id === id), 'Unknown business'),
@@ -44,7 +52,8 @@ export const Plan = z
     active_id: z.string(),
   })
   .refine((plan) => plan.scenarios.some((scenario) => scenario.id === plan.active_id), 'No active scenario')
-  .refine((plan) => new Set(plan.scenarios.map((scenario) => scenario.id)).size === plan.scenarios.length, 'Repeated scenario id');
+  .refine((plan) => new Set(plan.scenarios.map((scenario) => scenario.id)).size === plan.scenarios.length, 'Repeated scenario id')
+  .refine((plan) => consistentItems(plan.scenarios), 'One id for two different lines');
 export type Plan = z.infer<typeof Plan>;
 
 export function businessOf(id: string): BusinessTemplate {
@@ -80,6 +89,24 @@ export function activeScenario(plan: Plan): DraftScenario {
   const scenario = plan.scenarios.find((entry) => entry.id === plan.active_id) ?? plan.scenarios[0];
   if (!scenario) throw new RangeError('A plan has at least one scenario');
   return scenario;
+}
+
+export type NewItem = Omit<CustomItem, 'id'>;
+
+/**
+ * The comparison matches lines by id. A line that was already added to another
+ * scenario keeps its id here, and no two different lines share one.
+ */
+export function customItemId(plan: Plan, item: NewItem): string {
+  const own = new Set(activeScenario(plan).custom_items.map(({ id }) => id));
+  const all = plan.scenarios.flatMap((scenario) => scenario.custom_items);
+  const twin = all.find((other) => !own.has(other.id) && sameItem(other, item));
+  if (twin) return twin.id;
+  const taken = new Set(all.map(({ id }) => id));
+  for (let index = 1; ; index += 1) {
+    const id = `custom-${String(index)}`;
+    if (!taken.has(id)) return id;
+  }
 }
 
 const currencyAt = (location: LocationSelection | null): string | null =>

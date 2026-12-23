@@ -17,6 +17,8 @@ import { feature, quantize } from 'topojson-client';
 import { presimplify, simplify } from 'topojson-simplify';
 import type { GeometryCollection, MultiPolygon, Polygon, Topology } from 'topojson-specification';
 import * as z from 'zod';
+import { normalise } from '../src/geo/place-index.ts';
+import { ALSO_KNOWN, HEBREW_NAMES, KNOWN_AS, LATIN_NAMES } from './city-names.ts';
 
 const input = process.argv[2] ?? '';
 if (input === '') throw new Error('Usage: node scripts/build-data.ts <folder with the datasets>');
@@ -114,6 +116,17 @@ function readCities(file: string): City[] {
   return Object.values(z.record(z.string(), City).parse(JSON.parse(read('gazetteer', 'geonamescache/data', file))));
 }
 
+const HEBREW_NAME = /^[\u05d0-\u05ea][\u05d0-\u05ea '"\u05f3\u05f4()-]*$/;
+
+function hebrewNames(city: City): string[] {
+  return city.alternatenames
+    .map((name) => name.normalize('NFC').replaceAll(/[\u0591-\u05c7]/g, '').replaceAll('–', '-').trim())
+    .filter((name) => HEBREW_NAME.test(name));
+}
+
+/** In these countries small places count too, in every transliteration: most visitors look there. */
+const isHome = (city: City): boolean => city.countrycode === 'IL' || (city.countrycode === 'PS' && hebrewNames(city).length > 0);
+
 const MIN_POPULATION = 50_000;
 const MIN_PER_COUNTRY = 6;
 
@@ -126,7 +139,7 @@ for (const cities of perCountry.values()) {
   });
 }
 for (const city of readCities('cities1000.json')) {
-  if (city.countrycode === 'IL') selected.set(city.geonameid, city);
+  if (isHome(city)) selected.set(city.geonameid, city);
 }
 /** Districts below the population cut that the curated zones in src/geo/places.ts refer to. */
 const REQUIRED_IDS = new Set([5144580, 5119383, 3345437, 6545173, 293253]);
@@ -134,24 +147,55 @@ for (const cities of perCountry.values()) {
   for (const city of cities) if (REQUIRED_IDS.has(city.geonameid)) selected.set(city.geonameid, city);
 }
 
-const HEBREW_NAME = /^[\u05d0-\u05ea][\u05d0-\u05ea '"\u05f3\u05f4()-]*$/;
-
 /**
  * GeoNames mixes Hebrew and Yiddish spellings without a language tag. Yiddish
  * writes vowels with alef and ayin, so the spelling with fewer of them wins.
  */
 function hebrewName(city: City): string {
-  const candidates = city.alternatenames
-    .map((name) => name.normalize('NFC').replaceAll(/[\u0591-\u05c7]/g, '').replaceAll('–', '-').trim())
-    .filter((name) => HEBREW_NAME.test(name));
   const vowels = (name: string): number => (name.slice(1).match(/[אע]/g) ?? []).length;
-  return candidates.toSorted((a, b) => vowels(a) - vowels(b) || a.length - b.length || a.localeCompare(b))[0] ?? '';
+  return hebrewNames(city).toSorted((a, b) => vowels(a) - vowels(b) || a.length - b.length || a.localeCompare(b))[0] ?? '';
 }
 
-/** Common official spellings where GeoNames lists several equal candidates. */
-const HEBREW_OVERRIDES: Readonly<Record<number, string>> = {
-  293397: 'תל אביב-יפו', 293918: 'פתח תקווה', 293703: 'ראשון לציון', 5128581: 'ניו יורק', 2643743: 'לונדון',
-  2950159: 'ברלין', 2988507: 'פריז', 281184: 'ירושלים', 294801: 'חיפה', 295530: 'באר שבע',
+const LATIN_NAME = /^[A-Z'`’][\p{Script=Latin}'`’ .-]{3,}$/u;
+
+const ownerOf = new Map<string, City>();
+for (const city of [...selected.values()].toSorted((a, b) => b.population - a.population)) {
+  for (const name of new Set(city.alternatenames)) if (!ownerOf.has(name)) ownerOf.set(name, city);
+}
+// A correction that no longer meets its city would be lost without a word.
+const unmatched = [
+  ...KNOWN_AS.filter((name) => !ownerOf.has(name)),
+  ...[HEBREW_NAMES, LATIN_NAMES, ALSO_KNOWN].flatMap(Object.keys).filter((id) => !selected.has(Number(id))),
+];
+if (unmatched.length > 0) throw new Error(`Not in GeoNames: ${unmatched.join(', ')}`);
+const wellKnown = Map.groupBy(KNOWN_AS, (name) => ownerOf.get(name));
+
+const latinName = (city: City): string => (LATIN_NAMES[city.geonameid] ?? city.name).normalize('NFC');
+/** GeoNames gives Jerusalem the biblical name Ariel, which today is another town. */
+const mainNames = new Map(
+  [...Map.groupBy(selected.values(), (city) => city.countrycode)].map(([country, cities]) => [country, new Set(cities.map((city) => normalise(latinName(city))))]),
+);
+
+function aliases(city: City, name: string, hebrew: string): string[] {
+  const taken = mainNames.get(city.countrycode);
+  const latin = isHome(city) && city.population >= 2000 ? city.alternatenames.filter((other) => LATIN_NAME.test(other) && taken?.has(normalise(other)) === false) : [];
+  const all = [...(ALSO_KNOWN[city.geonameid] ?? []), ...hebrewNames(city), ...(wellKnown.get(city) ?? []), city.name, ...latin];
+  // Spellings that the search cannot tell apart are kept once.
+  const seen = new Set([name, hebrew].map(normalise));
+  return all.filter((other) => {
+    const text = normalise(other);
+    const isNew = !seen.has(text);
+    seen.add(text);
+    return isNew;
+  });
+}
+
+/** GeoNames numbers the provinces of Canada and Australia; addresses use letters. */
+const STATE_CODES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  AU: { '01': 'ACT', '02': 'NSW', '03': 'NT', '04': 'QLD', '05': 'SA', '06': 'TAS', '07': 'VIC', '08': 'WA' },
+  CA: {
+    '01': 'AB', '02': 'BC', '03': 'MB', '04': 'NB', '05': 'NL', '07': 'NS', '08': 'ON', '09': 'PE', '10': 'QC', '11': 'SK', '12': 'YT', '13': 'NT', '14': 'NU',
+  },
 };
 
 const lines: string[] = [];
@@ -159,18 +203,22 @@ for (const [country, cities] of [...Map.groupBy(selected.values(), (c) => c.coun
   if (world[country] === undefined) continue;
   lines.push(`#${country}`);
   for (const city of cities.toSorted((a, b) => b.population - a.population || a.geonameid - b.geonameid)) {
-    const hebrew = HEBREW_OVERRIDES[city.geonameid] ?? hebrewName(city);
-    const admin = country === 'US' ? city.admin1code : '';
+    const name = latinName(city);
+    const hebrew = HEBREW_NAMES[city.geonameid] ?? hebrewName(city);
+    const state = country === 'US' ? city.admin1code : (STATE_CODES[country]?.[city.admin1code] ?? '');
     lines.push(
       [
         city.geonameid.toString(36),
-        city.name.normalize('NFC').replaceAll('|', ' '),
+        name.replaceAll('|', ' '),
         hebrew,
-        admin,
+        state,
         city.latitude.toFixed(3),
         city.longitude.toFixed(3),
         String(Math.max(1, Math.round(city.population / 1000))),
-      ].join('|'),
+        aliases(city, name, hebrew).join(';').replaceAll('|', ' '),
+      ]
+        .join('|')
+        .replace(/\|$/, ''),
     );
   }
 }

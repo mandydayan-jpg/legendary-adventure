@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type JSX, type ReactNode } from 'react';
+import { isIsoDate } from '../engine/dates.ts';
 import { cleanText } from '../engine/schema.ts';
 import { parseNumber, type NumberBounds } from '../state/numbers.ts';
-import { editable } from './format.ts';
+import { date, editable } from './format.ts';
 import { NUMBER_PROBLEMS } from './labels.ts';
 import type { Credit } from '../shared/protocol.ts';
 
@@ -127,6 +128,38 @@ interface FieldFrame {
   readonly className?: string;
 }
 
+interface Draft {
+  /** The text while somebody types, or after they left a mistake; null shows the value. */
+  readonly draft: string | null;
+  /** The user is done, so a mistake may be pointed out. */
+  readonly left: boolean;
+  readonly type: (text: string) => void;
+  readonly leave: (valid: boolean) => void;
+}
+
+function useDraft(value: number | string | null): Draft {
+  const [draft, setDraft] = useState<string | null>(null);
+  const [left, setLeft] = useState(false);
+  const [seen, setSeen] = useState(value);
+  if (seen !== value) {
+    setSeen(value);
+    // It changed from outside, for example by undo, so a mistake that was left in the field is out of date.
+    if (left) setDraft(null);
+  }
+  return {
+    draft,
+    left,
+    type: (text) => {
+      setDraft(text);
+      setLeft(false);
+    },
+    leave: (valid) => {
+      setLeft(true);
+      if (valid) setDraft(null);
+    },
+  };
+}
+
 type NumberFieldProps = FieldFrame & {
   /** What the field shows while nobody types in it. */
   readonly value: number | null;
@@ -150,8 +183,7 @@ export function NumberField(props: NumberFieldProps): JSX.Element {
   const { label, hideLabel = false, tip, hint, suffix, className = '', value, bounds, digits = bounds.decimals, placeholder, describedBy } = props;
   const ownId = useId();
   const id = props.id ?? ownId;
-  const [draft, setDraft] = useState<string | null>(null);
-  const [left, setLeft] = useState(false);
+  const { draft, left, type, leave } = useDraft(value);
 
   const parsed = draft === null ? null : parseNumber(draft, bounds);
   const problem = parsed && !parsed.ok && !(props.optional === true && parsed.problem === 'empty') ? parsed.problem : null;
@@ -160,8 +192,7 @@ export function NumberField(props: NumberFieldProps): JSX.Element {
     shown === 'too_large' ? ` (עד ${editable(bounds.max, 0)})` : shown === 'too_small' ? ` (לפחות ${editable(bounds.min, bounds.decimals)})` : '';
 
   const settle = (): void => {
-    setLeft(true);
-    if (problem === null) setDraft(null);
+    leave(problem === null);
   };
 
   const errorId = `${id}-error`;
@@ -188,8 +219,7 @@ export function NumberField(props: NumberFieldProps): JSX.Element {
           }}
           onChange={(event) => {
             const text = event.currentTarget.value;
-            setDraft(text);
-            setLeft(false);
+            type(text);
             const next = parseNumber(text, bounds);
             if (next.ok) props.onChange(next.value);
             else if (next.problem === 'empty' && props.optional === true) props.onChange(null);
@@ -214,6 +244,68 @@ export function NumberField(props: NumberFieldProps): JSX.Element {
         <span id={errorId} className="field-error" role="alert">
           {NUMBER_PROBLEMS[shown]}
           {limit}.{value !== null && ` בחישוב נשאר ${editable(value, digits)}.`}
+        </span>
+      )}
+    </div>
+  );
+}
+
+type DateFieldProps = FieldFrame & {
+  readonly value: string;
+  readonly min: string;
+  readonly max: string;
+  /** Null when the user cleared the field. */
+  readonly onChange: (value: string | null) => void;
+};
+
+/**
+ * Typing a year passes through years such as 0002. So the text stays as typed,
+ * and only a date within the range is reported.
+ */
+export function DateField(props: DateFieldProps): JSX.Element {
+  const { label, hint, className = '', value, min, max, onChange } = props;
+  const ownId = useId();
+  const id = props.id ?? ownId;
+  const { draft, left, type, leave } = useDraft(value);
+  // Dates in this format sort like text.
+  const accepted = (text: string): boolean => isIsoDate(text) && text >= min && text <= max;
+  const wrong = draft !== null && draft !== '' && !accepted(draft);
+  const shown = left && wrong;
+  const described = [hint === undefined ? '' : `${id}-hint`, shown ? `${id}-error` : ''].filter(Boolean).join(' ');
+  return (
+    <div className={`field ${className}`}>
+      <label htmlFor={id} className="field-label">
+        {label}
+      </label>
+      <span className="input-frame" data-invalid={shown ? '' : undefined}>
+        <input
+          id={id}
+          type="date"
+          min={min}
+          max={max}
+          value={draft ?? value}
+          aria-invalid={shown}
+          aria-describedby={described === '' ? undefined : described}
+          onChange={(event) => {
+            const { value: text, validity } = event.currentTarget;
+            type(text);
+            if (accepted(text)) onChange(text);
+            // A date that is only half filled in also reads as empty, but is not a request to clear it.
+            else if (text === '' && !validity.badInput) onChange(null);
+          }}
+          onBlur={() => {
+            leave(!wrong);
+          }}
+        />
+      </span>
+      {hint !== undefined && (
+        <span id={`${id}-hint`} className="field-hint">
+          {hint}
+        </span>
+      )}
+      {shown && (
+        <span id={`${id}-error`} className="field-error" role="alert">
+          התאריך צריך להיות בין {date(min)} ל-{date(max)}. בחישוב נשאר {date(value)}.
         </span>
       )}
     </div>

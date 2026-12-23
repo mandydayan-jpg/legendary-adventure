@@ -5,7 +5,7 @@ import { sumAmounts, type CostLine, type ScenarioResult } from '../engine/comput
 import { maxTyped } from '../engine/money.ts';
 import { LIMITS, TEXT_LIMITS, type CostCategory, type Override, type TaxClass } from '../engine/schema.ts';
 import type { Driver } from '../engine/units.ts';
-import type { Action } from '../state/state.ts';
+import type { Action, NewItem } from '../state/state.ts';
 import { ConfidenceMark, LineTags } from './Tags.tsx';
 import { NumberField, TextField } from './controls.tsx';
 import { amount, amountDigits, currencySymbol, date, money, number, percent, unitPrice } from './format.ts';
@@ -98,12 +98,12 @@ function Line({ line, currency, minorDigits, today, dispatch }: LineProps): JSX.
   const symbol = currencySymbol(currency);
   const bounds = { min: 0, max: maxTyped(currency), decimals: minorDigits };
 
-  const write = (value: number | null, mode: Override['mode']): void => {
-    const override: Override | null = value === null ? null : { mode, amount: value, note: line.override?.note ?? '', edited_on: today };
-    dispatch({ type: 'set_override', item: line.id, override });
+  const write = (value: number | null, per: Override['per']): void => {
+    const next: Override | null = value === null ? null : { per, amount: value, note: override?.note ?? '', edited_on: today };
+    dispatch({ type: 'set_override', item: line.id, override: next });
   };
   const unitValue = unit && (driver === 'revenue' ? Math.round(unit.typical * 1e6) / 1e4 : unit.typical);
-  const single = min !== null && min === max;
+  const range = min === null || max === null || min === max ? null : { min: amount(min, minorDigits), max: amount(max, minorDigits) };
 
   return (
     <>
@@ -128,7 +128,7 @@ function Line({ line, currency, minorDigits, today, dispatch }: LineProps): JSX.
           )}
         </th>
         <td role="cell" className="cell-min number">
-          {min !== null && !single && amount(min, minorDigits)}
+          {range?.min}
         </td>
         <td role="cell" className="cell-amount">
           <NumberField
@@ -146,8 +146,8 @@ function Line({ line, currency, minorDigits, today, dispatch }: LineProps): JSX.
             }}
           />
         </td>
-        <td role="cell" className="cell-max number">
-          {max !== null && !single && amount(max, minorDigits)}
+        <td role="cell" className="cell-max number" data-min={range?.min}>
+          {range?.max}
         </td>
       </tr>
       {(override !== null || line.custom) && (
@@ -218,7 +218,7 @@ function Line({ line, currency, minorDigits, today, dispatch }: LineProps): JSX.
                   suffix={driver === 'revenue' ? '%' : symbol}
                   hint="עריכה כאן שומרת על החישוב לפי גודל העסק."
                   onChange={(value) => {
-                    write(value, 'unit');
+                    write(value, driver);
                   }}
                 />
               )}
@@ -237,22 +237,16 @@ const TITLES: Readonly<Record<CostCategory, { readonly title: string; readonly t
   opex: { title: 'הוצאות חודשיות שוטפות (OPEX)', total: 'סך ההוצאה החודשית' },
 };
 
-function nextCustomId(lines: readonly CostLine[]): string {
-  const taken = new Set(lines.map((line) => line.id));
-  for (let index = 1; ; index += 1) {
-    const id = `custom-${String(index)}`;
-    if (!taken.has(id)) return id;
-  }
-}
-
 interface TableProps {
   readonly category: CostCategory;
   readonly result: ScenarioResult;
   readonly today: string;
+  /** The id that a line gets when it is added. */
+  readonly idFor: (item: NewItem) => string;
   readonly dispatch: Dispatch;
 }
 
-function AddLine({ category, result, dispatch }: Omit<TableProps, 'today'>): JSX.Element | null {
+function AddLine({ category, result, idFor, dispatch }: Omit<TableProps, 'today'>): JSX.Element | null {
   const taxId = useId();
   const [name, setName] = useState('');
   const [taxed, setTaxed] = useState(true);
@@ -261,8 +255,9 @@ function AddLine({ category, result, dispatch }: Omit<TableProps, 'today'>): JSX
 
   const add = (title: string, taxClass: TaxClass): void => {
     if (title === '') return;
-    const id = nextCustomId(result.lines);
-    dispatch({ type: 'add_item', item: { id, name: title, category, tax_class: taxClass } });
+    const item = { name: title, category, tax_class: taxClass };
+    const id = idFor(item);
+    dispatch({ type: 'add_item', item: { id, ...item } });
     setName('');
     // The new row exists only after React has updated the page.
     window.requestAnimationFrame(() => {
@@ -315,7 +310,7 @@ function AddLine({ category, result, dispatch }: Omit<TableProps, 'today'>): JSX
   );
 }
 
-function CostTable({ category, result, today, dispatch }: TableProps): JSX.Element {
+function CostTable({ category, result, today, idFor, dispatch }: TableProps): JSX.Element {
   const titleId = useId();
   const { currency, minor_digits: minorDigits, tax } = result;
   const lines = result.lines.filter((line) => line.item.category === category);
@@ -352,12 +347,12 @@ function CostTable({ category, result, today, dispatch }: TableProps): JSX.Eleme
           <AmountRow kind="grand-total" label={total} amounts={result[category]} currency={currency} />
         </tfoot>
       </table>
-      <AddLine category={category} result={result} dispatch={dispatch} />
+      <AddLine category={category} result={result} idFor={idFor} dispatch={dispatch} />
     </div>
   );
 }
 
-export function Breakdown({ result, today, dispatch }: Omit<TableProps, 'category'>): JSX.Element {
+export function Breakdown({ result, today, idFor, dispatch }: Omit<TableProps, 'category'>): JSX.Element {
   const overrides = result.lines.filter((line) => line.override !== null).length;
   return (
     <section className="breakdown" aria-labelledby="breakdown-title" id="breakdown">
@@ -393,8 +388,8 @@ export function Breakdown({ result, today, dispatch }: Omit<TableProps, 'categor
           ))}
         </dl>
       </details>
-      <CostTable category="capex" result={result} today={today} dispatch={dispatch} />
-      <CostTable category="opex" result={result} today={today} dispatch={dispatch} />
+      <CostTable category="capex" result={result} today={today} idFor={idFor} dispatch={dispatch} />
+      <CostTable category="opex" result={result} today={today} idFor={idFor} dispatch={dispatch} />
     </section>
   );
 }

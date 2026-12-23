@@ -1,6 +1,7 @@
 import type { PlaceRef } from '../engine/reference.ts';
 import { citiesAround, cityById, type City } from './gazetteer.ts';
 import { distanceMeters, geodesicCircle, type LatLon } from './geodesy.ts';
+import { countryName } from './names.ts';
 import { countryAt } from './outlines.ts';
 
 /**
@@ -33,7 +34,7 @@ type Row = readonly [
 ];
 
 const ROWS: readonly Row[] = [
-  ['il-tlv', 'city', 'תל אביב-יפו', 'c-il', 32.0809, 34.7806, 6000, ['Tel Aviv', 'Yafo', 'Jaffa', 'תל אביב', 'יפו'], ['6adx', '6a9x']],
+  ['il-tlv', 'city', 'תל אביב-יפו', 'c-il', 32.0809, 34.7806, 6000, ['Tel Aviv', 'Yafo', 'Jaffa', 'תל אביב', 'יפו', 'ת"א'], ['6adx', '6a9x']],
   ['il-tlv-florentin', 'neighborhood', 'פלורנטין', 'il-tlv', 32.0562, 34.77, 500, ['Florentin'], []],
   ['il-tlv-center', 'neighborhood', 'לב העיר', 'il-tlv', 32.068, 34.772, 700, ['Lev HaIr', 'Rothschild', 'רוטשילד'], []],
   ['il-tlv-north', 'neighborhood', 'הצפון הישן', 'il-tlv', 32.09, 34.776, 900, ['Old North'], []],
@@ -54,7 +55,7 @@ const ROWS: readonly Row[] = [
   ['de-ber-nk', 'neighborhood', 'נויקלן', 'de-ber', 52.477, 13.431, 1800, ['Neukölln', 'Neukolln'], ['1peev']],
 
   ['us-ny', 'region', 'מדינת ניו יורק', 'c-us', 42.9, -75.5, 250_000, ['New York State'], []],
-  ['us-nyc', 'city', 'ניו יורק', 'us-ny', 40.7143, -74.006, 25_000, ['New York City', 'NYC'], ['31x8l'], 20_000],
+  ['us-nyc', 'city', 'ניו יורק', 'us-ny', 40.7143, -74.006, 25_000, ['New York', 'New York City', 'NYC', 'NY'], ['31x8l'], 20_000],
   ['us-nyc-bk', 'city', 'ברוקלין', 'us-nyc', 40.6501, -73.9496, 8000, ['Brooklyn'], ['31j4u']],
   ['us-nyc-mn', 'city', 'מנהטן', 'us-nyc', 40.7834, -73.9662, 7000, ['Manhattan'], ['31v2j']],
   ['us-nyc-mid', 'neighborhood', 'מידטאון', 'us-nyc-mn', 40.755, -73.984, 2000, ['Midtown'], []],
@@ -80,17 +81,6 @@ const CURATED: readonly CuratedPlace[] = ROWS.map(
 );
 const curatedById = new Map(CURATED.map((place) => [place.id, place]));
 const curatedByRow = new Map(CURATED.flatMap((place) => place.rows.map((row) => [row, place] as const)));
-
-const hebrewRegions = new Intl.DisplayNames('he', { type: 'region' });
-const englishRegions = new Intl.DisplayNames('en', { type: 'region' });
-
-export function countryName(code: string): string {
-  return hebrewRegions.of(code) ?? code;
-}
-
-export function countryNames(code: string): readonly string[] {
-  return [hebrewRegions.of(code) ?? code, englishRegions.of(code) ?? code, code];
-}
 
 const toRef = ({ id, scope, name }: PlaceRef): PlaceRef => ({ id, scope, name });
 

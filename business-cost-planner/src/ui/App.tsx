@@ -1,23 +1,22 @@
-import { useEffect, useMemo, useReducer, useState, type JSX, type ReactNode } from 'react';
+import { useEffect, useMemo, useReducer, useState, type CSSProperties, type JSX, type ReactNode } from 'react';
 import { BUSINESSES } from '../data/businesses.ts';
 import { REFERENCE } from '../data/index.ts';
 import { exchangeRate } from '../engine/fx.ts';
 import { maxTyped } from '../engine/money.ts';
 import { ONE, compare, toNumber } from '../engine/ratio.ts';
 import { LIMITS, type CostCategory, type LocationSelection } from '../engine/schema.ts';
-import { isIsoDate } from '../engine/dates.ts';
 import type { ScenarioResult } from '../engine/compute.ts';
 import type { LatLon } from '../geo/geodesy.ts';
 import { selectPoint } from '../geo/selection.ts';
 import type { NamedResult } from '../state/files.ts';
 import { computeOutcome, type Outcome } from '../state/results.ts';
-import { activeScenario, reduce, startHistory, type Action, type DraftScenario, type Notice, type Plan } from '../state/state.ts';
+import { activeScenario, customItemId, reduce, startHistory, type Action, type DraftScenario, type Notice, type Plan } from '../state/state.ts';
 import { forget, save } from '../state/storage.ts';
 import { Breakdown, currencyName } from './Breakdown.tsx';
 import { Comparison, type ComparedScenario } from './Comparison.tsx';
-import { Choice, NumberField, SelectField } from './controls.tsx';
+import { Choice, DateField, NumberField, SelectField } from './controls.tsx';
 import { ErrorBoundary } from './ErrorBoundary.tsx';
-import { count, date, money, number, percent } from './format.ts';
+import { count, date, longestAmount, money, number, percent, rateDigits } from './format.ts';
 import { CALC_PROBLEMS } from './labels.ts';
 import { LocationPicker } from './LocationPicker.tsx';
 import { Attribution, Method } from './Method.tsx';
@@ -53,23 +52,28 @@ function CurrencyField({ plan, dispatch }: { readonly plan: Plan; readonly dispa
   );
 }
 
-/** The rate between the local and the comparison currency, quoted so that it reads above one. */
+/**
+ * The rate between the local and the comparison currency, quoted so that it reads
+ * above one. The direction comes from the reference rate: with the typed one, the
+ * field would turn around in the middle of typing.
+ */
 function RateField({ local, plan, dispatch }: { readonly local: string; readonly plan: Plan; readonly dispatch: Dispatch }): JSX.Element {
-  const direct = exchangeRate(REFERENCE.fx, local, plan.currency, plan.fx_overrides);
-  const [from, to] = compare(direct, ONE) >= 0 ? [local, plan.currency] : [plan.currency, local];
+  const reference = exchangeRate(REFERENCE.fx, local, plan.currency, []);
+  const [from, to] = compare(reference, ONE) >= 0 ? [local, plan.currency] : [plan.currency, local];
   const typed = plan.fx_overrides.some((entry) => [entry.from, entry.to].toSorted().join() === [local, plan.currency].toSorted().join());
+  const rate = toNumber(exchangeRate(REFERENCE.fx, from, to, plan.fx_overrides), 6);
   return (
     <NumberField
       key={`${from}${to}`}
       label={`שער: 1 ${from} ב-${to}`}
       optional
-      value={toNumber(exchangeRate(REFERENCE.fx, from, to, plan.fx_overrides), 4)}
+      value={rate}
       bounds={{ min: 0.0001, max: 1e9, decimals: 6 }}
-      digits={4}
+      digits={typed ? 6 : rateDigits(rate)}
       suffix={to}
       hint={typed ? 'הוזן ידנית. מחיקה מחזירה את השער המקורי.' : `נכון ל-${date(REFERENCE.fx.as_of)}`}
-      onChange={(rate) => {
-        dispatch({ type: 'set_rate', from, to, rate });
+      onChange={(value) => {
+        dispatch({ type: 'set_rate', from, to, rate: value });
       }}
     />
   );
@@ -143,28 +147,17 @@ function BusinessDetails({ plan, scenario, result, today, dispatch }: DetailsPro
             dispatch({ type: 'set_drivers', drivers: { monthly_revenue: revenue } });
           }}
         />
-        <div className="field">
-          <label htmlFor="opening-date" className="field-label">
-            תאריך פתיחה
-          </label>
-          <span className="input-frame">
-            <input
-              id="opening-date"
-              type="date"
-              min="2025-01-01"
-              max="2035-12-31"
-              value={plan.opening_date ?? today}
-              aria-describedby="opening-date-hint"
-              onChange={(event) => {
-                const { value, validity } = event.currentTarget;
-                dispatch({ type: 'set_opening_date', date: validity.valid && isIsoDate(value) && value !== today ? value : null });
-              }}
-            />
-          </span>
-          <span id="opening-date-hint" className="field-hint">
-            קובע אילו תעריפים בתוקף.
-          </span>
-        </div>
+        <DateField
+          id="opening-date"
+          label="תאריך פתיחה"
+          hint="קובע אילו תעריפים בתוקף."
+          value={plan.opening_date ?? today}
+          min="2025-01-01"
+          max="2035-12-31"
+          onChange={(chosen) => {
+            dispatch({ type: 'set_opening_date', date: chosen === today ? null : chosen });
+          }}
+        />
         {result && (
           <NumberField
             label={`שיעור ${result.tax.name}`}
@@ -405,7 +398,7 @@ export function App({ startWith, example, remembered, today, server, onPlan }: A
         </div>
       </header>
 
-      <main>
+      <main style={{ '--characters': result ? longestAmount(result) : undefined } as CSSProperties}>
         <section className="setup" aria-labelledby="setup-title">
           <h1 id="setup-title">כמה עולה לפתוח עסק, לפי מיקום</h1>
           <p className="lead">בחרו עסק ומיקום. לכל סכום מצוין מאין הוא הגיע, ומה שלא ידוע נשאר ריק עד שתזינו אותו.</p>
@@ -447,7 +440,13 @@ export function App({ startWith, example, remembered, today, server, onPlan }: A
               {(ready) => (
                 <>
                   <Summary result={ready} converted={foreign} precision={location?.precision ?? 'country'} revenueField={REVENUE_FIELD} />
-                  <Breakdown key={`${plan.active_id}|${plan.business_id}`} result={ready} today={today} dispatch={dispatch} />
+                  <Breakdown
+                    key={`${plan.active_id}|${plan.business_id}`}
+                    result={ready}
+                    today={today}
+                    idFor={(item) => customItemId(plan, item)}
+                    dispatch={dispatch}
+                  />
                   <Reserve result={ready} scenario={scenario} dispatch={dispatch} />
                   <TotalsBar result={ready} />
                 </>

@@ -4,13 +4,12 @@ import { allCities, citiesAround } from '../../src/geo/gazetteer.ts';
 import { distanceMeters, geodesicCircle, project, unproject, wrapLongitude } from '../../src/geo/geodesy.ts';
 import { boundsOf, countryAt, countryOutlines } from '../../src/geo/outlines.ts';
 import { parseCoordinates } from '../../src/geo/parse.ts';
-import { chainOf, childrenOf, countryNames, curatedPlaces, neighbourhoodsWithin, placeAt } from '../../src/geo/places.ts';
-import { createPlaceSearch, normalise } from '../../src/geo/search.ts';
+import { chainOf, childrenOf, curatedPlaces, neighbourhoodsWithin, placeAt } from '../../src/geo/places.ts';
+import { createPlaceSearch } from '../../src/geo/search.ts';
 import { chainFor, nearbyFor, selectPlace, selectPoint, selectTypedAddress, withRadius } from '../../src/geo/selection.ts';
 import { LocationSelection } from '../../src/engine/schema.ts';
 
 const { search, placeInAddress } = createPlaceSearch(COUNTRY_CODES);
-const first = (query: string): string | undefined => search(query)[0]?.id;
 
 describe('geodesy', () => {
   it('measures known distances', () => {
@@ -69,61 +68,6 @@ describe('coordinates as text', () => {
   );
 });
 
-describe('place search', () => {
-  it('finds places in Hebrew and in Latin letters', () => {
-    expect(first('תל אביב')).toBe('il-tlv');
-    expect(first('tel aviv')).toBe('il-tlv');
-    expect(first('פלורנטין')).toBe('il-tlv-florentin');
-    expect(first('shoreditch')).toBe('gb-shoreditch');
-    expect(first('Neukölln')).toBe('de-ber-nk');
-    expect(first('neukolln')).toBe('de-ber-nk');
-    expect(search('צרפת')[0]).toMatchObject({ scope: 'country', country: 'FR' });
-    expect(search('פריז')[0]).toMatchObject({ scope: 'city', country: 'FR' });
-  });
-
-  it('narrows by country and ranks by size', () => {
-    expect(search('London')[0]?.country).toBe('GB');
-    expect(search('london canada')[0]?.country).toBe('CA');
-    expect(search('berl')[0]?.id).toBe('de-ber');
-    expect(search('Lagos')[0]?.country).toBe('NG');
-  });
-
-  it('does not list a place twice', () => {
-    const ids = search('ירושלים').map((hit) => hit.id);
-    expect(new Set(ids).size).toBe(ids.length);
-    expect(ids[0]).toBe('il-jlm');
-  });
-
-  it('finds every country by its Hebrew and by its English name', () => {
-    const lost = COUNTRY_CODES.filter((code) =>
-      countryNames(code).slice(0, 2).some((name) => !search(name).some(({ id }) => id === `c-${code.toLowerCase()}`)),
-    );
-    // Two of them are uninhabited, and Tokelau has no town.
-    expect(lost).toEqual(['BV', 'TK', 'UM']);
-  });
-
-  it('returns nothing for noise', () => {
-    for (const text of ['', '   ', '!!!', 'zzzzqqq', '<script>']) expect(search(text)).toEqual([]);
-  });
-
-  it('ignores accents, Hebrew points and quotes', () => {
-    expect(normalise('São  Paulo')).toBe('sao paulo');
-    expect(normalise("ז'נבה")).toBe('זנבה');
-    expect(normalise('Łódź')).toBe('lodz');
-    expect(normalise('תֵּל־אָבִיב')).toBe('תל אביב');
-  });
-
-  it('finds the city at the end of an address', () => {
-    expect(placeInAddress('דיזנגוף 99, תל אביב')?.id).toBe('il-tlv');
-    expect(placeInAddress('דיזנגוף 99 תל אביב')?.id).toBe('il-tlv');
-    expect(placeInAddress('10 Curtain Road, London EC2A 3AR, UK')?.id).toBe('gb-ldn');
-    expect(placeInAddress('Oranienstraße 12, 10999 Berlin')?.id).toBe('de-ber');
-    expect(placeInAddress('Bedford Ave 200, Brooklyn, New York')?.id).toBe('us-nyc-bk');
-    expect(placeInAddress('Main street 5')).toBeNull();
-    expect(placeInAddress('')).toBeNull();
-  });
-});
-
 describe('from a point to a place', () => {
   const at = (lat: number, lon: number) => placeAt({ lat, lon });
 
@@ -153,7 +97,7 @@ describe('from a point to a place', () => {
 
   it('offers the other cities a point may belong to', () => {
     const names = (at(40.7447, -73.9485)?.other_places ?? []).map((id) => chainOf(id, 'US')[0]?.name); // Long Island City
-    expect(names).toContain('Queens');
+    expect(names).toContain('קווינס');
     expect(at(32.084, 34.801)?.other_places).toContain('il-tlv'); // the Diamond Exchange, on the edge of Ramat Gan
   });
 

@@ -1,3 +1,4 @@
+import type { ScenarioResult } from '../engine/compute.ts';
 import { minorToNumber } from '../engine/money.ts';
 
 const LOCALE = 'he-IL';
@@ -13,6 +14,16 @@ function formatter(options: Intl.NumberFormatOptions): Intl.NumberFormat {
 /** Whole units of the currency: cents would suggest a precision that the data does not have. */
 export function money(minor: number, currency: string): string {
   return formatter({ style: 'currency', currency, maximumFractionDigits: 0 }).format(minorToNumber(minor, currency));
+}
+
+/** The room that a text takes, in characters: direction marks and the like take none. */
+export function characters(text: string): number {
+  return text.replace(/\p{Cf}/gu, '').length;
+}
+
+/** The longest amount of a result, in characters. It sets the width of the columns and fields that hold amounts. */
+export function longestAmount({ capex, opex, funding, currency }: ScenarioResult): number {
+  return Math.max(...[capex, opex, funding].map(({ typical }) => characters(money(typical, currency))));
 }
 
 /** A price that takes part in a visible calculation, so its cents stay. */
@@ -44,6 +55,10 @@ export function date(iso: string): string {
   return dates.format(new Date(`${iso}T00:00:00Z`));
 }
 
+export function staleRates(asOf: string): string {
+  return `שערי החליפין הם מ-${date(asOf)}, ותאריך הפתיחה מאוחר מהם. ההמרה היא אומדן בלבד.`;
+}
+
 /** Small amounts keep their cents; in large ones cents would suggest a precision that the data does not have. */
 export function amountDigits(value: number, minorDigits: number): number {
   return value < 100 ? minorDigits : 0;
@@ -52,6 +67,11 @@ export function amountDigits(value: number, minorDigits: number): number {
 /** A line amount, without the currency that the table's heading already states. */
 export function amount(value: number, minorDigits: number): string {
   return number(value, amountDigits(value, minorDigits));
+}
+
+/** Decimals for a rate: enough for five significant digits, but no meaningless ones after a rate in the thousands. */
+export function rateDigits(rate: number): number {
+  return rate < 100 ? 4 : rate < 10_000 ? 2 : 0;
 }
 
 /** The text of a number field: plain digits with separators, which the parser reads back. */

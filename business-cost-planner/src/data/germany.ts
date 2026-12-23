@@ -82,7 +82,7 @@ export const GERMANY: Jurisdiction = {
   country: 'DE',
   tax_name: 'USt',
   tax_status: { rent: 'exempt', insurance: 'exempt', wages: 'out_of_scope', public_fee: 'out_of_scope', payment_fee: 'exempt' },
-  tax_note: 'שכירות פטורה מ-USt לפי § 4 Nr. 12 UStG, אלא אם בעל הנכס ויתר על הפטור (§ 9)',
+  tax_note: 'שכירות פטורה מ-USt לפי § 4 Nr. 12 UStG, אלא אם בעל הנכס ויתר על הפטור (§ 9).',
   tax_sources: ['eu_vat', 'de_rent_vat'],
   full_time: { weekly: 40 },
   forms: [

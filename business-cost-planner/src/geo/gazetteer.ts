@@ -11,9 +11,11 @@ export interface City extends LatLon {
   readonly state: string;
   readonly population: number;
   readonly country: string;
+  /** Other spellings and former names. */
+  readonly aliases: readonly string[];
 }
 
-/** Rows are `id|name|hebrew|state|lat|lon|thousands`, under `#CC` country headers. */
+/** Rows are `id|name|hebrew|state|lat|lon|thousands|alias;alias`, under `#CC` country headers. */
 export function parseGazetteer(text: string): City[] {
   const cities: City[] = [];
   let country = '';
@@ -22,7 +24,7 @@ export function parseGazetteer(text: string): City[] {
       country = row.slice(1);
       continue;
     }
-    const [id, name, hebrew = '', state = '', lat, lon, thousands] = row.split('|');
+    const [id, name, hebrew = '', state = '', lat, lon, thousands, aliases = ''] = row.split('|');
     if (!id || !name || country === '') continue;
     cities.push({
       id,
@@ -33,6 +35,7 @@ export function parseGazetteer(text: string): City[] {
       lat: Number(lat),
       lon: Number(lon),
       population: Number(thousands) * 1000,
+      aliases: aliases === '' ? [] : aliases.split(';'),
     });
   }
   return cities;

@@ -2,7 +2,7 @@ import type { PlaceRef } from '../engine/reference.ts';
 import { LIMITS, TEXT_LIMITS, cleanText, type LocationSelection } from '../engine/schema.ts';
 import type { LatLon } from './geodesy.ts';
 import { chainOf, neighbourhoodsWithin, placeAt, type PointPlace } from './places.ts';
-import type { PlaceHit } from './search.ts';
+import type { PlaceHit } from './place-index.ts';
 
 const label = (text: string): string => cleanText(text, TEXT_LIMITS.label);
 /** Six decimals are about 10 cm; more digits only add noise to exports. */

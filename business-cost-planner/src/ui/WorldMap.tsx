@@ -22,7 +22,8 @@ import {
   type View,
 } from '../geo/mapview.ts';
 import { boundsOf, centerOf, countryOutlines } from '../geo/outlines.ts';
-import { chainOf, cityLabel, countryName, curatedOf, curatedPlaces } from '../geo/places.ts';
+import { countryName } from '../geo/names.ts';
+import { chainOf, cityLabel, curatedOf, curatedPlaces } from '../geo/places.ts';
 import { Credits } from './controls.tsx';
 import { distance } from './format.ts';
 import type { Credit } from '../shared/protocol.ts';

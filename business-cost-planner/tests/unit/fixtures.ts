@@ -128,7 +128,7 @@ export function item(entry: Partial<ItemDefinition> & Pick<ItemDefinition, 'id' 
 }
 
 export function manual(amount: number, overrides: Partial<Override> = {}): Override {
-  return { mode: 'total', amount, note: '', edited_on: ASOF, ...overrides };
+  return { per: 'total', amount, note: '', edited_on: ASOF, ...overrides };
 }
 
 export function input(items: readonly ItemDefinition[], overrides: Partial<ComputeInput> = {}): ComputeInput {

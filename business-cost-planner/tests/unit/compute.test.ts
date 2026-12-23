@@ -234,10 +234,22 @@ describe('manual values', () => {
   it('follows the driver when the unit price was typed', () => {
     const result = run({
       drivers: { area_m2: 40, staff_fte: 2, monthly_revenue: 10_000 },
-      overrides: { rent: manual(25, { mode: 'unit' }), goods: manual(35, { mode: 'unit' }) },
+      overrides: { rent: manual(25, { per: 'area' }), goods: manual(35, { per: 'revenue' }) },
     });
     expect(line(result, 'rent').cost?.typical).toBe(100_000);
     expect(line(result, 'goods').cost?.typical).toBe(350_000);
+  });
+
+  it('keeps a typed unit price per unit where the reference data says nothing about the line', () => {
+    const overrides = { rent: manual(25, { per: 'area' }), wages: manual(4000, { per: 'staff' }) };
+    const elsewhere = computeScenario({ ...base, reference: { ...DATA, data: [] }, scenario: scenario({ overrides }) });
+    expect(line(elsewhere, 'rent')).toMatchObject({ driver: 'area', quantity: 100, cost: { typical: 250_000 } });
+    expect(line(elsewhere, 'wages')).toMatchObject({ driver: 'staff', quantity: 2, cost: { typical: 800_000 } });
+  });
+
+  it('keeps a typed percentage in sight while it waits for the revenue', () => {
+    const waiting = line(run({ overrides: { goods: manual(35, { per: 'revenue' }) } }), 'goods');
+    expect(waiting).toMatchObject({ cost: null, missing: 'needs_revenue', driver: 'revenue', unit_price: { typical: 0.35 } });
   });
 
   it('counts as verified only when the user names a source', () => {

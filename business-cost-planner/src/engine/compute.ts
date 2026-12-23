@@ -232,17 +232,20 @@ class LineResolver {
   /** A typed amount replaces the reference value and is as local as the selected place. */
   fromOverride(override: Override, base: Pick<LineValue, 'driver'>): LineValue {
     const amount = ratio(override.amount);
-    const quantity = this.quantity(base.driver);
-    const perUnit = base.driver === 'revenue' ? div(amount, HUNDRED) : amount;
-    if (override.mode === 'unit' && quantity === null) {
-      return unknown('needs_revenue', this.input.scenario.location.precision, base.driver);
+    // The typed unit counts, also in a place where the reference data is counted in another way or missing.
+    const byUnit = override.per !== 'total';
+    const driver = override.per === 'total' ? base.driver : override.per;
+    const quantity = this.quantity(driver);
+    const perUnit = driver === 'revenue' ? div(amount, HUNDRED) : amount;
+    if (byUnit && quantity === null) {
+      return { ...unknown('needs_revenue', this.input.scenario.location.precision, driver), unit: flat(perUnit) };
     }
-    const total = override.mode === 'unit' ? mul(perUnit, quantity ?? ZERO) : amount;
-    const single = override.mode === 'unit' ? perUnit : quantity && quantity.n !== 0n ? div(amount, quantity) : null;
+    const total = byUnit ? mul(perUnit, quantity ?? ZERO) : amount;
+    const single = byUnit ? perUnit : quantity && quantity.n !== 0n ? div(amount, quantity) : null;
     return {
       total: flat(total),
       unit: single && flat(single),
-      driver: base.driver,
+      driver,
       quantity,
       missing: null,
       layer: 'manual',

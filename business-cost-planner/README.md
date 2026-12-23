@@ -27,10 +27,10 @@
 
 ## בחירת מיקום
 
-1. **חיפוש** בעברית או באנגלית ב-12,933 ערים ובכל המדינות. הוא רץ בדפדפן, ולכן מיידי ולא שולח את מה שמקלידים.
+1. **חיפוש** בעברית או באנגלית ב-12,992 ערים ובכל המדינות, גם בשם מקומי או ישן (Roma, Bombay) ולפי מדינה או מחוז (Portland, Maine). הוא רץ בדפדפן, ולכן מיידי ולא שולח את מה שמקלידים.
 2. **קואורדינטות** בעשרוני או במעלות, דקות ושניות.
 3. **מפה**: לחיצה, מקלדת או "המיקום שלי". בלי שרת זו מפת מתאר; עם שרת וספק אריחים היא מפת רחובות.
-4. **כתובת רחוב**: דרך השרת, ורק כשבוחרים "חיפוש הכתובת". בלי שרת הכתובת נשמרת כטקסט, ומסומן שלא אומתה.
+4. **כתובת רחוב**: דרך השרת, ורק כשבוחרים "חיפוש הכתובת". בלי שרת הכתובת נשמרת כטקסט, העיר מזוהה מתוכה, ומסומן שהכתובת לא אומתה. אם העיר לא מוכרת, הנתונים הם ברמת המדינה.
 5. **רדיוס** של 50 מ' עד 50 ק"מ סביב הנקודה. אם יש בו כמה שכונות עם נתונים, הן מאוחדות לטווח אחד.
 
 **כשאין נתון לכתובת** החישוב עולה ברמות: כתובת, אזור ברדיוס, שכונה, עיר, מחוז, מדינה. רק ציוד ושירותים שיש להם מחירון פומבי עוברים בין מדינות, לפי רמת המחירים של הבנק העולמי ושער החליפין, והם מסומנים "טווח משוער". חוקים, אגרות, שכירות ושכר לעולם לא מועברים: בלי נתון מקומי הסעיף ריק. בכל שורה כתוב באיזו רמה נמצא הנתון, ובסיכום יש ספירה לפי רמות.
@@ -79,7 +79,7 @@
 ```
 src/engine   the calculation: exact fractions, money, tax, payroll, lookup by place, reliability
 src/data     reference data with sources and expiry; generated/ holds compact public datasets
-src/geo      search, coordinates, country outlines, fallback chain, map geometry
+src/geo      place search, reading addresses and coordinates, country outlines, fallback chain, map geometry
 src/state    the plan, undo, import and export, optional local storage
 src/ui       React components and one stylesheet
 src/shared   the protocol between the page and the server, checked on both sides
@@ -134,19 +134,19 @@ dist         index.html (standalone), artifact.html (for a Claude artifact)
 | --- | --- |
 | `npm test` | מנוע: עיגול, המרות, קלט קיצוני, מאות תרחישים אקראיים, כל מדינה בגודל העסק המרבי. נתונים: מקור, תאריך ותוקף לכל רשומה. מיקום, ייבוא וייצוא. שרת: כותרות, מכסות, SSRF, זליגת מפתחות |
 | `npm run test:coverage` | אותן בדיקות, עם דוח כיסוי |
-| `npm run e2e` | Chromium אמיתי: כל המסלולים, מקלדת בלבד, רוחב 320 עד 1440 פיקסלים, WCAG אוטומטי (axe) בבהיר ובכהה, ניסיונות הזרקה, תקלות שירות |
+| `npm run e2e` | Chromium אמיתי: כל המסלולים, מקלדת בלבד, רוחב 320 עד 1440 פיקסלים, סכומים שלמים ומיושרים גם במטבע עם הרבה ספרות, WCAG אוטומטי (axe) בבהיר ובכהה, ניסיונות הזרקה, תקלות שירות |
 
 **מה לא נבדק:** השירותים האמיתיים (Nominatim, LocationIQ, ספקי אריחים) הוחלפו בשרת מדומה, כי הרשת כאן חסומה אליהם. לא נבדקו Safari ו-Firefox, לא קורא מסך עם משתמש אמיתי, ולא עומס. בדיקה אוטומטית אינה תחליף לביקורת נגישות.
 
 ## רענון נתונים
 
 - **תעריפים ומחירים:** `src/data/<מדינה>.ts`. כל רשומה כוללת ערך, יחידה, מקור (`sources.ts`), תאריך ותוקף, והבדיקות נכשלות אם חסר אחד מהם.
-- **שערי חליפין, רמות מחירים, ערים וגבולות:** מורידים את החבילות שרשומות בראש [`scripts/build-data.ts`](scripts/build-data.ts), פורסים כל אחת לתיקייה בשם שלה, ומריצים `node scripts/build-data.ts <תיקייה>`. אחר כך `npm run build`.
+- **שערי חליפין, רמות מחירים, ערים וגבולות:** מורידים את החבילות שרשומות בראש [`scripts/build-data.ts`](scripts/build-data.ts), פורסים כל אחת לתיקייה בשם שלה, ומריצים `node scripts/build-data.ts <תיקייה>`. אחר כך `npm run build`. תיקוני איות וכינויים של ערים נמצאים ב-[`scripts/city-names.ts`](scripts/city-names.ts).
 - **מדינה חדשה:** קובץ נתונים, רישום ב-`src/data/index.ts`, ולפי הצורך כללי מעמד ומס.
 
 ## מקורות ורישיונות
 
-- ערים: [GeoNames](https://www.geonames.org/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), דרך `geonamescache`.
+- ערים: [GeoNames](https://www.geonames.org/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), דרך `geonamescache`, אחרי צמצום הרשימה ותיקון שמות.
 - גבולות: [Natural Earth](https://www.naturalearthdata.com/), נחלת הכלל, דרך `@cublya/world-atlas`. הם מפושטים ואינם הבעת עמדה.
 - רמות מחירים: [הבנק העולמי, PA.NUS.PPP](https://data.worldbank.org/indicator/PA.NUS.PPP), דרך `parity-factor`.
 - שערי חליפין: [`@fawazahmed0/currency-api`](https://github.com/fawazahmed0/exchange-api), שהושוו לשערי הבנק המרכזי האירופי.

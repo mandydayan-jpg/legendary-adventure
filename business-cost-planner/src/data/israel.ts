@@ -131,7 +131,7 @@ export const ISRAEL: Jurisdiction = {
   country: 'IL',
   tax_name: 'מע"מ',
   tax_status: { insurance: 'out_of_scope', wages: 'out_of_scope', public_fee: 'out_of_scope' },
-  tax_note: 'שכירות מבעל נכס שאינו עוסק עשויה להיות ללא מע"מ',
+  tax_note: 'שכירות מבעל נכס שאינו עוסק עשויה להיות ללא מע"מ.',
   tax_sources: ['il_vat', 'il_exempt_dealer'],
   full_time: { monthly: 182 },
   forms: [

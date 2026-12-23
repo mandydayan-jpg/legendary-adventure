@@ -4,7 +4,7 @@ import { BACKINGS, type Reliability } from '../engine/reliability.ts';
 import type { LocationScope } from '../engine/schema.ts';
 import { REFERENCE } from '../data/index.ts';
 import { Tip } from './controls.tsx';
-import { count, date, money, number, percent, unitPrice } from './format.ts';
+import { characters, count, date, money, number, percent, staleRates, unitPrice } from './format.ts';
 import { BACKING_LABELS, SCOPE_LABELS } from './labels.ts';
 
 /** Moves the user to the field that fills a gap. */
@@ -13,9 +13,6 @@ export function focusField(id: string): void {
   field?.scrollIntoView({ block: 'center' });
   field?.focus({ preventScroll: true });
 }
-
-/** Direction marks and the like, which take no room on the line. */
-const INVISIBLE = /\p{Cf}/gu;
 
 interface TileProps {
   readonly label: string;
@@ -141,7 +138,7 @@ function warningText(warning: Warning, result: ScenarioResult): ReactNode {
     case 'expired':
       return `${warning.lines === 1 ? 'סעיף אחד מבוסס' : `${number(warning.lines, 0)} סעיפים מבוססים`} על נתון שפג תוקפו עד ${date(result.as_of)}. דרגת האמינות שלהם הורדה.`;
     case 'fx_stale':
-      return `שערי החליפין הם מ-${date(warning.as_of)}, ותאריך הפתיחה מאוחר מהם. ההמרה היא אומדן בלבד.`;
+      return staleRates(warning.as_of);
     case 'tax_unknown':
       return `שיעור ${result.tax.name} במקום הזה לא ידוע, ולכן הסכומים אינם כוללים אותו. הזינו שיעור בפרטי העסק.`;
   }
@@ -204,15 +201,17 @@ export function Summary({ result, converted, precision, revenueField }: SummaryP
     opex: money(opex.typical, currency),
     index: percent(reliability.all.index / 100, 0),
   };
+  // Only the converted figures depend on exchange rates.
+  const warnings = [...result.warnings, ...(converted?.warnings.filter(({ kind }) => kind === 'fx_stale') ?? [])];
   // The longest figure sets the size of all three.
-  const characters = Math.max(...Object.values(figures).map((figure) => figure.replace(INVISIBLE, '').length));
+  const longest = Math.max(...Object.values(figures).map(characters));
 
   return (
     <section className="summary" aria-labelledby="summary-title">
       <h2 id="summary-title" className="visually-hidden">
         סיכום העלויות
       </h2>
-      <div className="tiles" id="totals" style={{ '--characters': characters } as CSSProperties}>
+      <div className="tiles" id="totals" style={{ '--characters': longest } as CSSProperties}>
         <Tile
           label="עלות פתיחה, חד-פעמית"
           term="CAPEX"
@@ -257,9 +256,9 @@ export function Summary({ result, converted, precision, revenueField }: SummaryP
       </p>
 
       <Missing lines={lines} revenueField={revenueField} />
-      {result.warnings.length > 0 && (
+      {warnings.length > 0 && (
         <ul className="warnings">
-          {result.warnings.map((warning) => (
+          {warnings.map((warning) => (
             <li key={warning.kind}>{warningText(warning, result)}</li>
           ))}
         </ul>

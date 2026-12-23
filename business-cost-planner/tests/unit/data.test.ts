@@ -10,7 +10,8 @@ import type { Datum } from '../../src/engine/reference.ts';
 import { publishedRange } from '../../src/engine/resolve.ts';
 import { compare } from '../../src/engine/ratio.ts';
 import { CostItem, LEGAL_FORMS, LIMITS, type Scenario } from '../../src/engine/schema.ts';
-import { countryName, curatedPlaces } from '../../src/geo/places.ts';
+import { countryName } from '../../src/geo/names.ts';
+import { curatedPlaces } from '../../src/geo/places.ts';
 import { createPlaceSearch } from '../../src/geo/search.ts';
 import { chainFor, nearbyFor, selectPlace } from '../../src/geo/selection.ts';
 
@@ -236,7 +237,7 @@ describe('invariants for any input', () => {
     overrides: fc.dictionary(
       fc.constantFrom('rent', 'wages', 'fit_out', 'goods', 'insurance'),
       fc.record({
-        mode: fc.constantFrom('total', 'unit'),
+        per: fc.constantFrom('total', 'area', 'staff', 'revenue'),
         amount: decimal(0, 1e5),
         note: fc.constantFrom('', 'quote'),
         edited_on: fc.constant(TODAY),

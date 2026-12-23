@@ -6,7 +6,7 @@ import { assignPlace, selectPlace, selectPoint, withRadius } from '../../src/geo
 import { MAX_IMPORT_BYTES, readFile, toCsv, toJson, type NamedResult } from '../../src/state/files.ts';
 import { parseNumber } from '../../src/state/numbers.ts';
 import { computeOutcome } from '../../src/state/results.ts';
-import { Plan, activeScenario, emptyPlan, reduce, startHistory, type Action, type History } from '../../src/state/state.ts';
+import { Plan, activeScenario, customItemId, emptyPlan, reduce, startHistory, type Action, type History, type NewItem } from '../../src/state/state.ts';
 
 const TODAY = '2026-12-23';
 const { search } = createPlaceSearch(COUNTRY_CODES);
@@ -15,7 +15,7 @@ function place(query: string) {
   if (!hit) throw new Error(`No such place: ${query}`);
   return selectPlace(hit);
 }
-const manual = (amount: number, note = ''): Override => ({ mode: 'total', amount, note, edited_on: TODAY });
+const manual = (amount: number, note = ''): Override => ({ per: 'total', amount, note, edited_on: TODAY });
 const run = (...actions: Action[]): History => actions.reduce(reduce, startHistory(emptyPlan(place('תל אביב'))));
 
 function results(plan: Plan): NamedResult[] {
@@ -89,6 +89,15 @@ describe('the plan', () => {
     expect(edited.notice).toEqual({ kind: 'overrides_kept', count: 1 });
   });
 
+  it('keeps a price per square metre a price per square metre', () => {
+    const moved = run(
+      { type: 'set_override', item: 'rent', override: { ...manual(150), per: 'area' } },
+      { type: 'choose_location', location: place('חיפה') },
+    );
+    const rent = results(moved.plan)[0]?.result.lines.find((line) => line.id === 'rent');
+    expect(rent?.cost?.typical).toBe(70 * 150 * 100);
+  });
+
   it('drops them when the currency changes, and can bring them back', () => {
     const moved = run(
       { type: 'set_override', item: 'rent', override: manual(9000) },
@@ -144,6 +153,26 @@ describe('the plan', () => {
       { type: 'remove_item', id: 'custom-a' },
     );
     expect(activeScenario(removed.plan)).toMatchObject({ custom_items: [], overrides: {} });
+  });
+
+  it('uses one id for one line in all scenarios, and never for two different lines', () => {
+    const cleaning: NewItem = { name: 'ניקיון', category: 'opex', tax_class: 'goods' };
+    const parking: NewItem = { ...cleaning, name: 'חניה' };
+    const add = (history: History, item: NewItem): History => reduce(history, { type: 'add_item', item: { id: customItemId(history.plan, item), ...item } });
+    const select = (history: History, id: string): History => reduce(history, { type: 'select_scenario', id });
+    const lines = (history: History): string[][] => history.plan.scenarios.map((scenario) => scenario.custom_items.map(({ id, name }) => `${id} ${name}`));
+
+    const different = add(select(add(run({ type: 'add_scenario' }), parking), 's1'), cleaning);
+    expect(lines(different)).toEqual([['custom-2 ניקיון'], ['custom-1 חניה']]);
+    const same = add(select(different, 's2'), cleaning);
+    expect(lines(same)[1]).toEqual(['custom-1 חניה', 'custom-2 ניקיון']);
+    const twice = add(same, cleaning);
+    expect(lines(twice)[1]).toEqual(['custom-1 חניה', 'custom-2 ניקיון', 'custom-3 ניקיון']);
+    expect(Plan.safeParse(twice.plan).success).toBe(true);
+
+    const [one, two] = different.plan.scenarios;
+    const clash = { ...different.plan, scenarios: [one, { ...two, custom_items: [{ id: 'custom-2', ...parking }] }] };
+    expect(Plan.safeParse(clash).success).toBe(false);
   });
 
   it('compares up to three scenarios and never removes the last one', () => {

@@ -34,7 +34,7 @@ interface AmountRowProps {
   readonly empty?: string;
 }
 
-/** A calculated row. A range of one value shows it once. */
+/** A calculated row. A range of one value shows it once. On a narrow screen the last cell shows both ends of the range. */
 export function AmountRow({ label, amounts, currency, kind, empty = '' }: AmountRowProps): JSX.Element {
   const whole = (minor: number): string => number(minorToNumber(minor, currency), 0);
   const ranged = amounts !== null && amounts.min !== amounts.max;
@@ -49,7 +49,7 @@ export function AmountRow({ label, amounts, currency, kind, empty = '' }: Amount
       <td role="cell" className="cell-amount number">
         {amounts ? money(amounts.typical, currency) : empty}
       </td>
-      <td role="cell" className="cell-max number">
+      <td role="cell" className="cell-max number" data-min={ranged ? whole(amounts.min) : undefined}>
         {ranged && whole(amounts.max)}
       </td>
     </tr>

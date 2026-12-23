@@ -1,7 +1,9 @@
 import { useDeferredValue, useEffect, useId, useMemo, useRef, useState, type JSX, type KeyboardEvent } from 'react';
+import type { PlaceRef } from '../engine/reference.ts';
 import { LIMITS, type LocationSelection } from '../engine/schema.ts';
-import { chainOf, countryName, placeAt } from '../geo/places.ts';
-import { assignPlace, selectPoint, withRadius } from '../geo/selection.ts';
+import { countryName } from '../geo/names.ts';
+import { chainOf, placeAt } from '../geo/places.ts';
+import { assignPlace, chainFor, selectPoint, withRadius } from '../geo/selection.ts';
 import { NumberField, SelectField } from './controls.tsx';
 import { distance } from './format.ts';
 import { GeocoderError, addressAt, findAddress, type GeocoderProblem } from './geocoder.ts';
@@ -24,7 +26,7 @@ const SEARCH_PROBLEMS: Readonly<Record<SearchProblem, string>> = {
   latitude: 'קו רוחב חייב להיות בין 85- ל-85',
   longitude: 'קו אורך חייב להיות בין 180- ל-180',
   swapped: 'נראה שהקואורדינטות הפוכות. כתבו קודם קו רוחב ואחריו קו אורך',
-  no_city: 'לא זיהינו עיר בסוף הכתובת. כתבו למשל: הרצל 10, תל אביב',
+  no_city: 'לא זיהינו עיר בסוף הכתובת. כתבו עיר ומדינה, למשל: הרצל 10, תל אביב, ישראל',
   no_match: 'לא נמצא מקום בשם הזה. נסו שם של עיר קרובה, שם באנגלית או קואורדינטות',
 };
 const GEOCODER_PROBLEMS: Readonly<Record<GeocoderProblem, string>> = {
@@ -33,6 +35,7 @@ const GEOCODER_PROBLEMS: Readonly<Record<GeocoderProblem, string>> = {
   unavailable: 'שירות הכתובות לא זמין כרגע. אפשר לסמן על המפה או להזין קואורדינטות',
 };
 const AT_SEA = 'הנקודה בים הפתוח. בחרו נקודה ביבשה';
+const AREA_NAMES: Readonly<Record<PlaceRef['scope'], string>> = { neighborhood: 'השכונה', city: 'העיר', region: 'המחוז', country: 'המדינה' };
 
 type Lookup =
   | { readonly status: 'idle' }
@@ -402,7 +405,10 @@ export function LocationPicker({ location, isExample, geocoding, onSelect }: Loc
             </a>
           </p>
           {location.kind === 'address' && !location.address_verified && (
-            <p className="field-hint">הכתובת לא אומתה: הסימון במפה הוא מרכז העיר, והנתונים ברמת העיר. לנקודה המדויקת סמנו על המפה או הזינו קואורדינטות.</p>
+            <p className="field-hint">
+              הכתובת לא אומתה: הסימון במפה הוא מרכז {AREA_NAMES[chainFor(location)[0]?.scope ?? 'country']}, ומשם גם הנתונים. לנקודה המדויקת סמנו על המפה או
+              הזינו קואורדינטות.
+            </p>
           )}
           {geocoding && location.kind === 'point' && <AddressOfPoint key={coordinatesText(location)} location={location} onSelect={onSelect} />}
           {located && <PointDetails location={location} onSelect={onSelect} />}

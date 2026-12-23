@@ -189,8 +189,9 @@ export const LocationSelection = z.strictObject({
 export type LocationSelection = z.infer<typeof LocationSelection>;
 
 export const Override = z.strictObject({
-  /** total: the whole line; unit: the price per unit, so the line still follows area or staff. */
-  mode: z.enum(['total', 'unit']),
+  /** What the amount is for: the whole line, or one unit, so that the line still follows area, staff or revenue. */
+  per: z.enum(['total', 'area', 'staff', 'revenue']),
+  /** In local currency; a percentage when it is per revenue. */
   amount: Amount,
   note: text(TEXT_LIMITS.note),
   edited_on: IsoDate,

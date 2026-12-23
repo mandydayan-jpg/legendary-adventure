@@ -1,9 +1,29 @@
 import type { Page } from 'playwright';
 import { describe, expect, it } from 'vitest';
-import { busyPage, useStage } from './stage.ts';
+import { busyPage, choosePlace, useStage } from './stage.ts';
 
 const stage = useStage();
 const sidewaysOverflow = (page: Page): Promise<number> => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
+/** Numbers that do not fit their field, amounts broken in two, and the edges that the amounts line up on. */
+const numbers = (page: Page): Promise<{ cut: string[]; broken: string[]; edges: number[] }> =>
+  page.evaluate(() => {
+    const shown = (selector: string): Element[] => [...document.querySelectorAll(selector)].filter((element) => element.getBoundingClientRect().width > 1);
+    const lines = (element: Element): number => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      return new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size;
+    };
+    return {
+      cut: shown('input[type="text"]:not([role])')
+        .filter((input) => input.scrollWidth > input.clientWidth + 1)
+        .map((input) => input.outerHTML.slice(0, 120)),
+      broken: shown('td.cell-amount.number, .compare-figure, .compare-lines td')
+        .filter((element) => lines(element) > 1)
+        .map((element) => element.textContent),
+      edges: [...new Set(shown('td.cell-amount').map((cell) => Math.round(cell.getBoundingClientRect().right)))],
+    };
+  });
 
 describe('layout', () => {
   // 320 px is also what a 1280 px screen gives at 400% zoom (WCAG 1.4.10).
@@ -14,6 +34,28 @@ describe('layout', () => {
       // An open explanation moves back into the window with the next frame.
       await expect.poll(() => sidewaysOverflow(page), { message: `at ${String(width)} px` }).toBeLessThanOrEqual(0);
     }
+  });
+
+  it.each([
+    ['ישראל', 'ILS', '120000'],
+    ['איראן', 'IRR', '20000000000'],
+  ])('shows every amount whole and in one column: %s', async (country, currency, revenue) => {
+    const page = await stage.open();
+    await choosePlace(page, country);
+    await page.locator('#monthly-revenue').fill(revenue);
+    await page.locator('#monthly-revenue').press('Tab');
+    await page.getByLabel('מטבע להמרה ולהשוואה').first().selectOption(currency);
+    for (let index = 0; index < 2; index += 1) await page.getByRole('button', { name: 'הוספת תרחיש להשוואה' }).click();
+    await page.getByText('השוואה לפי סעיף').click();
+    for (const width of [1280, 900, 899, 768, 767, 640, 639, 390, 360, 320]) {
+      await page.setViewportSize({ width, height: 800 });
+      const { cut, broken, edges } = await numbers(page);
+      expect({ width, cut, broken, columns: edges.length }).toEqual({ width, cut: [], broken: [], columns: 1 });
+    }
+    // On a phone one text shows both ends of a range; a screen reader still finds two cells.
+    const range = page.locator('#breakdown').getByRole('row', { name: /^קופה ומסופים/ }).getByRole('cell');
+    expect(await range.count()).toBe(3);
+    expect(await range.first().textContent()).toMatch(/^[\d,]+$/);
   });
 
   it('survives larger text spacing (WCAG 1.4.12)', async () => {

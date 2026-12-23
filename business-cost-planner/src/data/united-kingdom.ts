@@ -99,7 +99,7 @@ export const UNITED_KINGDOM: Jurisdiction = {
   country: 'GB',
   tax_name: 'VAT',
   tax_status: { rent: 'exempt', insurance: 'exempt', wages: 'out_of_scope', public_fee: 'out_of_scope', payment_fee: 'exempt' },
-  tax_note: 'שכירות מסחרית פטורה מ-VAT, אלא אם בעל הנכס בחר להטיל אותו (option to tax)',
+  tax_note: 'שכירות מסחרית פטורה מ-VAT, אלא אם בעל הנכס בחר להטיל אותו (option to tax).',
   tax_sources: ['gb_vat', 'gb_vat_property'],
   full_time: { weekly: 37.5 },
   forms: [

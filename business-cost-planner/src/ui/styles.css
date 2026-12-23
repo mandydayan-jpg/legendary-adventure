@@ -345,6 +345,9 @@ dd,
   outline: none;
   font-variant-numeric: tabular-nums;
 }
+.input-frame:has(.input-suffix) input {
+  padding-inline-end: 4px;
+}
 .input-frame select {
   appearance: none;
   padding-inline-end: 34px;
@@ -704,7 +707,8 @@ input::placeholder {
 }
 .fields {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  /* At most three in a row, and never too narrow for the amounts of the chosen currency. */
+  grid-template-columns: repeat(auto-fit, minmax(max(150px, 30%, calc(var(--characters, 10) * 0.5rem + 44px)), 1fr));
   gap: 20px 16px;
   align-content: start;
 }
@@ -947,8 +951,14 @@ tfoot tr > * {
 .line .cell-max {
   padding-block-start: 13px;
 }
+.breakdown,
+.reserve {
+  /* The totals are the longest and largest text in the column. */
+  --amount-room: calc(var(--characters, 10) * 0.56rem);
+  --amount-column: max(176px, var(--amount-room));
+}
 .cell-amount {
-  inline-size: 200px;
+  inline-size: calc(var(--amount-column) + 24px);
 }
 .line .cell-amount {
   padding-block: 4px;
@@ -1159,6 +1169,8 @@ dt {
 /* ---------- Comparison ---------- */
 
 .comparison-currency {
+  display: grid;
+  gap: 8px;
   max-inline-size: 300px;
   margin-block-end: 20px;
 }
@@ -1342,9 +1354,6 @@ dt {
   .choice-row .choice-options {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
-  .fields {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
   .levels ol {
     grid-template-columns: repeat(7, minmax(0, 1fr));
   }
@@ -1406,18 +1415,10 @@ dt {
   }
 }
 
-/* ---------- Narrow screens: a table row becomes a small card ---------- */
+/* ---------- Narrow screens ---------- */
 
-@media (max-width: 639px) {
-  .section-head {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .section-head .button {
-    grid-column: 1;
-    grid-row: auto;
-    justify-self: start;
-    margin-block-start: 10px;
-  }
+/* A row of the cost tables becomes a small card. Paper keeps the table. */
+@media screen and (max-width: 767px) {
   .cost-table thead,
   .reserve thead {
     position: absolute;
@@ -1438,52 +1439,82 @@ dt {
   .line-extra[hidden] {
     display: none;
   }
+  .breakdown,
+  .reserve {
+    --amount-column: max(146px, var(--amount-room));
+  }
   .line,
   .total,
   .grand-total {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-columns: minmax(0, 1fr) var(--amount-column);
     column-gap: 10px;
+    padding-block-end: 12px;
     border-block-end: 1px solid var(--line);
   }
   .grand-total {
     border-block-end: 2px solid var(--ink);
   }
   tbody .line > *,
-  tfoot tr > * {
+  tfoot tr > *,
+  .grand-total > * {
     border-block-end: 0;
   }
   .cell-name {
-    grid-column: 1;
-    grid-row: 1 / span 2;
+    grid-area: 1 / 1;
     padding-inline-end: 4px;
   }
   .cell-amount {
-    grid-column: 2 / span 2;
-    grid-row: 1;
-    inline-size: 146px;
+    grid-area: 1 / 2;
+    inline-size: auto;
   }
   .line .cell-amount {
     padding-inline-end: 0;
   }
-  .line .cell-min,
+  .line .cell-name,
+  .line .cell-amount,
+  .total > *,
+  .grand-total > * {
+    padding-block-end: 0;
+  }
+  /* Both ends of the range are one text in a row of its own: a long one wraps, and never pushes the amounts aside. */
+  .cell-min {
+    position: absolute;
+    clip-path: inset(50%);
+  }
   .line .cell-max,
-  .total .cell-min,
   .total .cell-max,
-  .grand-total .cell-min,
   .grand-total .cell-max {
-    grid-row: 2;
+    grid-area: 2 / 1 / auto / -1;
     inline-size: auto;
-    padding-block: 0 12px;
+    padding-block: 0;
     font-size: 0.875rem;
   }
-  .cell-min:not(:empty)::before {
-    content: 'מ-';
-  }
   .cell-max:not(:empty)::before {
-    content: 'עד ';
+    content: 'מ-' attr(data-min) ' עד\a0';
+    content: 'מ-' attr(data-min) ' עד\a0' / '';
   }
+  /* The assumptions have fields of their own, which need the full width. */
+  .reserve .line {
+    align-items: baseline;
+  }
+  .reserve .line .cell-name {
+    grid-column: 1 / -1;
+    padding-block-end: 8px;
+  }
+  .reserve .line .cell-amount {
+    grid-area: 2 / 2;
+    padding-block: 0;
+  }
+  .reserve .line .cell-max {
+    grid-area: 2 / 1;
+  }
+}
+
+/* The comparison gets the full width for its columns: the name of a row stands above its values. */
+@media (max-width: 899px) {
   .compare-table,
+  .compare-table thead,
   .compare-table tbody,
   .compare-table tr,
   .compare-table th,
@@ -1492,7 +1523,7 @@ dt {
     inline-size: auto;
   }
   .compare-table thead td,
-  .compare-lines thead {
+  .compare-lines thead th:first-child {
     display: none;
   }
   .compare-table tbody tr {
@@ -1531,6 +1562,42 @@ dt {
     font-size: 1rem;
   }
 }
+
+@media screen and (max-width: 639px) {
+  .section-head {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .section-head .button {
+    grid-column: 1;
+    grid-row: auto;
+    justify-self: start;
+    margin-block-start: 10px;
+  }
+  /* Amounts that do not fit side by side stand under each other, with the name of the scenario. */
+  .compare-table[data-stacked] {
+    --columns: 1;
+  }
+  .compare-table[data-stacked] tbody td {
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr);
+    align-items: baseline;
+    padding-block: 4px;
+    font-size: 1rem;
+  }
+  .compare-table[data-stacked] tbody td::before {
+    content: attr(data-name);
+    content: attr(data-name) / '';
+    font-size: 0.875rem;
+    color: var(--ink-2);
+  }
+  .compare-table[data-stacked] tbody td > * {
+    grid-column: 2;
+  }
+  .compare-lines .compare-table[data-stacked] thead {
+    display: none;
+  }
+}
+
 @media (pointer: coarse) {
   .examples .link,
   .gap-list .link,
@@ -1564,6 +1631,7 @@ dt {
   .tip,
   .button,
   .gaps,
+  .compare-actions,
   .skip-link {
     display: none;
   }
@@ -1571,14 +1639,22 @@ dt {
   .details {
     display: block;
   }
+  .section-head,
   .line,
-  .tile {
+  .tile,
+  .compare-table tr {
     break-inside: avoid;
   }
-  h2,
+  .section-head,
   h3,
   .group {
     break-after: avoid;
+  }
+  /* Browsers leave out backgrounds, and these bars are nothing else. */
+  .backing-bar,
+  .swatch,
+  .range-bar {
+    print-color-adjust: exact;
   }
   /* A footer row would repeat the total under every page of the table. */
   tfoot {

@@ -3,7 +3,7 @@ import { sumAmounts, type Amounts, type ScenarioResult } from '../engine/compute
 import { LIMITS, type CostCategory } from '../engine/schema.ts';
 import type { Action, DraftScenario } from '../state/state.ts';
 import { Tip } from './controls.tsx';
-import { count, money, number, percent } from './format.ts';
+import { count, longestAmount, money, number, percent, staleRates } from './format.ts';
 
 export interface ComparedScenario {
   readonly name: string;
@@ -61,6 +61,8 @@ export function Comparison({ scenarios, activeId, currency, currencyField, dispa
 
   const results = scenarios.flatMap(({ result }) => (result ? [result] : []));
   const ready = results.length === scenarios.length;
+  // Amounts that do not fit side by side on a phone are stacked there.
+  const layout = { 'data-columns': scenarios.length, 'data-stacked': Math.max(0, ...results.map(longestAmount)) > (scenarios.length > 2 ? 10 : 12) ? '' : undefined };
   const scaleOf = (pick: (result: ScenarioResult) => Amounts): number => Math.max(0, ...results.map((result) => pick(result).max));
 
   /** Lines that every scenario has a value for; only their totals can be compared as equals. */
@@ -91,17 +93,21 @@ export function Comparison({ scenarios, activeId, currency, currencyField, dispa
         <span className="compare-figure number">{money(pick(result).typical, currency)}</span>
         <RangeBar amounts={pick(result)} scale={scaleOf(pick)} />
         <span className="compare-range">
-          {money(pick(result).min, currency)} עד {money(pick(result).max, currency)}
+          {`${money(pick(result).min, currency)} עד\u00a0${money(pick(result).max, currency)}`}
         </span>
       </>
     ));
 
+  const stale = results.flatMap(({ warnings }) => warnings).find((warning) => warning.kind === 'fx_stale');
   const names = new Map(results.flatMap((result) => result.lines.map((line) => [line.id, line.item] as const)));
   return (
     <section className="comparison" aria-labelledby="comparison-title" id="comparison">
       {head}
-      <div className="comparison-currency">{currencyField}</div>
-      <table role="table" className="compare-table" aria-labelledby="comparison-title" data-columns={scenarios.length}>
+      <div className="comparison-currency">
+        {currencyField}
+        {stale && <p className="field-hint">{staleRates(stale.as_of)}</p>}
+      </div>
+      <table role="table" className="compare-table" aria-labelledby="comparison-title" {...layout}>
         <thead role="rowgroup">
           <tr role="row">
             <td role="cell" />
@@ -167,7 +173,7 @@ export function Comparison({ scenarios, activeId, currency, currencyField, dispa
       {ready && (
         <details className="compare-lines">
           <summary>השוואה לפי סעיף</summary>
-          <table role="table" className="compare-table" aria-label="השוואה לפי סעיף, ערך מייצג" data-columns={scenarios.length}>
+          <table role="table" className="compare-table" aria-label="השוואה לפי סעיף, ערך מייצג" {...layout}>
             <thead role="rowgroup">
               <tr role="row">
                 <th role="columnheader" scope="col">
@@ -184,8 +190,7 @@ export function Comparison({ scenarios, activeId, currency, currencyField, dispa
               {[...names].map(([id, item]) => (
                 <tr role="row" key={id}>
                   <th role="rowheader" scope="row">
-                    {item.name}
-                    <span className="field-hint">{item.category === 'capex' ? 'חד-פעמי' : 'חודשי'}</span>
+                    {item.name} <span className="field-hint">{item.category === 'capex' ? 'חד-פעמי' : 'חודשי'}</span>
                   </th>
                   {scenarios.map(({ scenario, result, name }) => {
                     const line = result?.lines.find((entry) => entry.id === id);

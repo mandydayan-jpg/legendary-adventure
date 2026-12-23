@@ -26,12 +26,17 @@ describe('editing', () => {
     const page = await stage.open();
     const before = await figures(page);
     const field = amount(page, 'rent');
+    const rent = digits(await field.inputValue());
     for (const text of ['-5', 'abc', '1e999', 'NaN', 'Infinity', '9'.repeat(40), '12.345.678', '<b>5</b>']) {
       await field.fill(text);
       await field.press('Tab');
       expect(await field.getAttribute('aria-invalid'), text).toBe('true');
       expect(await figures(page), text).toEqual(before);
     }
+    // A mistake left in the field does not hide a value that changed elsewhere.
+    await page.getByLabel('שטח', { exact: true }).fill('140');
+    expect(await field.getAttribute('aria-invalid')).toBe('false');
+    expect(digits(await field.inputValue())).toBeGreaterThan(rent);
     await field.fill('0');
     expect((await figures(page)).opex).toBeLessThan(before.opex);
   });
@@ -47,6 +52,41 @@ describe('editing', () => {
     // VAT that cannot be deducted becomes part of the cost.
     const exempt = await figures(page);
     expect(exempt.capex).toBeGreaterThan(larger.capex * 1.1);
+  });
+
+  it('keeps a price per square metre when the location moves', async () => {
+    const page = await stage.open();
+    await page.getByRole('button', { name: 'שכר דירה', exact: true }).click();
+    await page.locator('#details-rent').getByLabel('מחיר למ"ר').fill('150');
+    expect(await amount(page, 'rent').inputValue()).toBe('10,500');
+    await choosePlace(page, 'חיפה');
+    expect(await amount(page, 'rent').inputValue()).toBe('10,500');
+    await page.getByLabel('שטח', { exact: true }).fill('100');
+    expect(await amount(page, 'rent').inputValue()).toBe('15,000');
+  });
+
+  it('takes an opening date from the keyboard, and explains one out of range', async () => {
+    const page = await stage.open();
+    await choosePlace(page, 'Tokyo');
+    const field = page.locator('#opening-date');
+    const oldRates = page.locator('.summary .warnings', { hasText: 'שערי החליפין הם מ-22.12.2026' });
+    expect(await oldRates.count()).toBe(0);
+    // The same number for the day and the month, because their order depends on the browser.
+    await field.focus();
+    await page.keyboard.type('03032027');
+    expect(await field.inputValue()).toBe('2027-03-03');
+    expect(await oldRates.count()).toBe(1);
+    await page.keyboard.press('Tab');
+    expect(await page.locator('#opening-date-error').count()).toBe(0);
+
+    await field.fill('1999-03-03');
+    await field.blur();
+    expect(await field.getAttribute('aria-invalid')).toBe('true');
+    expect(await page.locator('#opening-date-error').textContent()).toContain('בחישוב נשאר 3.3.2027');
+    await field.fill('');
+    await field.blur();
+    expect(await field.inputValue()).toBe('2026-12-23');
+    expect(await field.getAttribute('aria-invalid')).toBe('false');
   });
 
   it('adds and removes a line of one\'s own', async () => {
@@ -88,6 +128,35 @@ describe('comparing', () => {
 
     await table.getByRole('button', { name: /הסרה של תרחיש 2/ }).click();
     expect(await table.getByRole('columnheader').allTextContents()).toHaveLength(2);
+  });
+
+  it('quotes an exchange rate in one direction while it is typed', async () => {
+    const page = await stage.open();
+    await choosePlace(page, 'Tokyo');
+    const field = page.getByLabel(/^שער: 1 ILS ב-JPY/).first();
+    await field.fill('');
+    await field.pressSequentially('155');
+    await field.blur();
+    expect(await field.inputValue()).toBe('155');
+  });
+
+  it('keeps lines that were added to different scenarios apart', async () => {
+    const page = await stage.open();
+    const addLine = async (name: string, value: string): Promise<void> => {
+      const table = page.locator('.cost-table').last();
+      await table.getByLabel('הוספת סעיף').fill(name);
+      await table.getByRole('button', { name: 'הוספה' }).click();
+      await table.locator('.line', { hasText: name }).locator('input').fill(value);
+    };
+    await page.getByRole('button', { name: 'הוספת תרחיש להשוואה' }).click();
+    await addLine('ליווי מקומי', '700');
+    await page.getByRole('button', { name: /מעבר לעריכה של תרחיש 1/ }).click();
+    await addLine('אבטחת אירועים', '300');
+    await page.getByText('השוואה לפי סעיף', { exact: true }).click();
+    const lines = page.getByRole('table', { name: /השוואה לפי סעיף/ });
+    const cells = async (name: string): Promise<string[]> => (await lines.getByRole('row', { name }).getByRole('cell').allTextContents()).map((text) => text.replace(/[^\d\p{Script=Hebrew} ]/gu, '').trim());
+    expect(await cells('ליווי מקומי')).toEqual(['לא רלוונטי', '700']);
+    expect(await cells('אבטחת אירועים')).toEqual(['300', 'לא רלוונטי']);
   });
 
   it('says what happened to typed amounts when the currency changes', async () => {

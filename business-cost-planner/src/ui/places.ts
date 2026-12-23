@@ -3,7 +3,8 @@ import type { LocationSelection } from '../engine/schema.ts';
 import type { LatLon } from '../geo/geodesy.ts';
 import { parseCoordinates } from '../geo/parse.ts';
 import { chainOf } from '../geo/places.ts';
-import { createPlaceSearch, type PlaceHit } from '../geo/search.ts';
+import type { PlaceHit } from '../geo/place-index.ts';
+import { createPlaceSearch } from '../geo/search.ts';
 import { selectPlace, selectPoint, selectTypedAddress } from '../geo/selection.ts';
 import { ADDRESS_QUERY, type GeoResult } from '../shared/protocol.ts';
 
