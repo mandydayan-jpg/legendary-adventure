@@ -16,9 +16,10 @@ function playwright() {
   throw new Error('Playwright was not found, install it to run these tests');
 }
 
-export async function open({ width = 640, height = 360, touch = false, tier = 0, scale = 1, query = '' } = {}) {
+/** dist: 'dist' or 'dist-page', whatever was built before. */
+export async function open({ width = 640, height = 360, touch = false, tier = 0, scale = 1, query = '', dist = 'dist' } = {}) {
   const root = fileURLToPath(new URL('../..', import.meta.url));
-  const server = await preview({ root, preview: { port: 0, host: '127.0.0.1' }, logLevel: 'error' });
+  const server = await preview({ root, build: { outDir: dist }, preview: { port: 0, host: '127.0.0.1' }, logLevel: 'error' });
   const address = server.httpServer.address();
   const { chromium } = playwright();
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });

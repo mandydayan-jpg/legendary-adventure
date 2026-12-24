@@ -7,6 +7,25 @@ export interface Pack<M> {
 }
 const CTOR = { i1: Int8Array, u1: Uint8Array, i2: Int16Array, u2: Uint16Array, i4: Int32Array, u4: Uint32Array, f4: Float32Array } as const;
 
+/** The version for the preview link carries its packs as JSON, see vite.config.ts. */
+const TEXT = import.meta.env?.MODE === 'page';
+function fromText(buf: ArrayBuffer): ArrayBuffer {
+  const lines = JSON.parse(new TextDecoder().decode(buf)) as string[];
+  const parts = lines.map((l) => {
+    const raw = atob(l);
+    const b = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) b[i] = raw.charCodeAt(i);
+    return b;
+  });
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let o = 0;
+  for (const p of parts) {
+    out.set(p, o);
+    o += p.length;
+  }
+  return out.buffer;
+}
+
 /** Fetches level files, reports progress by bytes and retries once. */
 export class Loader {
   private got = 0;
@@ -24,12 +43,14 @@ export class Loader {
   }
 
   async bytes(name: string): Promise<ArrayBuffer> {
+    const text = TEXT && name.endsWith('.bin');
+    const file = text ? `${name.slice(0, -3)}json` : name;
     for (let attempt = 0; ; attempt++) {
       try {
-        const r = await fetch(this.base + name);
-        if (!r.ok) throw new Error(`${name}: HTTP ${r.status}`);
+        const r = await fetch(this.base + file);
+        if (!r.ok) throw new Error(`${file}: HTTP ${r.status}`);
         const reader = r.body?.getReader();
-        if (!reader) return await r.arrayBuffer();
+        if (!reader) return text ? fromText(await r.arrayBuffer()) : await r.arrayBuffer();
         const parts: Uint8Array[] = [];
         let n = 0;
         for (;;) {
@@ -37,7 +58,7 @@ export class Loader {
           if (done) break;
           parts.push(value);
           n += value.length;
-          this.got += value.length;
+          this.got += text ? value.length * 0.75 : value.length;
           this.onProgress(Math.min(1, this.got / Math.max(this.want, this.got)), this.got);
         }
         const out = new Uint8Array(n);
@@ -46,7 +67,7 @@ export class Loader {
           out.set(p, o);
           o += p.length;
         }
-        return out.buffer;
+        return text ? fromText(out.buffer) : out.buffer;
       } catch (e) {
         if (attempt >= 1) throw e;
         await new Promise((r) => setTimeout(r, 800));
