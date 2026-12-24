@@ -1,0 +1,17 @@
+{
+  "schema": "profiles/1",
+  "note": "כרטיס אחיד לכל דמות: מזהה, שיוך, תפקיד, סמל, ציוד ומשקל, טווח יעיל, סטטוס ופקודה פעילה. סטטוס ופקודה מתעדכנים במשחק. הטווחים והמשקלים הם ערכי משחק. הסמלים הם סימבולים גנריים לפי APP-6 ואינם סמלי יחידה רשמיים.",
+  "emblemTag": "[UNVERIFIED / GENERIC TACTICAL SVG]",
+  "profiles": [
+    { "id": "blu-01", "side": "BLUE", "key": "NEGEVIST", "unit": "כיתת חי\"ר כחולה (גנרי)", "name": "נגביסט", "sidc": "142327000011030600000000000000", "emblem": "assets/emblems/blu_lmg.svg", "emblemName": "מקלע קל", "loadKg": 27, "rangeM": 400, "gear": "מקלע נגב, שרשירים, רימונים", "task": "חיפוי באש רציפה" },
+    { "id": "blu-02", "side": "BLUE", "key": "MAGIST", "unit": "כיתת חי\"ר כחולה (גנרי)", "name": "מאגיסט", "sidc": "142327000011030700000000000000", "emblem": "assets/emblems/blu_mmg.svg", "emblemName": "מקלע בינוני", "loadKg": 32, "rangeM": 600, "gear": "מקלע מאג, שרשירים, רימונים", "task": "ריתוק ממרחק" },
+    { "id": "blu-03", "side": "BLUE", "key": "GRENADIER", "unit": "כיתת חי\"ר כחולה (גנרי)", "name": "מטוליסט", "sidc": "142327000011030900000000000000", "emblem": "assets/emblems/blu_grenadier.svg", "emblemName": "מטול רימונים", "loadKg": 26, "rangeM": 300, "gear": "M4 עם מטול, נפיץ, עשן ותאורה", "task": "פגיעה מאחורי מחסה, מיסוך ותאורה" },
+    { "id": "blu-04", "side": "BLUE", "key": "MARKSMAN", "unit": "כיתת חי\"ר כחולה (גנרי)", "name": "קלע", "sidc": "142327000011021100000000000000", "emblem": "assets/emblems/blu_marksman.svg", "emblemName": "קלע ייעודי", "loadKg": 22, "rangeM": 500, "gear": "M4 עם כוונת טריג'יקון, רימונים", "task": "ירי מדויק לטווח" },
+    { "id": "blu-05", "side": "BLUE", "key": "RIFLEMAN", "unit": "כיתת חי\"ר כחולה (גנרי)", "name": "לוחם חוד / רובאי", "sidc": "142327000011030100000000000000", "emblem": "assets/emblems/blu_rifleman.svg", "emblemName": "רובה", "loadKg": 21, "rangeM": 300, "gear": "M4 עם כוונה לבחירה, רימונים", "task": "הובלה והסתערות" },
+    { "id": "blu-06", "side": "BLUE", "key": "BREACHER", "unit": "כיתת חי\"ר כחולה (גנרי)", "name": "חבלן", "sidc": "142327000011021900000000000000", "emblem": "assets/emblems/blu_breacher.svg", "emblemName": "חבלה", "loadKg": 25, "rangeM": 300, "gear": "M4 עם כוונה לבחירה, מטעני פריצה, רימונים", "task": "פתיחת מעבר לכוח" },
+    { "id": "red-01", "side": "RED", "key": "AK47", "unit": "חוליה עוינת (גנרי)", "name": "לוחם קלצ'", "sidc": "142627000011030100000000000000", "emblem": "assets/emblems/red_rifle.svg", "emblemName": "רובה", "loadKg": 14, "rangeM": 250, "gear": "קלצ' (AK-47), וסט מחסניות", "task": "מארב וקרב בשטח בנוי" },
+    { "id": "red-02", "side": "RED", "key": "PISTOL", "unit": "חוליה עוינת (גנרי)", "name": "לוחם אקדח", "sidc": "142627000011021500000000000000", "emblem": "assets/emblems/red_infantry.svg", "emblemName": "חי\"ר", "loadKg": 6, "rangeM": 30, "gear": "אקדח", "task": "היתקלות מטווח קצר" },
+    { "id": "red-03", "side": "RED", "key": "RPG", "unit": "חוליה עוינת (גנרי)", "name": "לוחם RPG", "sidc": "142627000011031600000000000000", "emblem": "assets/emblems/red_at.svg", "emblemName": "מטול נ\"ט", "loadKg": 19, "rangeM": 150, "gear": "טיל כתף (RPG), טילים", "task": "ירי נפיץ ממחסה" },
+    { "id": "red-04", "side": "RED", "key": "CARLO", "unit": "חוליה עוינת (גנרי)", "name": "לוחם קרלו", "sidc": "142627000011021500000000000000", "emblem": "assets/emblems/red_infantry.svg", "emblemName": "חי\"ר", "loadKg": 9, "rangeM": 60, "gear": "קרלו (תת-מקלע מאולתר)", "task": "היתקלות מטווח קצר" }
+  ]
+}

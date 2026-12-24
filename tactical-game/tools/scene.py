@@ -12,8 +12,8 @@ NCH = 8
 # Lightmap pixels per metre of ground.
 GROUND = 8.0
 
-# Texture tiles of the props atlas: name -> size in the full resolution atlas.
-ALIAS = {'sedan_a': ('sedan', (1.05, 1.0, .93)), 'sedan_b': ('sedan', (.62, .22, .16)), 'sedan_c': ('hatch', (.42, .55, .66)), 'van_a': ('van', (1.05, 1.02, .95)), 'van_b': ('van', (.95, .66, .3)), 'wreck_a': ('wreck', (1, 1, 1))}
+# Variants of a prop: mesh, tint of the whole texture, texture tile of its own.
+ALIAS = {'sedan_a': ('sedan', (1.05, 1.0, .93)), 'sedan_b': ('sedan', (.62, .22, .16)), 'sedan_c': ('hatch', (.42, .55, .66)), 'van_a': ('van', None), 'van_b': ('van', None, 'van_y'), 'wreck_a': ('wreck', (1, 1, 1))}
 NOSCAN = ('ac_box',)
 
 
@@ -22,9 +22,9 @@ def mesh_of(g):
     return dict(pos=P, nor=N, uv=U, lay=A, lay2=B2, blend=B, tint=T, idx=I.astype(np.uint32))
 
 
-def prop_mesh(name, lod, tiles):
+def prop_mesh(name, lod, tiles, tile=None):
     d = np.load(f'{OUT}/props/{name}_{lod}.npz')
-    x, y, w, h = np.array([tiles[str(t)] for t in d['tiles']], np.float32)[d['mat']].T
+    x, y, w, h = np.array([tiles[tile or str(t)] for t in d['tiles']], np.float32)[d['mat']].T
     u, v = d['uv'][:, 0], d['uv'][:, 1]
     A = tiles['_size']
     pad = .5
@@ -41,6 +41,7 @@ def tile_layout():
     names = set()
     for f in sorted(os.listdir(f'{OUT}/props')):
         names |= {str(t) for t in np.load(f'{OUT}/props/{f}')['tiles']}
+    names |= {a[2] for a in ALIAS.values() if len(a) > 2}
     sz = {n: Image.open(f'{OUT}/tiles/{n}_c.png').size for n in names}
     W = 4096
     a = Atlas(W)
@@ -71,8 +72,8 @@ def library(names, tiles):
             p = PARTS[n]
             lib[n] = ([(0, mesh_of(p.near))], [(0, mesh_of(p.far))] if p.far else [])
         else:
-            src = ALIAS.get(n, (n, None))[0]
-            lib[n] = ([(1, prop_mesh(src, 0, tiles))], [(1, prop_mesh(src, 1, tiles))])
+            src, _, *own = ALIAS.get(n, (n, None))
+            lib[n] = ([(1, prop_mesh(src, 0, tiles, *own))], [(1, prop_mesh(src, 1, tiles, *own))])
     return lib
 
 

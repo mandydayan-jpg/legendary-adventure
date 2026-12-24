@@ -79,6 +79,27 @@ float sunShadow(vec3 P, vec3 N) {
   return s2;
 }
 
+#ifdef VIEW
+/** Weapon and arms in front of the eye throw shadows on each other through a map of their own. In the maps of the world they are looked up
+    a little closer to the sun, outside of the player's own body. */
+uniform sampler2DShadow uOwnS;
+uniform mat4 uOwnM;
+uniform vec3 uOwnP;      // texel in metres, 1 / resolution, way towards the sun
+float sunAt(vec3 P, vec3 N) {
+  float a = sunShadow(P + uSunDir * uOwnP.z, N);
+#ifdef OWN_SHADOW
+  if (a > 0.) {
+    float nl = clamp(dot(N, uSunDir), 0., 1.);
+    vec3 p = (uOwnM * vec4(P + N * uOwnP.x * (1.4 + 2.2 * (1. - nl)), 1.)).xyz;
+    if (inBox(p, .01) >= 1.) a *= shTap(uOwnS, p, 2.1 * uOwnP.y, ign(gl_FragCoord.xy) * 6.2832);
+  }
+#endif
+  return a;
+}
+#else
+#define sunAt sunShadow
+#endif
+
 struct Surf {
   vec3 albedo;
   vec3 N;       // shaded normal
@@ -142,7 +163,7 @@ vec3 shade(Surf s, vec3 P, Baked b) {
   vec3 c = dif * amb;
   float nl = max(dot(s.N, uSunDir), 0.);
   if (nl > 0. && dot(s.G, uSunDir) > 0.) {
-    float sh = sunShadow(P, s.G);
+    float sh = sunAt(P, s.G);
     if (sh > 0.) c += uSunCol * sh * (dif * nl + specLight(s.N, V, uSunDir, a, F0));
   }
   // Reflections are held back where little sky reaches the surface.

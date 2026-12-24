@@ -56,6 +56,8 @@ export class Engine {
   dunes!: Dunes;
   scatter!: Scatter;
   panels: Panel[] = [];
+  /** Work that needs the sun of this frame, done before the main view is drawn. */
+  readonly before: ((r: THREE.WebGLRenderer) => void)[] = [];
   textures!: LevelTextures;
   tiles!: { color: THREE.IUniform; relief: THREE.IUniform; card: THREE.IUniform };
   readonly stats: EngineStats = { calls: 0, triangles: 0, chunks: 0, tiles: 0, objects: 0, scale: 1 };
@@ -93,7 +95,7 @@ export class Engine {
     this.r.initTexture(this.noise);
     this.mats = new Materials({ shadowMaps: q.shadows.length - 1, taps: q.shadowTaps, rich: q.rich, mirror: q.mirror > 0 });
     this.mats.shared.uNoise!.value = this.noise;
-    this.post = new Post(this.r, { samples: q.samples, ao: q.ao, bloom: 6 }, this.noise);
+    this.post = new Post(this.r, { samples: q.samples, ao: q.ao, bloom: 6, dof: q.tier === 2 ? 24 : q.tier === 1 ? 12 : 0 }, this.noise);
     const envOpt = { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter } as const;
     this.env = [new THREE.WebGLCubeRenderTarget(q.envSize, envOpt), new THREE.WebGLCubeRenderTarget(q.envSize, envOpt)];
     this.envCam = new THREE.CubeCamera(0.3, Math.min(700, q.viewM), this.env[0]!);
@@ -126,9 +128,9 @@ export class Engine {
     const layers = q.textureSize > 512 ? 'layers1024.bin' : 'layers512.bin';
     const pause = (): Promise<void> => new Promise((res) => setTimeout(res));
     const wide = wideMap(q.tier === 2 ? 1024 : 512, pause);
-    const [geo, light, tex, l0, l1, mask, splat, pc, pn, leaf] = await Promise.all([
+    const [geo, light, tex, l0, l1, mask, splat, drift, pc, pn, leaf] = await Promise.all([
       L.pack<CityMeta>('city.bin'), L.pack<{ max: number[]; n: number; ys: number[]; points: number }>('light.bin'), L.blobs(layers), L.image(`light0${s}.avif`), L.image(`light1${s}.avif`),
-      L.image('mask.avif'), L.image('splat.avif'), L.image(`props_c${p}.avif`), L.image(`props_n${p}.avif`), L.image('foliage.avif'),
+      L.image('mask.avif'), L.image('splat.avif'), L.image('drift.avif'), L.image(`props_c${p}.avif`), L.image(`props_n${p}.avif`), L.image('foliage.avif'),
     ]);
     this.city = new City(geo, light);
     const n = tex.meta.count!;
@@ -157,12 +159,12 @@ export class Engine {
     });
     const u: LevelTextures = {
       color: { value: color.tex }, relief: { value: relief.tex }, size: { value: pad('size') }, mean: { value: pad('lum') },
-      light0: { value: texture(r, l0, { mips: false }) }, light1: { value: texture(r, l1, { mips: false }) }, mask: { value: texture(r, mask, { mips: false }) }, splat: { value: texture(r, splat, { mips: true, aniso: 4 }) },
+      light0: { value: texture(r, l0, { mips: false }) }, light1: { value: texture(r, l1, { mips: false }) }, mask: { value: texture(r, mask, { mips: false }) }, splat: { value: texture(r, splat, { mips: true, aniso: 4 }) }, drift: { value: texture(r, drift, { mips: true, aniso: 4 }) },
     };
     const tile = { value: texture(r, pc, { srgb: true, aniso }) };
     const tileN = { value: texture(r, pn, { aniso }) };
     const card = { value: texture(r, leaf, { srgb: true, aniso: 4 }) };
-    for (const b of [l0, l1, mask, splat, pc, pn, leaf]) b.close();
+    for (const b of [l0, l1, mask, splat, drift, pc, pn, leaf]) b.close();
     this.textures = u;
     this.tiles = { color: tile, relief: tileN, card };
     const w = await wide;
@@ -338,6 +340,8 @@ export class Engine {
     this.shadows.update(r, eye, this.look, this.sky.state.dir, this.frame);
     this.drawEnv(eye);
     if (this.mirror) this.drawMirror();
+    r.autoClear = false;
+    for (const f of this.before) f(r);
     // The main view uses the near version where there is one.
     for (const c of this.chunks) c.far.visible = c.show && !c.near;
     this.dunes.main.visible = true;

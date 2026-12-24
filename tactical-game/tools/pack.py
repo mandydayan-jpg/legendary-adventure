@@ -100,7 +100,7 @@ def geo():
         if al[1]:
             row['tint'] = al[1]
         for lod in (0, 1):
-            key = (al[0], lod)
+            key = (al[0], lod, *al[2:])
             if key not in seen:
                 r = []
                 for kind, m in lib[n][lod]:
@@ -232,6 +232,8 @@ def light():
     m = Image.open(f'{OUT}/mask.png')
     m.resize((2048, m.size[1] // 2), Image.BOX).save(f'{DST}/mask.avif', quality=62, subsampling='4:4:4', speed=5)
     Image.open(f'{OUT}/splat.png').save(f'{DST}/splat.avif', quality=66, subsampling='4:4:4', speed=5)
+    Image.open(f'{OUT}/drift.png').save(f'{DST}/drift.avif', quality=56, subsampling='4:4:4', speed=5)
+    print('drift', os.path.getsize(f'{DST}/drift.avif') // 1024, 'KB')
     print('mask', os.path.getsize(f'{DST}/mask.avif') // 1024, 'KB splat', os.path.getsize(f'{DST}/splat.avif') // 1024, 'KB')
     k = int(b['points'])
     n = int(b['n'])
@@ -247,6 +249,11 @@ def avif(im, q, ss='4:4:4'):
 
 
 def tex():
+    layers()
+    props()
+
+
+def layers():
     ex = ThreadPoolExecutor(4)
     jobs = []
     for i, l in enumerate(LAYERS):
@@ -259,6 +266,10 @@ def tex():
                 im = im.resize((size, size), Image.LANCZOS)
             return j[0], avif(im, 58 if j[2] == 'c' else 60)
         blobs(f'{DST}/layers{size}.bin', list(ex.map(one, jobs)), {'size': size, 'count': len(LAYERS)})
+
+
+def props():
+    # Vehicles, furniture and small things share one picture.
     tiles = json.load(open(f'{OUT}/tiles.json'))
     W, H = tiles.pop('_size')
     print('props atlas', W, H)
@@ -287,3 +298,5 @@ if __name__ == '__main__':
         light()
     if w in ('tex', 'all'):
         tex()
+    if w == 'props':
+        props()

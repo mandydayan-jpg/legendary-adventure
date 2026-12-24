@@ -1,10 +1,10 @@
-"""Contact render of finished props: python view.py out.png W H az el spp name[:lod]..."""
+"""Contact render of finished props: python view.py out.png W H az el spp name[:lod[:tile]]..."""
 import sys
 from bl import *
 from PIL import Image
 
 
-def load(name, lod=0):
+def load(name, lod=0, tile=None):
     d = np.load(f'{OUT}/props/{name}_{lod}.npz')
     p = d['pos']
     v = np.stack([p[:, 0], -p[:, 2], p[:, 1]], 1)
@@ -16,6 +16,7 @@ def load(name, lod=0):
     n = d['nor']
     me.normals_split_custom_set_from_vertices(np.stack([n[:, 0], -n[:, 2], n[:, 1]], 1).tolist())
     for t in d['tiles']:
+        t = tile or t
         m = bpy.data.materials.new(str(t))
         m.use_nodes = True
         nt = m.node_tree
@@ -49,8 +50,8 @@ if __name__ == '__main__':
     x = 0
     row = []
     for s in names:
-        n, _, l = s.partition(':')
-        o = load(n, int(l or 0))
+        n, l, tile = (s.split(':') + ['', ''])[:3]
+        o = load(n, int(l or 0), tile or None)
         lo, hi = bounds(o)
         r = max(hi[0] - lo[0], hi[1] - lo[1]) * .62
         x += r

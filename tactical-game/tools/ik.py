@@ -77,4 +77,34 @@ def solve(S, W, R, up, fore, left, prefer=0.0, swing=SWING['R']):
         w = (hi - lo) / (n - 1)
         lo, hi, n = max(swing[0], best[1] - w), min(swing[1], best[1] + w), 5
     (c, E, q), g = best
+    # The bottom of the parabola through the last three, so that the elbow glides instead of moving in small steps.
+    if swing[0] < g - w and g + w < swing[1]:
+        l, r2 = at(g - w)[0], at(g + w)[0]
+        k = l - 2 * c + r2
+        if k > 1e-9:
+            g = g + max(-w, min(w, w * (l - r2) / (2 * k)))
+            c, E, q = at(g)
     return dict(elbow=E, shoulder=S, angles=q, swivel=g, miss=miss, strain=c)
+
+
+if __name__ == '__main__':
+    # Random hands around a weapon, solved here. tests/ik.test.ts must get the same.
+    import json, os
+    rng, out = np.random.default_rng(11), []
+    while len(out) < 60:
+        left = len(out) % 2 == 0
+        m = -1.0 if left else 1.0
+        S = np.array([m * rng.uniform(.08, .26), rng.uniform(-.24, -.08), rng.uniform(.24, .42)])
+        W = np.array([m * rng.uniform(-.02, .08), rng.uniform(-.16, .0), rng.uniform(-.24, .16)])
+        d = unit(np.array([-m * rng.uniform(-.1, .8), rng.uniform(-.2, .3), -rng.uniform(.4, 1)]))
+        t = rng.normal(size=3) * .4 + [0, .9, -.1]
+        t = unit(t - d * (t @ d))
+        R = np.stack([d, t, np.cross(d, t) * (1 if left else -1)], 1)
+        a = solve(S, W, R, .2642, .2694, left, 20 if not left else 0, SWING['L' if left else 'R'])
+        if a['strain'] > 6:
+            continue
+        out.append(dict(left=left, S=S.tolist(), W=W.tolist(), d=R[:, 0].tolist(), s=R[:, 1].tolist(), n=R[:, 2].tolist(), up=.2642, fore=.2694, prefer=0 if left else 20,
+                        elbow=a['elbow'].tolist(), shoulder=a['shoulder'].tolist(), swivel=a['swivel'], miss=a['miss'], angles=a['angles']))
+    p = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../tests/fixtures/ik.json')
+    json.dump(out, open(p, 'w'))
+    print(len(out), 'cases')

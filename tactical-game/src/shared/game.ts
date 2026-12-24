@@ -278,11 +278,14 @@ export class Game {
     f.pitch = clamp(aimed + c.kp, -1.5, 1.5);
     if (!f.alive) return;
     if (i.cmd === CMD.DETONATE) this.detonate(f);
-    if (out & OUT.FIRED) this.fire(f, mods);
+    // Rounds leave in the direction the weapon had before their own recoil.
+    const sy = i.yaw + c.sy;
+    const sp = clamp(aimed + c.sp, -1.5, 1.5);
+    if (out & OUT.FIRED) this.fire(f, mods, sy, sp);
     if (out & OUT.SHELL) {
       const k = (['HE', 'SHELL_SMOKE', 'ILLUM'] as const)[c.shell]!;
       c.shell = -1;
-      this.launch(f, k, SHELL_V0, 0);
+      this.launch(f, k, SHELL_V0, 0, sy, sp);
     }
     if (out & OUT.THROW) this.throwNade(f);
     if (out & OUT.PIN) this.events.push({ t: 'pin', id: f.id });
@@ -310,17 +313,17 @@ export class Game {
     return this.coll.raycast(c.x, c.y + e - 0.38, c.z, dx, 0, dz, 1.15) < 1.15 && this.coll.raycast(c.x, c.y + e, c.z, dx, 0, dz, 1.6) >= 1.6;
   }
 
-  private fire(f: Fighter, mods: Parameters<typeof spreadOf>[2]): void {
+  private fire(f: Fighter, mods: Parameters<typeof spreadOf>[2], aimYaw: number, aimPitch: number): void {
     const w = WEAPONS[f.kit.weapon];
     f.shotAt = this.time;
     if (w.id === 'RPG') {
-      this.launch(f, 'ROCKET', w.v0, spreadOf(f.core, f.kit, mods));
+      this.launch(f, 'ROCKET', w.v0, spreadOf(f.core, f.kit, mods), aimYaw, aimPitch);
       return;
     }
     const s = spreadOf(f.core, f.kit, mods);
     const [ex, ey, ez] = this.eye(f);
-    const yaw = f.yaw + this.rng.gauss() * s;
-    const pitch = f.pitch + zeroAngle(w.id) + this.rng.gauss() * s;
+    const yaw = aimYaw + this.rng.gauss() * s;
+    const pitch = aimPitch + zeroAngle(w.id) + this.rng.gauss() * s;
     const cp = Math.cos(pitch);
     const dx = -Math.sin(yaw) * cp;
     const dy = Math.sin(pitch);
@@ -477,12 +480,12 @@ export class Game {
     return n;
   }
 
-  private launch(f: Fighter, kind: FlyKind, v0: number, spread: number): void {
+  private launch(f: Fighter, kind: FlyKind, v0: number, spread: number, aimYaw: number, aimPitch: number): void {
     const [ex, ey, ez] = this.eye(f);
-    const yaw = f.yaw + this.rng.gauss() * spread;
+    const yaw = aimYaw + this.rng.gauss() * spread;
     // The leaf sight is set so that rounds land where it points at 100 m.
     const lift = kind === 'ROCKET' ? 0.012 : kind === 'ILLUM' ? 0 : flight(SHELL_V0, 0, ZERO_SHELL).drop / ZERO_SHELL;
-    const pitch = f.pitch + lift + this.rng.gauss() * spread;
+    const pitch = aimPitch + lift + this.rng.gauss() * spread;
     const cp = Math.cos(pitch);
     const dx = -Math.sin(yaw) * cp;
     const dy = Math.sin(pitch);

@@ -50,6 +50,9 @@ export interface Core {
   /** Turn of the view by recoil. */
   kp: number;
   ky: number;
+  /** The same at the moment the last round left, before its own recoil. */
+  sp: number;
+  sy: number;
   burst: number;
   /** Launcher: loaded round (-1 = empty), wanted round, rounds left. */
   shell: number;
@@ -66,7 +69,7 @@ export interface Core {
   prevB: number;
 }
 export const makeCore = (k: Kit, x: number, y: number, z: number): Core => ({
-  x, y, z, vx: 0, vy: 0, vz: 0, air: false, crouch: 0, sprint: 0, ads: 0, stamina: 100, rest: 0, mode: 0, reloadT: 0, fireT: 0, bloom: 0, kp: 0, ky: 0, burst: 0, throwT: 0, placeT: 0, walked: 0, prevB: 0, trigger: 0, nade: 0, shellSel: 0,
+  x, y, z, vx: 0, vy: 0, vz: 0, air: false, crouch: 0, sprint: 0, ads: 0, stamina: 100, rest: 0, mode: 0, reloadT: 0, fireT: 0, bloom: 0, kp: 0, ky: 0, sp: 0, sy: 0, burst: 0, throwT: 0, placeT: 0, walked: 0, prevB: 0, trigger: 0, nade: 0, shellSel: 0,
   ...supplies(k),
 });
 /** Full load for a kit. */
@@ -213,6 +216,8 @@ export function stepCore(c: Core, i: Input, k: Kit, m: Mods, coll: CollisionWorl
     }
   }
   if (i.b & BTN.FIRE && c.fireT <= 0 && c.reloadT <= 0 && !busy && !c.sprint) {
+    c.sp = c.kp;
+    c.sy = c.ky;
     if (c.mode) {
       if (pressed & BTN.FIRE && c.shell >= 0) {
         c.fireT = 0.5;

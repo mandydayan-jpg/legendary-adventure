@@ -182,7 +182,15 @@ class Glove:
 class Sleeve:
     def __init__(self, a):
         z = np.load(sleeve.CACHE)
-        self.v, self.s, self.L1, self.end = z['v'], z['s'], float(z['L1']), float(z['end'])
+        v, self.s, self.L1, self.end = z['v'], z['s'], float(z['L1']), float(z['end'])
+        # The simulation buckles into many small ripples of the same size. They are held back, unevenly, the large folds stay.
+        big = gaussian_filter(v, (3.2, 2.0, 0), mode=('nearest', 'wrap', 'nearest'))
+        k = np.clip(.42 + .30 * noise(v, .075, 81) + .16 * noise(v, .03, 82), .12, .85)[..., None]
+        cuff = step(.0, .02, self.s - self.s[0])[:, None, None]
+        v = big + (v - big) * (k * cuff + 1 - cuff)
+        # The loose edge at the shoulder is left out, the end is closed by a round lid.
+        n = len(self.s) - 5
+        self.v, self.s = v[:n], self.s[:n]
         self.n, self.m = self.v.shape[:2]
         self.soft = gaussian_filter(self.v, (1.0, 1.0, 0), mode=('nearest', 'wrap', 'nearest'))
         self.C = gaussian_filter(self.v.mean(1), (2, 0), mode='nearest')
@@ -204,16 +212,22 @@ class Sleeve:
         I, J = np.meshgrid(i, j, indexing='ij')
         P = self.at(I, J, True)
         uv = np.stack([np.broadcast_to((i / (self.n - 1) * .955 + .004)[:, None], I.shape), SPLIT + .004 + (1 - SPLIT - .008) * np.broadcast_to(j[None] / self.m, I.shape)], -1)
-        # Lid: the last ring runs together in three steps. The inside of the cuff is a strip that turns back into the sleeve.
+        # Round lid like the ball of the shoulder. The inside of the cuff is a strip that turns back into the sleeve.
         c = P[-1, :-1].mean(0)
-        ax = H.unit(self.C[-1] - self.C[-6])
-        lid = [(c + (P[-1] - c) * k + ax * q, np.stack([np.full(around + 1, .959 + .03 * t), uv[-1, :, 1]], 1)) for k, q, t in ((.93, .008, .3), (.66, .018, .6), (.02, .022, 1.0))]
+        ax = H.unit(self.C[-1] - self.C[-8])
+        far = P[-1] - c
+        far = far - (far @ ax)[:, None] * ax
+        rad = np.linalg.norm(far[:-1], axis=1).mean()
+        lid = []
+        for t in range(1, LID + 1):
+            g = math.pi / 2 * t / LID
+            lid.append((c + (P[-1] - c) * max(math.cos(g), .015) + ax * rad * .82 * math.sin(g), np.stack([np.full(around + 1, .959 + .028 * t / LID), uv[-1, :, 1]], 1)))
         c0 = P[0, :-1].mean(0)
         a0 = H.unit(self.C[5] - self.C[0])
         inner = [(c0 + (P[0] - c0) * k + a0 * q, np.stack([np.full(around + 1, .991 + t), uv[0, :, 1]], 1)) for k, q, t in ((.86, .030, .008), (.93, .0012, .002), (1.0, 0, 0))]
         P = np.concatenate([[p for p, _ in inner], P, [p for p, _ in lid]])
         uv = np.concatenate([[u for _, u in inner], uv, [u for _, u in lid]])
-        s = np.concatenate([[self.s[0]] * 3, np.interp(i, np.arange(self.n), self.s), [self.s[-1]] * 3])
+        s = np.concatenate([[self.s[0]] * 3, np.interp(i, np.arange(self.n), self.s), [self.s[-1]] * LID])
         n, m = P.shape[:2]
         a, b = np.meshgrid(np.arange(n - 1), np.arange(m - 1), indexing='ij')
         q = np.stack([a * m + b, a * m + b + 1, (a + 1) * m + b + 1, (a + 1) * m + b], -1).reshape(-1, 4)
@@ -261,11 +275,11 @@ class Sleeve:
         c = np.tile(OLIVE, (len(P), 1))
         c = c * (1 + .10 * fbm(q, .09, 3, 71) + .06 * noise(q, .0022, 73))[:, None]
         # Bleached on the ridges of the folds, darker in their depth.
-        c = c * (1 + .16 * np.clip(cav, -1, 1))[:, None]
+        c = c * (1 + .13 * np.clip(cav, -1, 1))[:, None]
         c = c * (1 - .12 * m['stitch'])[:, None]
         t = m['button'][:, None]
         c = c * (1 - t) + linear(0x46452f) * t
-        dust = np.clip(.08 + .34 * step(.0, .8, fbm(q, .07, 4, 75) + .25 * step(.12, .30, s)) + .12 * m['band'], 0, .6)
+        dust = np.clip(.07 + .13 * step(-.1, .9, fbm(q, .07, 4, 75) + .25 * step(.12, .30, s)) + .06 * m['band'], 0, .4)
         c = c * (1 - dust[:, None]) + DUST * dust[:, None] * .78
         return c, np.where(m['button'] > .5, .5, .93), 1 - m['button']
 
@@ -435,6 +449,7 @@ def build(width=2048):
 
 
 GRID = [(54, 40), (26, 22)]
+LID = 5
 
 
 def top4(w):

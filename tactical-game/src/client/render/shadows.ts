@@ -100,3 +100,52 @@ export class ShadowMaps {
     }
   }
 }
+
+/** Small map for what is held in front of the eye: hands and weapon throw shadows on each other. */
+export class OwnShadow {
+  /** Layer of the shapes that are drawn into this map. */
+  static readonly LAYER = 5;
+  readonly matrix = new THREE.Matrix4();
+  readonly texture: THREE.DepthTexture;
+  readonly size: number;
+  readonly texel: number;
+  private readonly rt: THREE.WebGLRenderTarget;
+  private readonly cam: THREE.OrthographicCamera;
+  private readonly at = new THREE.Vector3();
+  private readonly x = new THREE.Vector3();
+  private readonly y = new THREE.Vector3();
+  constructor(size: number, half: number) {
+    this.size = size;
+    this.texel = (2 * half) / size;
+    const d = new THREE.DepthTexture(size, size, THREE.UnsignedIntType);
+    d.format = THREE.DepthFormat;
+    d.compareFunction = THREE.LessEqualCompare;
+    d.minFilter = d.magFilter = THREE.LinearFilter;
+    this.texture = d;
+    this.rt = new THREE.WebGLRenderTarget(size, size, { depthTexture: d, generateMipmaps: false, format: THREE.RedFormat, type: THREE.UnsignedByteType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    this.cam = new THREE.OrthographicCamera(-half, half, half, -half, 0, 3);
+    this.cam.updateProjectionMatrix();
+    this.cam.layers.set(OwnShadow.LAYER);
+    this.cam.matrixAutoUpdate = false;
+    this.cam.matrixWorldAutoUpdate = false;
+  }
+
+  draw(r: THREE.WebGLRenderer, gun: THREE.Object3D, sun: THREE.Vector3): void {
+    // Middle of the weapon and the forearms.
+    this.at.set(0, -0.05, 0).applyMatrix4(gun.matrixWorld);
+    const c = this.cam;
+    this.x.set(0, 1, 0);
+    if (Math.abs(sun.y) > 0.98) this.x.set(1, 0, 0);
+    this.x.cross(sun).normalize();
+    this.y.crossVectors(sun, this.x);
+    c.matrix.makeBasis(this.x, this.y, sun).setPosition(this.at.addScaledVector(sun, 1.5));
+    c.matrixWorld.copy(c.matrix);
+    c.matrixWorldInverse.copy(c.matrix).invert();
+    this.matrix.copy(BIAS).multiply(c.projectionMatrix).multiply(c.matrixWorldInverse);
+    const old = r.getRenderTarget();
+    r.setRenderTarget(this.rt);
+    r.clear();
+    r.render(gun, c);
+    r.setRenderTarget(old);
+  }
+}

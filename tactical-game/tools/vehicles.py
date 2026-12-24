@@ -342,15 +342,33 @@ def sedan(kind='sedan', burnt=False):
 def uaz(burnt=False):
     """CC0 van mesh. Its painted texture becomes masks for glass, lamps, rubber and panel lines."""
     from PIL import ImageFilter
+    from scipy import ndimage
     reset()
     obs = import_any(f'{CACHE}/oga/x_uaz-452/' + ('uaz_destroyed.fbx' if burnt else 'uaz_452.fbx'))
     bpy.context.view_layer.update()
     im = np.asarray(Image.open(f'{CACHE}/oga/x_uaz-452/UazTex.png').convert('RGB'), np.float32) / 255
     R_, G_, B_ = im[..., 0], im[..., 1], im[..., 2]
     lum = im.mean(-1)
-    masks = dict(glass=(B_ > R_ + .12) & (B_ > .2), red=(R_ > .5) & (G_ < .32), dark=(lum < .2) & ~(B_ > R_ + .12), line=(lum > .66) & (np.abs(R_ - B_) < .06))
+    # The picture is only 256 pixels wide and has dirt painted on it. Dark is taken from where rubber and the underside are, not from its speckles:
+    # rows 0-47 right = underside, below that = floor, left part of rows 72-96 = opening of the bumper. Dirt comes later, see weather.py.
+    yy, xx = np.mgrid[0:256, 0:256]
+    pane = (B_ > R_ + .12) & (B_ > .2)
+    seal = ndimage.binary_dilation(pane, iterations=1) & ~pane
+    lens = np.hypot(xx - 144.3, yy - 81.8) < 13
+    under = (xx >= 122) & (yy < 106) & ~lens
+    grill = (xx >= 39) & (xx < 70) & (yy >= 73) & (yy < 96) & (lum < .2)
+    masks = dict(glass=pane, red=(R_ > .5) & (G_ < .32), dark=seal | under | grill, lens=lens & (np.hypot(xx - 144.3, yy - 81.8) < 10.5), line=(lum > .66) & (np.abs(R_ - B_) < .06))
 
     def mask(k):
+        if k == 'gap':
+            # Doors: gaps drawn in the coordinates of the small picture.
+            a = Image.new('L', (2048, 2048), 0)
+            d = ImageDraw.Draw(a)
+            for p_ in ([(191, 163), (191.4, 235), (207, 235.5)], [(89.4, 163), (89.4, 236)], [(154.4, 163), (154.4, 236)], [(89.4, 163.4), (154.4, 163.4)], [(69.6, 19), (69.6, 89)], [(111, 20), (113, 28), (113, 88), (70, 88.5)]):
+                d.line([(x * 8, y * 8) for x, y in p_], fill=255, width=5, joint='curve')
+            path = f'{OUT}/van_gap.png'
+            a.filter(ImageFilter.GaussianBlur(1)).save(path)
+            return path
         a = Image.fromarray((masks[k] * 255).astype(np.uint8)).resize((2048, 2048), Image.BICUBIC).filter(ImageFilter.GaussianBlur(7))
         a = np.asarray(a, np.float32) / 255
         path = f'{OUT}/van_{k}.png'
@@ -382,18 +400,27 @@ def uaz(burnt=False):
             x.inputs[6].default_value = d if hasattr(d, '__len__') else (d, d, d, 1)
         x.inputs[7].default_value = v
         nt.links.new(x.outputs[2], s)
-    g, d, r_, l_ = tex('glass'), tex('dark'), tex('red'), tex('line')
+    g, d, r_, l_, le, gap = tex('glass'), tex('dark'), tex('red'), tex('line'), tex('lens'), tex('gap')
     soot = (.012, .011, .01, 1)
     over('Base Color', d, (.03, .028, .026, 1))
     over('Roughness', d, (.85, .85, .85, 1))
     over('Base Color', r_, (.3, .015, .012, 1) if not burnt else soot)
+    if not burnt:
+        over('Base Color', le, (.5, .52, .5, 1))
+        over('Roughness', le, (.24, .24, .24, 1))
+        over('Base Color', gap, (.02, .019, .018, 1))
+        over('Roughness', gap, (.9, .9, .9, 1))
     over('Base Color', g, (.012, .015, .016, 1) if not burnt else soot)
     over('Roughness', g, (.08, .08, .08, 1) if not burnt else (.95, .95, .95, 1))
     # Raised window rubber and seams.
     h = n.new('ShaderNodeMath')
     h.operation = 'SUBTRACT'
     nt.links.new(l_, h.inputs[0])
-    nt.links.new(g, h.inputs[1])
+    h2 = n.new('ShaderNodeMath')
+    h2.operation = 'ADD'
+    nt.links.new(g, h2.inputs[0])
+    nt.links.new(gap, h2.inputs[1])
+    nt.links.new(h2.outputs[0], h.inputs[1])
     bp = n.new('ShaderNodeBump')
     bp.inputs['Distance'].default_value = .012
     nt.links.new(h.outputs[0], bp.inputs['Height'])
@@ -432,8 +459,12 @@ def uaz(burnt=False):
     parts = [o]
     for q in pos if not burnt else ():
         t = Build()
-        t.lathe([(0, .1), (.07, .1), (.08, .07), (.14, .05), (.18, .08), (.215, .095)], 20, rim)
-        t.lathe([(.215, .095), (.25, .11), (.33, .1), (.365, .07), (.375, .03), (.375, -.03), (.365, -.07), (.2, -.09)], 26, rubber)
+        # Outlines run from the outside to the middle, that is what makes the faces look outwards.
+        t.lathe([(.215, .095), (.205, .082), (.19, .078), (.175, .05), (.12, .052), (.095, .074), (.07, .078), (.062, .1), (0, .104)], 28, rim)
+        t.lathe([(.2, -.09), (.33, -.1), (.362, -.08), (.374, -.05), (.376, 0), (.374, .05), (.362, .08), (.33, .102), (.27, .112), (.23, .104), (.215, .095)], 32, rubber)
+        for k in range(5):
+            a_ = k * math.tau / 5
+            t.cyl((math.cos(a_) * .1, math.sin(a_) * .1, .06), (math.cos(a_) * .1, math.sin(a_) * .1, .083), .011, None, 6, rim)
         w = t.obj('w')
         w.data.uv_layers.new(name='src')
         w.matrix_world = Matrix.Translation(q) @ Matrix.Rotation(math.copysign(math.pi / 2, q.x), 4, 'Y')
@@ -442,7 +473,14 @@ def uaz(burnt=False):
     lo, hi = bounds(o)
     dm = hi - lo
     place(o, (2.0, 4.45, 2.15 if not burnt else 1.9), rot=0 if dm[1] > dm[0] else math.pi / 2)
-    finish_prop(o, 'wreck_van' if burnt else 'van', (4200, 520), 1024, .01, dust=.6, dirt=.8, ao=.8)
+    if burnt:
+        finish_prop(o, 'wreck_van', (4200, 520), 1024, .01, dust=.6, dirt=.8, ao=.8)
+        return
+    finish_prop(o, 'van', (4200, 520), 1024, .01, dust=0, dirt=0, ao=.8)
+    for k in 'cn':
+        os.replace(f'{OUT}/tiles/van_{k}.png', f'{OUT}/tiles/van_raw_{k}.png')
+    from weather import JOBS as PAINT
+    PAINT['van']()
 
 
 def jeep():

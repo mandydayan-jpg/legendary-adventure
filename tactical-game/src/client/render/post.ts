@@ -1,11 +1,17 @@
 import * as THREE from 'three';
 
+/** Depth of the weapon in front of the eye: it is drawn into the first 0.04 of the range, near 0.012 and far 6 metres (see viewmodel.ts). */
+const NEAR_DEPTH = /* glsl */ `
+#define OWN .0405
+float away(float d) { return .144 / max(6.012 - (d - .02) / .02 * 5.988, .02); }`;
 const VERT = 'out vec2 vUv; void main() { vUv = position.xy * .5 + .5; gl_Position = vec4(position.xy, 0., 1.); }';
 
 export interface PostTier {
   samples: number;
   ao: boolean;
   bloom: number;
+  /** Samples of the blur on the weapon close to the eye while aiming, 0 = none. */
+  dof: number;
 }
 /** Short lived screen states set by the game. */
 export interface ScreenFx {
@@ -17,22 +23,25 @@ export interface ScreenFx {
   nvg: number;
   /** Aiming: softens what is close to the eye. */
   ads: number;
+  /** A magnifying scope: how far the picture in the eyepiece has taken over, its middle and half height on the screen and the aspect. */
   scope: number;
+  scopeAt: THREE.Vector4;
 }
 
 /** HDR target, contact shading, glow, eye adaptation and the film look. */
 export class Post {
   hdr!: THREE.WebGLRenderTarget;
-  readonly fx: ScreenFx = { suppression: 0, hurt: 0, flash: 0, nvg: 0, ads: 0, scope: 0 };
+  readonly fx: ScreenFx = { suppression: 0, hurt: 0, flash: 0, nvg: 0, ads: 0, scope: 0, scopeAt: new THREE.Vector4(0, 0, 0.5, 1) };
   private readonly scene = new THREE.Scene();
   private readonly cam = new THREE.Camera();
   private readonly quad: THREE.Mesh;
   private chain: THREE.WebGLRenderTarget[] = [];
   private ao: THREE.WebGLRenderTarget | null = null;
   private aoRaw: THREE.WebGLRenderTarget | null = null;
+  private near: THREE.WebGLRenderTarget | null = null;
   private readonly eye: [THREE.WebGLRenderTarget, THREE.WebGLRenderTarget];
   private eyeAt = 0;
-  private readonly m: Record<'down' | 'up' | 'ao' | 'blur' | 'meter' | 'final', THREE.ShaderMaterial>;
+  private readonly m: Record<'down' | 'up' | 'ao' | 'blur' | 'near' | 'meter' | 'final', THREE.ShaderMaterial>;
   private first = true;
   width = 1;
   height = 1;
@@ -117,6 +126,34 @@ void main() {
 }`,
         { uT: { value: null } },
       ),
+      // The eye looks into the distance while aiming: parts of the weapon close to it get soft, the target and the mark stay sharp.
+      // Every sample spreads as far as its own distance asks for, so soft edges reach out over the picture behind them.
+      near: mat(
+        /* glsl */ `
+uniform sampler2D uT, uD; uniform vec2 uPx; uniform vec2 uK; layout(location = 0) out vec4 o0; layout(location = 1) out vec4 o1;
+${NEAR_DEPTH}
+void main() {
+  float rot = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) * 6.2831853;
+  vec3 g = vec3(0.), b = vec3(0.);
+  float ga = 0., ba = 0.;
+  for (int i = 0; i < DOF; i++) {
+    float r = sqrt((float(i) + .5) / float(DOF)) * uK.y, a = float(i) * 2.39996 + rot;
+    vec2 q = vUv + vec2(cos(a), sin(a)) * r * uPx;
+    float d = textureLod(uD, q, 0.).r;
+    vec3 c = min(textureLod(uT, q, 0.).rgb, vec3(16.));
+    if (d < OWN) {
+      float s = min(uK.x / away(d), uK.y);
+      float w = smoothstep(s + 1., s - 1., r) / max(s * s, 2.2) * smoothstep(1.2, 2.6, s);
+      g += c * w;
+      ga += w;
+    } else { b += c; ba += 1.; }
+  }
+  o0 = vec4(g / max(ga, 1e-5), clamp(ga * uK.y * uK.y / float(DOF), 0., 1.));
+  o1 = vec4(ba > 0. ? b / ba : vec3(0.), ba / float(DOF));
+}`,
+        { uT: { value: null }, uD: { value: null }, uPx: { value: new THREE.Vector2() }, uK: { value: new THREE.Vector2(1, 12) } },
+        { DOF: String(Math.max(1, tier.dof)) },
+      ),
       meter: mat(
         /* glsl */ `
 uniform sampler2D uT, uLast; uniform float uDt, uFirst; out vec4 o;
@@ -141,7 +178,11 @@ void main() {
       ),
       final: mat(
         /* glsl */ `
-uniform sampler2D uT, uBloom, uAo, uEye, uNoise; uniform vec2 uPx; uniform float uTime, uNight, uAspect; uniform vec4 uFx, uFx2; out vec4 o;
+uniform sampler2D uT, uBloom, uAo, uEye, uNoise; uniform vec2 uPx; uniform float uTime, uNight, uAspect; uniform vec4 uFx, uFx2, uScope; out vec4 o;
+#ifdef DOF
+uniform sampler2D uNearA, uNearB, uD; uniform vec2 uK;
+${NEAR_DEPTH}
+#endif
 /** ACES Filmic: the RRT and ODT fit by Stephen Hill, the same one three.js uses, including its 1 / 0.6 scale. */
 vec3 aces(vec3 c) {
   const mat3 I = mat3(.59719, .07600, .02840, .35458, .90834, .13383, .04823, .01566, .83777);
@@ -166,10 +207,42 @@ void main() {
   vec3 n = texture(uT, uv + vec2(uPx.x, 0.)).rgb + texture(uT, uv - vec2(uPx.x, 0.)).rgb + texture(uT, uv + vec2(0., uPx.y)).rgb + texture(uT, uv - vec2(0., uPx.y)).rgb;
   c = max(c + (c - n * .25) * .38 * (1. - sup * .6), c * .5);
 #endif
+#ifdef DOF
+  if (uFx2.x > .01) {
+    vec2 hp = uPx;
+    vec4 n = vec4(0.);
+    for (int i = 0; i < 4; i++) {
+      vec4 t = texture(uNearA, uv + hp * vec2(i & 1, i >> 1) * 2. - hp);
+      n += vec4(t.rgb * t.a, t.a);
+    }
+    n = vec4(n.rgb / max(n.a, 1e-4), n.a * .25);
+    vec4 f = texture(uNearB, uv);
+    float d = textureLod(uD, uv, 0.).r;
+    float soft = d < OWN ? smoothstep(1.2, 2.6, uK.x / away(d)) : 0.;
+    vec3 base = mix(c, f.a > .02 ? f.rgb : n.rgb, soft * uFx2.x);
+    c = mix(base, n.rgb, n.a * uFx2.x);
+  }
+#endif
   vec3 glow = texture(uBloom, uv).rgb;
+  float scope = 0.;
+  if (uFx2.y > 0.) {
+    // Everything beside the eyepiece is far out of focus.
+    vec2 q = (vUv * 2. - 1. - uScope.xy) * vec2(uScope.w, 1.) / uScope.z;
+    float d = length(q);
+    scope = smoothstep(1.0, 1.05, d) * uFx2.y;
+    if (scope > 0.) {
+      vec3 b = vec3(0.);
+      float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) * 6.2831853;
+      for (int i = 0; i < 12; i++) {
+        float a = float(i) * 2.39996 + n, k = sqrt((float(i) + .5) / 12.) * .035 * uFx2.y;
+        b += texture(uT, uv + vec2(cos(a) / uAspect, sin(a)) * k).rgb;
+      }
+      c = mix(c, b / 12. * mix(1., .10, smoothstep(1., 1.5, d)), scope);
+    }
+  }
 #ifdef AO
   float ao = texture(uAo, uv).r;
-  c *= mix(ao, 1., clamp(dot(c, vec3(.3)) * .16, 0., .55));
+  c *= mix(mix(ao, 1., clamp(dot(c, vec3(.3)) * .16, 0., .55)), 1., scope);
 #endif
   vec2 ev = exp(texelFetch(uEye, ivec2(0), 0).rg);
   // Middle grey for the average, but bright walls and the sky never rise above the shoulder of the curve.
@@ -199,8 +272,8 @@ void main() {
   c += gr * (.028 + .03 * uNight) * (1. - l * .6);
   o = vec4(c, 1.);
 }`,
-        { uT: { value: null }, uBloom: { value: null }, uAo: { value: null }, uEye: { value: null }, uNoise: { value: noise }, uPx: { value: new THREE.Vector2() }, uTime: { value: 0 }, uNight: { value: 0 }, uAspect: { value: 1 }, uFx: { value: new THREE.Vector4() }, uFx2: { value: new THREE.Vector4() } },
-        { ...(tier.ao ? { AO: '1' } : {}), SHARPEN: '1' },
+        { uT: { value: null }, uBloom: { value: null }, uAo: { value: null }, uEye: { value: null }, uNoise: { value: noise }, uPx: { value: new THREE.Vector2() }, uTime: { value: 0 }, uNight: { value: 0 }, uAspect: { value: 1 }, uFx: { value: new THREE.Vector4() }, uFx2: { value: new THREE.Vector4() }, uScope: { value: this.fx.scopeAt }, uNearA: { value: null }, uNearB: { value: null }, uD: { value: null }, uK: { value: new THREE.Vector2() } },
+        { ...(tier.ao ? { AO: '1' } : {}), ...(tier.dof ? { DOF: '1' } : {}), SHARPEN: '1' },
       ),
     };
   }
@@ -215,6 +288,8 @@ void main() {
     this.hdr?.dispose();
     this.ao?.dispose();
     this.aoRaw?.dispose();
+    this.near?.dispose();
+    if (this.tier.dof) this.near = new THREE.WebGLRenderTarget(w >> 1, h >> 1, { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: false, count: 2 });
     for (const c of this.chain) c.dispose();
     const depthTexture = new THREE.DepthTexture(w, h, THREE.UnsignedIntType);
     this.hdr = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: this.tier.samples, depthTexture, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
@@ -246,6 +321,20 @@ void main() {
       this.pass(m.ao, this.aoRaw);
       m.blur.uniforms.uT!.value = this.aoRaw!.texture;
       this.pass(m.blur, this.ao);
+    }
+    // Blur in pixels for something one metre away; twice as strong close to a long lens.
+    const ads = this.near && this.fx.scope <= 0 ? this.fx.ads : 0;
+    if (this.near && ads > 0.01) {
+      const u = m.near.uniforms;
+      u.uT!.value = this.hdr.texture;
+      u.uD!.value = this.hdr.depthTexture;
+      (u.uPx!.value as THREE.Vector2).set(1 / this.width, 1 / this.height);
+      (u.uK!.value as THREE.Vector2).set((this.height / 1080) * 1.15, (this.height / 1080) * 13);
+      this.pass(m.near, this.near);
+      m.final.uniforms.uNearA!.value = this.near.textures[0];
+      m.final.uniforms.uNearB!.value = this.near.textures[1];
+      m.final.uniforms.uD!.value = this.hdr.depthTexture;
+      (m.final.uniforms.uK!.value as THREE.Vector2).copy(u.uK!.value as THREE.Vector2);
     }
     let src: THREE.Texture = this.hdr.texture;
     let sw = this.width;
@@ -289,11 +378,16 @@ void main() {
     f.uNight!.value = night;
     f.uAspect!.value = this.width / this.height;
     (f.uFx!.value as THREE.Vector4).set(this.fx.suppression, this.fx.hurt, this.fx.flash, this.fx.nvg);
-    (f.uFx2!.value as THREE.Vector4).set(this.fx.ads, this.fx.scope, 0, 0);
+    (f.uFx2!.value as THREE.Vector4).set(ads, this.fx.scope, 0, 0);
     this.pass(m.final, null);
     r.autoClear = auto;
   }
   private readonly spare: THREE.WebGLRenderTarget[] = [];
+
+  /** One pixel with the logarithms of the average and of the bright parts of the last frame. */
+  get meter(): THREE.Texture {
+    return this.eye[this.eyeAt]!.texture;
+  }
 
   /** Forget the last exposure, for example after a cut. */
   cut(): void {

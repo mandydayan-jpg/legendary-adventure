@@ -7,7 +7,7 @@ SAND = srgb(0xb59d78)
 
 
 # ---------------------------------------------------------------- materials
-def gm(name, base, metal=0.0, rough=.5, wear=.5, worn=(.36, .35, .33), wrough=.34, grain=.4, dust=.5, spots=0.0, gscale=2600, weave=0.0):
+def gm(name, base, metal=0.0, rough=.5, wear=.5, worn=(.25, .245, .235), wrough=.36, grain=.4, dust=.5, spots=0.0, gscale=2600, weave=0.0):
     """Material as numbers, see bake_gun. metal: 0 paint, polymer and oxide layers, 1 bare metal."""
     m = bpy.data.materials.new(name)
     m.use_nodes = True
@@ -132,7 +132,8 @@ def nodes(m):
     if g['wear']:
         e = math_('MULTIPLY', edge(.0011, 5.0), step(ao1.outputs['AO'], .55, .8))
         w = step(math_('ADD', e, math_('MULTIPLY', math_('SUBTRACT', math_('MULTIPLY', math_('ADD', fine, big), .5), .5), 2.2)), .62 - .3 * g['wear'], 1.05 - .3 * g['wear'])
-        w = math_('MULTIPLY', w, step(e, .04, .3))
+        # Only here and there: a finish that is worn on every edge looks like a drawing.
+        w = math_('MULTIPLY', math_('MULTIPLY', w, step(e, .04, .3)), math_('ADD', math_('MULTIPLY', step(noise_(31, 4), .47, .66), .85), .1))
         scr = math_('MULTIPLY', step(noise_(1, 3, (2600, 90, 1500)), .72, .8), .3 * g['wear'])
         w = math_('MAXIMUM', math_('MULTIPLY', w, min(1.0, .35 + g['wear'])), scr)
         col = mix(w, col, g['worn'])
@@ -346,6 +347,8 @@ class Gun:
         self.name = name
         self.parts = {}
         self.meta = {}
+        # Which parts belong to one thing. Default: all of them.
+        self.apart = lambda part: 0
 
     def part(self, name):
         if name not in self.parts:
@@ -353,14 +356,17 @@ class Gun:
         return self.parts[name]
 
     def finish(self, size, spp=20, smooth=38, keep_normals=()):
-        """Joins, unwraps and bakes all parts, then writes one mesh per part."""
+        """Joins, unwraps and bakes all parts, then writes one mesh per part. Things of their own stand apart, so that none darkens another."""
         obs = []
+        groups = [self.apart(k) for k in self.parts]
+        shift = [groups.index(g) * .9 for g in groups]
         for i, (k, p) in enumerate(self.parts.items()):
             if k not in keep_normals:
                 p.solid()
             o = p.obj(k)
             a = o.data.attributes.new('part', 'INT', 'FACE')
             a.data.foreach_set('value', np.full(len(o.data.polygons), i, np.int32))
+            o.data.transform(Matrix.Translation((shift[i], 0, 0)))
             obs.append(o)
         names = list(self.parts)
         o = join(obs, self.name)
@@ -375,7 +381,7 @@ class Gun:
         Image.fromarray((c * 255 + .5).astype(np.uint8)).save(f'{OUT}/guns/{self.name}_c.png')
         Image.fromarray((np.dstack([nn[..., 0], nn[..., 1], np.clip(q[..., 0], .04, 1)]) * 255 + .5).astype(np.uint8)).save(f'{OUT}/guns/{self.name}_n.png')
         Image.fromarray((np.dstack([q[..., 1], q[..., 2], q[..., 2] * 0]) * 255 + .5).astype(np.uint8)).save(f'{OUT}/guns/{self.name}_m.png')
-        a = arrays_parts(o, names)
+        a = arrays_parts(o, names, shift)
         np.savez_compressed(f'{OUT}/guns/{self.name}.npz', **a)
         import json
         json.dump(self.meta, open(f'{OUT}/guns/{self.name}.json', 'w'))
@@ -383,7 +389,7 @@ class Gun:
         return o
 
 
-def arrays_parts(o, names):
+def arrays_parts(o, names, shift):
     """Per part: position (metres, game axes), normal, uv, index."""
     me = o.data
     me.calc_loop_triangles()
@@ -409,7 +415,7 @@ def arrays_parts(o, names):
     out = {}
     for i, k in enumerate(names):
         l = lo[part[pi] == i].ravel()
-        P, N, U = co[vi[l]], no[l], uv[l]
+        P, N, U = co[vi[l]] - np.float32([shift[i], 0, 0]), no[l], uv[l]
         key = np.concatenate([np.round(P * 1e6), np.round(N * 500), np.round(U * 65535)], 1).astype(np.int64)
         _, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
         P, N, U = P[first], N[first], U[first]

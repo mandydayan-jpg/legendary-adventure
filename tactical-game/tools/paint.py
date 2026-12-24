@@ -1,5 +1,7 @@
 """Paints the ground (which material where) and the dirt masks in lightmap space.
-Writes <cache>/out/splat.png (R asphalt, G sand against dirt, B gravel and debris) and <cache>/out/mask.png (R dark: soot, oil, leaks, G pale dust, B puddle depth)."""
+Writes <cache>/out/splat.png (R asphalt, G sand against dirt, B gravel and debris), <cache>/out/mask.png (R dark: soot, oil, leaks, G pale dust, B puddle depth)
+and <cache>/out/drift.png (thin sand along walls, kerbs and things on the ground: R thickness, G and B its slope).
+usage: python paint.py [pixels per metre]   or   python paint.py drift   for the sand alone"""
 import json, sys
 import numpy as np
 from PIL import Image
@@ -15,6 +17,78 @@ SPAN = 2 * HALF
 def smooth(a, b, x):
     t = np.clip((x - a) / (b - a), 0, 1)
     return t * t * (3 - 2 * t)
+
+
+# Same direction as WIND_DIR in src/shared/terrain.ts.
+WIND = (.93969, .34202)
+ON_ROOF = ('tank', 'headhouse', 'ac')
+
+
+def drift(M, wet=None):
+    """Sand that the wind leaves in a thin layer: at the foot of walls, against kerbs, around everything that stands on the ground,
+    in the lee of houses, and in streaks across the road."""
+    g = (np.arange(N) + .5) / N * SPAN - HALF
+    X, Z = np.meshgrid(g, g)
+    P = np.stack([X, np.zeros_like(X), Z], -1).reshape(-1, 3).astype(np.float32)
+    norm = lambda a: (a - a.mean()) / (a.std() + 1e-6)
+    n1, n2, n3 = (norm(Noise(k)(P, f, o).reshape(N, N)) for k, f, o in ((21, .35, 4), (22, 1.7, 4), (23, .08, 3)))
+    # Long narrow noise that follows the wind.
+    along, across = X * WIND[0] + Z * WIND[1], Z * WIND[0] - X * WIND[1]
+    Q = np.stack([along * .22, np.zeros_like(X), across * 1.5], -1).reshape(-1, 3).astype(np.float32)
+    streak = norm(Noise(24)(Q, 1.0, 4).reshape(N, N))
+    dist = lambda r: np.maximum(np.maximum(r['x0'] - X, X - r['x1']), np.maximum(r['z0'] - Z, Z - r['z1']))
+    solid, things = np.zeros((N, N), bool), np.zeros((N, N), bool)
+    for r in M['buildings'] + M['yardWalls']:
+        solid |= dist(r) < 0
+    for p in M['props']:
+        if p['y'] > .2 or p['k'] in ON_ROOF or p['k'] not in M['PROP_SIZE']:
+            continue
+        w, _, l = M['PROP_SIZE'][p['k']]
+        if p['r'] % 2:
+            w, l = l, w
+        # Trees and round things take less room than their box.
+        w, l = w / 2, l / 2
+        ix, iz = int((p['x'] + HALF) / SPAN * N), int((p['z'] + HALF) / SPAN * N)
+        a, b = max(1, int(w / SPAN * N)), max(1, int(l / SPAN * N))
+        things[max(0, iz - b):iz + b + 1, max(0, ix - a):ix + a + 1] = True
+    px = SPAN / N
+    wall = nd.distance_transform_edt(~solid) * px
+    thing = nd.distance_transform_edt(~things) * px
+    road = np.minimum(np.min([dist(s) for s in M['streets'] if s['kind'] == 'asphalt'], 0), dist(M['square']))
+    foot = smooth(1.05, .05, wall + .22 * n1 + .1 * n2)
+    kerb = smooth(1.35, .1, np.abs(road) + .3 * n1 + .12 * n2) * .92
+    around = smooth(.75, .05, thing + .14 * n2 + .1 * n1) * .8
+    lee = np.zeros((N, N), np.float32)
+    for k in np.arange(.4, 3.01, .4):
+        sh = nd.shift((solid | things).astype(np.float32), (k * WIND[1] / px, k * WIND[0] / px), order=1)
+        lee = np.maximum(lee, sh * (1 - k / 3.4))
+    lee = nd.gaussian_filter(lee, 2) * np.clip(.75 + .3 * n1, 0, 1) * .8
+    # Tongues reach from the edges into the road and get thinner.
+    tongue = smooth(.35, 1.7, streak + .25 * n3) * smooth(5.0, .4, np.abs(road)) * .62
+    tongue = np.maximum(tongue, smooth(1.1, 2.3, streak) * .4)
+    d = np.maximum.reduce([foot, kerb, around, lee, tongue])
+    # Patchy, never the same band everywhere, and a little more towards the edge of the village.
+    out = np.maximum(np.abs(X), np.abs(Z))
+    d = d * np.clip(.82 + .16 * n3 + .1 * n2 + .12 * smooth(50, 118, out), .35, 1.12)
+    if wet is not None:
+        d *= 1 - .85 * smooth(.3, .7, wet)
+    d = np.where(solid, nd.maximum_filter(d, 5), d)
+    # Inside of open houses only what blows in through the doors, in ruins patches of it.
+    for b in M['buildings']:
+        if b['kind'] not in ('open', 'shell'):
+            continue
+        inner = dist(b) < -.34
+        fan = np.zeros((N, N), np.float32) if b['kind'] == 'open' else np.clip(.42 + .2 * n1 + .12 * n2, 0, .9)
+        for o in b['openings']:
+            if o['door'] and o['y0'] < .2:
+                fan = np.maximum(fan, smooth(1.9, .15, np.maximum(dist(o), 0) + .3 * n1 + .14 * n2) * .85)
+        d = np.where(inner, fan, d)
+    d = np.clip(d, 0, 1)
+    h = nd.gaussian_filter(d, 1.3)
+    gz, gx = np.gradient(h, px)
+    im = np.stack([d, .5 - gx * .16, .5 - gz * .16], -1)
+    Image.fromarray((np.clip(im, 0, 1) * 255 + .5).astype(np.uint8)).save(f'{OUT}/drift.png')
+    print('drift mean', d[~solid].mean().round(3), 'over half', (d[~solid] > .5).mean().round(3))
 
 
 def main(density):
@@ -115,6 +189,7 @@ def main(density):
     for x, z, r in ((-8.6, 7.8, 1.5), (1.8, 26, 2.1), (-1.6, 38.5, 1.6), (12, -21, 1.9)):
         d = np.hypot((X - x) * .8, Z - z)
         pud = np.maximum(pud, smooth(r, r * .35, d + .45 * n1 + .15 * n2) * .999)
+    drift(M, pud)
     print('asphalt', asphalt.mean().round(3), 'debris', debris.mean().round(3), 'puddle > .5', (pud > .5).mean().round(4))
 
     c = np.load(f'{OUT}/city.npz')
@@ -160,4 +235,7 @@ def main(density):
 
 
 if __name__ == '__main__':
-    main(float(sys.argv[1]) if len(sys.argv) > 1 else 11.5)
+    if sys.argv[1:] == ['drift']:
+        drift(json.load(open(f'{OUT}/map.json')))
+    else:
+        main(float(sys.argv[1]) if len(sys.argv) > 1 else 11.5)

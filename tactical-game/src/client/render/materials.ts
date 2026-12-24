@@ -76,6 +76,19 @@ vec4 partLight(vec3 N) {
 export type LightMode = 'BAKED' | 'OPEN_AIR' | 'PROBE';
 const modeDef = (m: LightMode): Record<string, string> => (m === 'BAKED' ? {} : { [m]: '1' });
 
+const DRIFT = /* glsl */ `
+/** Thin sand that the wind leaves along walls, kerbs and everything that stands on the ground: thickness and slope. */
+uniform sampler2D uDrift;
+const vec3 DUST = vec3(.44, .365, .265);
+vec3 driftAt(vec2 q) { return texture(uDrift, (q + CORE_HALF) / (2. * CORE_HALF)).rgb; }
+/** Dust that clings to upright things near the ground, 0-1. d: thickness of the sand at their foot, y: height, k: noise. */
+float dustUp(float d, float y, float k) {
+  float low = smoothstep(.05 + .34 * d * (.35 + k), .0, y - .02 * k);
+  float high = smoothstep(.35 + .75 * d, .02, y + (k - .5) * .45);
+  return clamp(low * (.45 + .5 * d) + high * high * (.16 + .34 * d), 0., .92) * step(-.4, y);
+}
+`;
+
 /** Reading and mixing scanned ground materials. */
 const GROUND_LAYERS = /* glsl */ `
 uniform sampler2DArray uC;
@@ -220,6 +233,7 @@ uniform sampler2DArray uR;
 uniform float uSize[36];
 uniform float uMean[36];
 uniform sampler2D uNoise;
+${DRIFT}
 #ifdef LM
 uniform sampler2D uL0;
 uniform sampler2D uL1;
@@ -284,7 +298,20 @@ void main() {
 #else
     float foot = (1. - smoothstep(.1, 1.25, vP.y + (big.g - .5) * 1.1)) * step(-.1, vP.y) * (1. - abs(G.y));
 #endif
-    c = mix(c, c * vec3(.72, .6, .46) + vec3(.03, .023, .014), foot * .7);
+    c = mix(c, c * vec3(.72, .6, .46) + vec3(.03, .023, .014), foot * .55);
+#if !defined(OPEN_AIR) && !defined(PROBE)
+    // Blown sand at the foot of walls and on floors near the street.
+    if (vP.y < 1.5) {
+      vec4 fine = texture(uNoise, wq * .61);
+      float d = driftAt(vP.xz + G.xz * .22).r;
+      float up = dustUp(d, vP.y, fine.r * .7 + big.b * .3) * (1. - abs(G.y));
+      float flat_ = smoothstep(.45, .7, d + (fine.g - .5) * .5) * step(.7, G.y) * smoothstep(.45, .3, vP.y);
+      float k = max(up, flat_ * .85);
+      c = mix(c, DUST * (.82 + .36 * fine.b), k);
+      n.xy = mix(n.xy, vec2(.5), k * .6);
+      n.z = mix(n.z, .95, k);
+    }
+#endif
   }
   float wet = uAir.x * smoothstep(.22, .6, b.sky) * (.35 + .65 * max(G.y, 0.));
   c *= 1. - .42 * wet * (1. - glass);
@@ -297,7 +324,7 @@ void main() {
   s.ao = vBA.y;
   oColor = vec4(fog(safe(shade(s, vP, b)), vP), 1.);
 }`,
-      { uC: u.color, uR: u.relief, uSize: u.size, uMean: u.mean, uL0: u.light0, uL1: u.light1, uMask: u.mask, ...own },
+      { uC: u.color, uR: u.relief, uSize: u.size, uMean: u.mean, uL0: u.light0, uL1: u.light1, uMask: u.mask, uDrift: u.drift, ...own },
       { defines: lightmap ? { LM: '1' } : modeDef(mode) },
     );
   }
@@ -319,6 +346,7 @@ void main() {
 }`,
       /* glsl */ `
 ${GROUND_LAYERS}
+${DRIFT}
 uniform sampler2D uL0;
 uniform sampler2D uL1;
 uniform sampler2D uMask;
@@ -371,17 +399,34 @@ void main() {
     h.c = mix(h.c, vec3(.4, .33, .235) * (.75 + .25 * h.h), dust * (1. - .55 * smoothstep(.8, 1.3, h.h)));
     over(a, h, wa);
   }
+  // Blown sand on top of everything: it fills the hollows of the surface first and thins out to single grains.
+  vec3 dr = driftAt(q);
+  vec2 slope = vec2(0.);
+  float grains = 0.;
+  if (dr.r > .04) {
+    vec4 tiny = texture(uNoise, q * 1.73);
+    float k = dr.r + (fine.r - .5) * .42 + (big.g - .5) * .3 + (tiny.g - .5) * .16 - (a.h - 1.) * .3;
+    float cover = smoothstep(.36, .74, k);
+    Lay s = lay(L_SAND, q, dx, dy);
+    s.c = mix(s.c, DUST * (.8 + .2 * s.h), .3);
+    grains = smoothstep(.12, .5, k) * .5;
+    a.c = mix(mix(a.c, DUST * (.78 + .3 * tiny.r), grains), s.c, cover);
+    a.n = mix(a.n, mix(vec3(.5, .5, s.n.z), s.n, .7), cover);
+    a.h = mix(a.h, s.h, cover);
+    slope = (.5 - dr.gb) * -2.2 * cover;
+    grains = max(grains, cover);
+  }
   vec3 G = normalize(vN);
   vec3 d0 = texture(uL0, vLm).rgb, d1 = texture(uL1, vLm).rgb;
   d0 *= d0;
   d1 *= d1;
   Baked b = Baked(d0.r * MAX_SKY, dot(vec4(d0.gb, d1.rg), uKey) * MAX_SUN, d1.b * MAX_LAMP);
   vec3 c = a.c * mix(vec3(.82, .81, .79), vec3(1.14), big.r);
-  c *= 1. - .8 * m.r;
+  c *= 1. - .8 * m.r * (1. - .7 * grains);
   c = mix(c, vec3(.44, .37, .275), m.g * .5);
   // The village floor turns into open country before the baked map ends.
   float edge = smoothstep(CORE_HALF - 19., CORE_HALF - 3., max(abs(q.x), abs(q.y)) + (big.g - .5) * 11.);
-  vec2 nn = (a.n.xy * 2. - 1.) * 1.2;
+  vec2 nn = (a.n.xy * 2. - 1.) * 1.2 + slope;
   vec3 N1 = normalize(vec3(G.x + nn.x, G.y, G.z + nn.y));
   float rough = a.n.z;
   if (edge > 0.) {
@@ -431,7 +476,7 @@ void main() {
   }
   oColor = vec4(fog(safe(col), vP), 1.);
 }`,
-      { uC: u.color, uR: u.relief, uSize: u.size, uMean: u.mean, uL0: u.light0, uL1: u.light1, uMask: u.mask, uSplat: u.splat, uMirror: mirror, uMirrorRes: { value: new THREE.Vector2(1, 1) } },
+      { uC: u.color, uR: u.relief, uSize: u.size, uMean: u.mean, uL0: u.light0, uL1: u.light1, uMask: u.mask, uSplat: u.splat, uDrift: u.drift, uMirror: mirror, uMirrorRes: { value: new THREE.Vector2(1, 1) } },
       { defines: defs },
     );
   }
@@ -513,6 +558,87 @@ void main() {
       { uTile: color, uTileN: relief, ...own },
       { defines: modeDef(mode) },
     );
+  }
+
+  /**
+   * Weapons, equipment and arms with a texture set of their own: colour, relief with roughness, and metal, occlusion, cloth.
+   * view: in front of the eye, with its own projection and squeezed into the first part of the depth range. bones: skinned with that many bones.
+   */
+  gear(t: GearTextures, o: { view?: ViewUniforms; bones?: number; mode?: LightMode }, own: Record<string, THREE.IUniform> = {}): THREE.ShaderMaterial {
+    const defines: Record<string, string> = { ...modeDef(o.mode ?? 'PROBE') };
+    if (o.view) defines.VIEW = '1';
+    if (o.view?.uOwnS.value) defines.OWN_SHADOW = '1';
+    if (o.bones) defines.BONES = String(o.bones);
+    return this.lit(
+      GEAR_VERTEX,
+      /* glsl */ `
+uniform sampler2D uC;
+uniform sampler2D uR;
+uniform sampler2D uM;
+#ifdef BONES
+uniform sampler2D uWeave;
+#endif
+#ifdef VIEW
+uniform vec4 uCut;       // middle of the eyepiece in clip space, half height, aspect
+uniform vec2 uRes;       // 1 / size of the picture in pixels
+#endif
+in vec3 vP;
+in vec3 vN;
+in vec2 vUv;
+in vec4 vLight;
+out vec4 oColor;
+void main() {
+#ifdef VIEW
+  if (uCut.z > 0.) {
+    // Inside of a magnifying scope only the enlarged picture is seen.
+    vec2 q = (gl_FragCoord.xy * uRes * 2. - 1. - uCut.xy) * vec2(uCut.w, 1.);
+    if (dot(q, q) < uCut.z * uCut.z) discard;
+  }
+#endif
+  vec3 G = normalize(vN);
+  vec3 c = texture(uC, vUv).rgb;
+  vec3 n = texture(uR, vUv).xyz;
+  vec3 m = texture(uM, vUv).rgb;
+  // Green follows the upward direction of the picture.
+  n.y = 1. - n.y;
+#ifdef BONES
+  // Threads. The glove and the sleeve lie in the picture at different scales.
+  vec2 mm = vUv * (vUv.y < .64 ? vec2(347.) : vec2(500., 890.));
+  vec3 th = texture(uWeave, mm / 11.).xyz;
+  n.xy += (th.xy - .5) * .62 * m.b;
+  c *= 1. + (th.z - .5) * .5 * m.b;
+#endif
+  Baked b = Baked(vLight.x, vLight.y, vLight.z);
+  Surf s;
+  s.G = G;
+  s.N = bumped(frameOf(G, vP, vUv), n.xy, 1.);
+  float wet = uAir.x * smoothstep(.22, .6, b.sky) * (.4 + .6 * max(G.y, 0.));
+  s.albedo = c * (1. - .3 * wet * (1. - m.r));
+  s.rough = clamp(mix(n.z, .22, wet * .6), .05, 1.);
+  s.metal = m.r;
+  s.ao = m.g;
+  vec3 col = shade(s, vP, b);
+#ifdef BONES
+  // Fine hairs of the cloth catch light at grazing angles.
+  float rim = pow(1. - clamp(dot(s.N, normalize(cameraPosition - vP)), 0., 1.), 4.);
+  col += c * m.b * rim * .55 * ambient(b, s.N, G) * m.g;
+#endif
+#ifndef VIEW
+  col = fog(col, vP);
+#endif
+  oColor = vec4(safe(col), 1.);
+}`,
+      { uC: t.color, uR: t.relief, uM: t.mask, ...(o.view ?? {}), ...own },
+      { defines },
+    );
+  }
+  /** The same shapes for shadow maps. */
+  gearDepth(bones = 0, own: Record<string, THREE.IUniform> = {}): THREE.ShaderMaterial {
+    return new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3, uniforms: own, side: THREE.DoubleSide, colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1.4, polygonOffsetUnits: 2, defines: bones ? { BONES: String(bones) } : {},
+      vertexShader: `${INST} ${SKIN} void main() { vec3 p = position, n = normal; bend(p, n); gl_Position = projectionMatrix * viewMatrix * INST * vec4(p, 1.); }`,
+      fragmentShader: 'void main() {}',
+    });
   }
 
   /** Leaves: cut out cards that let some sun through and move in the wind. */
@@ -599,6 +725,54 @@ vec3 wind(vec3 p, vec2 uv) {
   return vec3(g, g * .25, g * .6) * k;
 }`;
 
+const SKIN = /* glsl */ `
+#ifdef BONES
+uniform vec4 uBone[BONES * 3]; // three rows per bone
+in vec4 aJoint;
+in vec4 aWeight;
+void bend(inout vec3 p, inout vec3 n) {
+  vec4 a = vec4(0.), b = vec4(0.), c = vec4(0.);
+  for (int i = 0; i < 4; i++) {
+    int k = int(aJoint[i] + .5) * 3;
+    a += uBone[k] * aWeight[i];
+    b += uBone[k + 1] * aWeight[i];
+    c += uBone[k + 2] * aWeight[i];
+  }
+  vec4 q = vec4(p, 1.);
+  p = vec3(dot(a, q), dot(b, q), dot(c, q));
+  n = vec3(dot(a.xyz, n), dot(b.xyz, n), dot(c.xyz, n));
+}
+#else
+void bend(inout vec3 p, inout vec3 n) {}
+#endif
+`;
+const GEAR_VERTEX = /* glsl */ `
+#ifdef VIEW
+uniform mat4 uVp;
+#endif
+out vec3 vP;
+out vec3 vN;
+out vec2 vUv;
+out vec4 vLight;
+${PART_LIGHT}
+${SKIN}
+void main() {
+  vec3 p = position, n = normal;
+  bend(p, n);
+  vec4 w = WORLD * vec4(p, 1.);
+  vP = w.xyz;
+  vN = TURN(n);
+  vUv = uv;
+  vLight = partLight(vN);
+#ifdef VIEW
+  gl_Position = uVp * viewMatrix * w;
+  // Always in front of the world, in the first twenty-fifth of the depth range.
+  gl_Position.z = gl_Position.z * .04 - .96 * gl_Position.w;
+#else
+  gl_Position = projectionMatrix * viewMatrix * w;
+#endif
+}`;
+
 const PROP_VERTEX = /* glsl */ `
 in vec4 aTint;
 out vec3 vP;
@@ -621,6 +795,23 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * w;
 }`;
 
+export interface GearTextures {
+  color: THREE.IUniform;
+  relief: THREE.IUniform;
+  mask: THREE.IUniform;
+}
+/** Shared by everything that is held in front of the eye. */
+export interface ViewUniforms {
+  [k: string]: THREE.IUniform;
+  uVp: THREE.IUniform;
+  uCut: THREE.IUniform;
+  uRes: THREE.IUniform;
+  uProbe: THREE.IUniform;
+  uOwnS: THREE.IUniform;
+  uOwnM: THREE.IUniform;
+  uOwnP: THREE.IUniform;
+}
+
 export interface LevelTextures {
   color: THREE.IUniform;
   relief: THREE.IUniform;
@@ -630,6 +821,48 @@ export interface LevelTextures {
   light1: THREE.IUniform;
   mask: THREE.IUniform;
   splat: THREE.IUniform;
+  drift: THREE.IUniform;
+}
+
+/** Threads of cloth: 16 x 16 crossing threads per tile, slope in x and y, brightness in z. */
+export function weaveTexture(): THREE.DataTexture {
+  const N = 256;
+  const T = 16;
+  const h = new Float32Array(N * N);
+  const px = N / T;
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const i = Math.floor(x / px);
+      const j = Math.floor(y / px);
+      const u = (x + 0.5) / px - i - 0.5;
+      const v = (y + 0.5) / px - j - 0.5;
+      // Twill: every thread runs over two others and under two, shifted by one per row.
+      const over = (i + j) % 4 < 2;
+      const [a, b] = over ? [u, v] : [v, u];
+      const round = Math.sqrt(Math.max(0, 1 - (a / 0.52) ** 2));
+      const twist = 0.1 * Math.sin((b * 3 + a * 2.4 + i * 1.7 + j * 2.3) * 6.2832);
+      h[y * N + x] = round * (0.8 + twist) - 0.25 * b * b;
+    }
+  }
+  const d = new Uint8Array(N * N * 4);
+  const at = (x: number, y: number): number => h[((y + N) % N) * N + ((x + N) % N)]!;
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const i = (y * N + x) * 4;
+      d[i] = 127.5 - Math.max(-1, Math.min(1, (at(x + 1, y) - at(x - 1, y)) * 1.4)) * 127;
+      d[i + 1] = 127.5 - Math.max(-1, Math.min(1, (at(x, y + 1) - at(x, y - 1)) * 1.4)) * 127;
+      d[i + 2] = Math.max(0, Math.min(255, 40 + at(x, y) * 190));
+      d[i + 3] = 255;
+    }
+  }
+  const t = new THREE.DataTexture(d, N, N, THREE.RGBAFormat);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.magFilter = THREE.LinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = 4;
+  t.needsUpdate = true;
+  return t;
 }
 
 /** Tileable value noise: four channels with different patterns, 256 x 256. */

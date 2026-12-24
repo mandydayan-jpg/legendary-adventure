@@ -1,7 +1,12 @@
 // Viewer for the level, used for screenshots: ?cam=x,y,z,yaw,pitch&hour=15.5&wx=CLEAR&wet=0&tier=2&fov=65
+// With a weapon in the hands: &gun=M4&sight=EOTECH&ads=0..1&walk=0..1
+import { Armoury } from '../../src/client/render/armoury.ts';
+import { Loader } from '../../src/client/render/assets.ts';
 import { Engine } from '../../src/client/render/engine.ts';
 import type { Tier } from '../../src/client/render/quality.ts';
 import { QUALITY } from '../../src/client/render/quality.ts';
+import { ViewModel } from '../../src/client/render/viewmodel.ts';
+import type { SightId, WeaponId } from '../../src/shared/arsenal.ts';
 import type { Weather } from '../../src/shared/sky.ts';
 import { generateVillage } from '../../src/shared/village.ts';
 
@@ -21,12 +26,36 @@ const w = window as unknown as { ready: boolean; info: unknown };
 const t0 = performance.now();
 const village = generateVillage();
 e.camera.position.y = y + village.terrain.at(x, z);
-e.load('/assets/level/', () => {}, village.outside).then(() => {
+e.load('/assets/level/', () => {}, village.outside).then(async () => {
   e.resize(innerWidth, innerHeight, devicePixelRatio);
   e.warm(x, z);
+  let view: ViewModel | null = null;
+  const gun = q.get('gun') as WeaponId | null;
+  if (gun) {
+    view = new ViewModel(e, new Armoury(e.r, new Loader('/assets/guns/'), e.q.tier < 2, 8));
+    view.still = !q.has('walk');
+    await view.equip({ weapon: gun, sight: (q.get('sight') ?? (gun === 'M4' ? 'EOTECH' : gun === 'M4_LAUNCHER' ? 'IRON' : 'BUILT_IN')) as SightId, launcher: gun === 'M4_LAUNCHER', charges: 0 });
+  }
+  // Try out another hold: &hip=x,y,z,up,left,roll&vfov=50
+  const hip = q.get('hip')?.split(',').map(Number);
+  if (view && hip) {
+    view.hold = { ...view.hold, hip: { p: [hip[0]!, hip[1]!, hip[2]!], r: [hip[3]!, hip[4]!, hip[5]!] } };
+    view.hipFov = num('vfov', view.hipFov);
+    view.setPoses();
+  }
   const t1 = performance.now();
-  for (let i = 0; i < 3; i++) e.render(0.5);
-  (window as unknown as { engine: Engine }).engine = e;
+  const ads = num('ads', 0);
+  for (let i = 0; i < 4; i++) {
+    if (view) {
+      const walk = num('walk', 0);
+      e.camera.fov = view.fov(num('fov', 57), ads);
+      e.camera.updateProjectionMatrix();
+      e.post.fx.ads = ads;
+      view.update(i < 3 ? 0.5 : 0.016, { ads, sprint: num('sprint', 0) > 0, crouch: false, air: false, speed: walk * 4.2, turnX: 0, turnY: 0, suppression: 0 });
+    }
+    e.render(0.5);
+  }
+  Object.assign(window, { engine: e, view });
   w.info = { ...e.stats, load: Math.round(t1 - t0), draw: Math.round(performance.now() - t1), mem: e.r.info.memory };
   w.ready = true;
 }).catch((err: unknown) => {
