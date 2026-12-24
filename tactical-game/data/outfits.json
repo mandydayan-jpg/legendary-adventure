@@ -1,0 +1,145 @@
+{
+  "schema": "outfits/1",
+  "note": "לבוש ללוחמים הבלתי-סדירים של הצד האדום, לפי פרופיל. תיאור חזותי בלבד, בהשראת דפוסים כלליים. הצבעים והשחיקה הם ערכי עיצוב של המשחק, לא נתונים ממקור. שדה assumption מסמן פריט שלא הוגדר בבקשה.",
+  "rules": {
+    "logos": false,
+    "flags": false,
+    "lettering": false,
+    "organizationEmblems": false,
+    "excluded": ["סרבל עבודה", "ג'ינס", "ז'קט אזרחי"]
+  },
+  "status": {
+    "model": "[NOT IMPLEMENTED]",
+    "texture": "[NOT IMPLEMENTED]",
+    "note": "אף פריט ברשימה עדיין לא נבנה. הסטטוס רשום גם בכל פריט, ומתעדכן רק כשהקובץ קיים ונבדק במנוע."
+  },
+  "red": [
+    {
+      "id": "URBAN_ASSAULT",
+      "name": "עירוני / מסתער",
+      "inspiration": "דפוס בהשראת עימות בעזה (חמאס), ללא סמלים",
+      "slots": [
+        {
+          "slot": "LEGS", "name": "מכנסיים",
+          "options": [
+            { "id": "BDU_DARK", "name": "מכנסי BDU / דגמ\"ח כהים", "pattern": "SOLID", "colors": ["#2a2c29", "#25282d"], "wear": 0.35, "model": "[NOT IMPLEMENTED]", "texture": "[NOT IMPLEMENTED]" },
+            { "id": "BDU_OLIVE", "name": "מכנסי BDU / דגמ\"ח בצבע זית", "pattern": "SOLID", "colors": ["#4a4b35", "#3f4230"], "wear": 0.4, "model": "[NOT IMPLEMENTED]", "texture": "[NOT IMPLEMENTED]" }
+          ]
+        },
+        {
+          "slot": "TORSO", "name": "פלג גוף עליון",
+          "options": [
+            { "id": "SHIRT_DARK", "name": "חולצה כהה", "pattern": "SOLID", "colors": ["#26272a", "#2e2f2c"], "wear": 0.3, "model": "[NOT IMPLEMENTED]", "texture": "[NOT IMPLEMENTED]" },
+            { "id": "HOODIE_DARK", "name": "קפוצ'ון כהה", "pattern": "SOLID", "colors": ["#1f2124", "#33352f"], "wear": 0.3, "model": "[NOT IMPLEMENTED]", "texture": "[NOT IMPLEMENTED]" }
+          ]
+        },
+        {
+          "slot": "VEST", "name": "נשיאת ציוד",
+          "options": [
+            { "id": "VEST_IMPROVISED", "name": "אפוד טקטי מאולתר", "pattern": "SOLID", "colors": ["#3b3d2e", "#2c2d2a"], "wear": 0.55, "model": "[NOT IMPLEMENTED]", "texture": "[NOT IMPLEMENTED]" },
+            { "id": "CHEST_RIG", "name": "וסט חזה למחסניות", "pattern": "SOLID", "colors": ["#4b4a35", "#34352c"], "wear": 0.5, "model": "[NOT IMPLEMENTED]", "texture": "[NOT IMPLEMENTED]" }
+          ]
+        },
+        {
+          "slot": "HEAD", "name": "ראש ופנים",
+          "options": [
+            { "id": "BANDANA", "name": "בנדנה חלקה", "covers": "HAIR", "pattern": "SOLID", "colors": ["#2b2c2a", "#3d3f2f"], "wear": 0.3, "model": "[NOT IMPLEMENTED]", "texture": "[NOT IMPLEMENTED]" },
+            { "id": "BALACLAVA", "name": "כובע גרב", "covers": "FACE", "pattern": "SOLID", "colors": ["#1d1e1f"], "wear": 0.25, "model": "[NOT IMPLEMENTED]", "texture": "[NOT IMPLEMENTED]" },
+            { "id": "HALF_MASK", "name": "כיסוי פנים חלקי", "covers": "LOWER_FACE", "pattern": "SOLID", "colors": ["#242526", "#3a3b30"], "wear": 0.3, "model": "[NOT IMPLEMENTED]", "texture": "[NOT IMPLEMENTED]" }
+          ]
+        },
+        {
+          "slot": "FEET", "name": "נעליים", "assumption": "לא הוגדר בבקשה, נבחרו נעליים כהות פשוטות",
+          "options": [
+            { "id": "SHOES_DARK", "name": "נעליים כהות פשוטות", "pattern": "SOLID", "colors": ["#232220"], "wear": 0.5, "model": "[NOT IMPLEMENTED]", "texture": "[NOT IMPLEMENTED]" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "DESERT_RAID",
+      "name": "מדברי / פשיטה",
+      "inspiration": "דפוס בהשראת סוריה ועיראק, ללא סמלים",
+      "slots": [
+        {
+          "slot": "LEGS", "name": "מכנסיים",
+          "options": [
+            { "id": "BDU_CAMO_WORN", "name": "מכנסי מדים / דגמ\"ח מנומרים, שחוקים", "pattern": "CAMO", "colors": ["#8a7a58", "#6b6145", "#4d4934", "#a89770"], "wear": 0.75, "model": "[NOT IMPLEMENTED]", "texture": "[NOT IMPLEMENTED]" },
+            { "id": "BDU_SAND_OLIVE", "name": "מכנסי דגמ\"ח בגוני חול-זית, שחוקים", "pattern": "SOLID", "colors": ["#857a5a", "#6f6a4c"], "wear": 0.75, "model": "[NOT IMPLEMENTED]", "texture": "[NOT IMPLEMENTED]" }
+          ]
+        },
+        {
+          "slot": "TORSO", "name": "פלג גוף עליון",
+          "options": [
+            { "id": "JACKET_CAMO_WORN", "name": "חולצת מדים מנומרת, שחוקה", "pattern": "CAMO", "colors": ["#8a7a58", "#6b6145", "#4d4934", "#a89770"], "wear": 0.75, "model": "[NOT IMPLEMENTED]", "texture": "[NOT IMPLEMENTED]" },
+            { "id": "JACKET_SAND_OLIVE", "name": "חולצת מדים בגוני חול-זית, שחוקה", "pattern": "SOLID", "colors": ["#8b8060", "#747050"], "wear": 0.75, "model": "[NOT IMPLEMENTED]", "texture": "[NOT IMPLEMENTED]" }
+          ]
+        },
+        {
+          "slot": "VEST", "name": "נשיאת ציוד",
+          "options": [
+            { "id": "VEST_HEAVY", "name": "וסט נשיאה כבד", "pattern": "SOLID", "colors": ["#6d6244", "#554f39"], "wear": 0.7, "model": "[NOT IMPLEMENTED]", "texture": "[NOT IMPLEMENTED]" }
+          ]
+        },
+        {
+          "slot": "HEAD", "name": "ראש ופנים",
+          "options": [
+            { "id": "SCARF", "name": "צעיף חלק", "covers": "LOWER_FACE", "pattern": "SOLID", "colors": ["#9a8a66", "#5a553f"], "wear": 0.6, "model": "[NOT IMPLEMENTED]", "texture": "[NOT IMPLEMENTED]" },
+            { "id": "KEFFIYEH", "name": "כאפייה ללא סמלים", "covers": "HAIR", "pattern": "WOVEN", "colors": ["#c9bfa6", "#4a4638"], "wear": 0.6, "model": "[NOT IMPLEMENTED]", "texture": "[NOT IMPLEMENTED]" }
+          ]
+        },
+        {
+          "slot": "FEET", "name": "נעליים", "assumption": "לא הוגדר בבקשה, נבחרו נעליים פשוטות בגוון חול",
+          "options": [
+            { "id": "SHOES_SAND", "name": "נעליים פשוטות בגוון חול", "pattern": "SOLID", "colors": ["#7a6a4a"], "wear": 0.75, "model": "[NOT IMPLEMENTED]", "texture": "[NOT IMPLEMENTED]" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "MOUNTAIN_BORDER",
+      "name": "הררי / גבול",
+      "inspiration": "דפוס בהשראת לבנון, ללא סמלים",
+      "slots": [
+        {
+          "slot": "LEGS", "name": "מכנסיים",
+          "options": [
+            { "id": "UNIFORM_GREEN_DARK", "name": "מכנסי מדים בירוק כהה", "pattern": "SOLID", "colors": ["#333a2a", "#2c3326"], "wear": 0.35, "model": "[NOT IMPLEMENTED]", "texture": "[NOT IMPLEMENTED]" },
+            { "id": "UNIFORM_OLIVE_DARK", "name": "מכנסי מדים בזית כהה", "pattern": "SOLID", "colors": ["#3e402c", "#373a2b"], "wear": 0.4, "model": "[NOT IMPLEMENTED]", "texture": "[NOT IMPLEMENTED]" }
+          ]
+        },
+        {
+          "slot": "TORSO", "name": "פלג גוף עליון",
+          "options": [
+            { "id": "UNIFORM_SHIRT_GREEN", "name": "חולצת מדים בירוק או זית כהה", "pattern": "SOLID", "colors": ["#333a2a", "#3e402c"], "wear": 0.35, "model": "[NOT IMPLEMENTED]", "texture": "[NOT IMPLEMENTED]" },
+            { "id": "CIVIL_SHIRT_DARK", "name": "חולצה אזרחית כהה וחלקה (שילוב אזרחי-צבאי)", "pattern": "SOLID", "colors": ["#2a2b2c", "#30332c"], "wear": 0.4, "model": "[NOT IMPLEMENTED]", "texture": "[NOT IMPLEMENTED]" }
+          ]
+        },
+        {
+          "slot": "VEST", "name": "נשיאת ציוד",
+          "options": [
+            { "id": "VEST_TACTICAL", "name": "אפוד טקטי", "pattern": "SOLID", "colors": ["#343829", "#272a22"], "wear": 0.4, "model": "[NOT IMPLEMENTED]", "texture": "[NOT IMPLEMENTED]" }
+          ]
+        },
+        {
+          "slot": "HANDS", "name": "ידיים",
+          "options": [
+            { "id": "GLOVES_DARK", "name": "כפפות כהות", "pattern": "SOLID", "colors": ["#1f2020", "#2a2b26"], "wear": 0.45, "model": "[NOT IMPLEMENTED]", "texture": "[NOT IMPLEMENTED]" }
+          ]
+        },
+        {
+          "slot": "HEAD", "name": "ראש ופנים", "assumption": "כיסוי ראש לא הוגדר בבקשה לפרופיל הזה, ולכן הראש גלוי",
+          "options": [
+            { "id": "BARE_HEAD", "name": "ראש גלוי", "covers": "NONE", "pattern": "NONE", "colors": [], "wear": 0, "model": "[NOT IMPLEMENTED]", "texture": "[NOT IMPLEMENTED]" }
+          ]
+        },
+        {
+          "slot": "FEET", "name": "נעליים", "assumption": "לא הוגדר בבקשה, נבחרו נעליים כהות פשוטות",
+          "options": [
+            { "id": "SHOES_DARK", "name": "נעליים כהות פשוטות", "pattern": "SOLID", "colors": ["#232220"], "wear": 0.5, "model": "[NOT IMPLEMENTED]", "texture": "[NOT IMPLEMENTED]" }
+          ]
+        }
+      ]
+    }
+  ]
+}

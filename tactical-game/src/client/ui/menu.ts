@@ -1,5 +1,6 @@
 import type { SightId } from '../../shared/arsenal.ts';
 import { RED_WEAPONS, ROLE, ROLES, SIGHTS, WEAPONS } from '../../shared/arsenal.ts';
+import { OUTFITS } from '../../shared/outfits.ts';
 import type { Settings } from '../settings.ts';
 import { choice, h, slider, svg, text } from './dom.ts';
 import { emblem, profileOf, SIGHT_TEXT, weaponFacts } from './hud.ts';
@@ -118,7 +119,7 @@ export class Menu {
     return [
       h('h2', {}, 'מספר אויבים בכפר'), choice('מספר אויבים', [[0, 'ללא'], [6, '6'], [12, '12'], [18, '18']] as const, s.foes, (v) => ((s.foes = v), pick())),
       h('h2', {}, 'נשק'), choice('נשק האויב', [['MIX', 'מעורב'], ...RED_WEAPONS.map((w) => [w, WEAPONS[w].name.replace(/ \(.*/, '')] as const)] as const, s.foeWeapon, (v) => ((s.foeWeapon = v), pick())),
-      h('h2', {}, 'לבוש'), choice('לבוש האויב', [['HAMAS', 'סגנון חמאס'], ['ISIS', 'סגנון דאעש']] as const, s.foeStyle, (v) => ((s.foeStyle = v), pick())),
+      h('h2', {}, 'לבוש'), choice('לבוש האויב', OUTFITS.map((o) => [o.id, o.name] as const), s.foeOutfit, (v) => ((s.foeOutfit = v), pick())),
       h('p.sight-text', {}, 'ללא דגלים, סמלים או כיתוב של ארגון אמיתי.'),
       ...(s.foeWeapon === 'MIX' ? RED_WEAPONS : [s.foeWeapon]).map((w) => this.card(w)),
     ];
