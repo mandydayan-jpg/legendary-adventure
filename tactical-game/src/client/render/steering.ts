@@ -59,12 +59,17 @@ function table(list: readonly number[], turn: number): number {
   return list[i]! * (1 - f) + list[i + 1]! * f;
 }
 
-/** Left hand flat on the thigh: wrist from the eye, direction of the fingers and of the palm, in the axes of the vehicle. The right one is its mirror image. */
-const LAP = { wrist: [-0.13, -0.55, -0.15], fingers: [0.05, -0.25, -1], palm: [0, -1, 0.25] } as const;
-/** On its way up a hand passes here, metres from its place on the rim: outwards and towards the driver. The open fingers go round the outside of the rim. */
-const PASS = { out: 0.05, back: 0.12 };
-/** Curl of the fingers before they close, as a share of the hold. */
-const CURL = 0.22;
+/** Way of the left hand from the thigh to the wheel, the right one is its mirror image. tests/steering.test.ts checks it against the rim and the legs. */
+export const WAY = {
+  /** Hand flat on the thigh: wrist from the eye, direction of the fingers and of the palm, in the axes of the vehicle. */
+  wrist: [-0.22, -0.45, -0.14], fingers: [0, 0, -1], palm: [0, -1, 0],
+  /** On its way up it passes here, metres from its place on the rim: outwards and towards the driver. The open fingers go round the outside of the rim. */
+  out: 0.14, back: 0.1,
+  /** How much earlier than its place the hand has its final direction, and the share of the way after which the fingers close. */
+  turn: 1, close: 0.85,
+  /** Curl of the fingers before they close, as a share of the hold. */
+  curl: 0.12,
+};
 
 export interface WheelArm {
   pose: ArmPose;
@@ -104,7 +109,7 @@ export class WheelArms {
       const now = new Grip(rig.bones);
       now.copy(held);
       const k = side === 'R' ? -1 : 1;
-      const lap = { wrist: at(LAP.wrist), hand: basis(new THREE.Vector3(LAP.fingers[0] * k, LAP.fingers[1], LAP.fingers[2]), new THREE.Vector3(...LAP.palm)).multiply(basis(rig.d.clone(), rig.n.clone()).invert()) };
+      const lap = { wrist: at(WAY.wrist), hand: basis(new THREE.Vector3(WAY.fingers[0]! * k, WAY.fingers[1], WAY.fingers[2]), new THREE.Vector3(WAY.palm[0]! * k, WAY.palm[1], WAY.palm[2])).multiply(basis(rig.d.clone(), rig.n.clone()).invert()) };
       return { pose: new ArmPose(rig), held, now, lap, shoulder: at(steering.shoulder), pole: at(steering.pole), reach: reachOf(rig.upper, rig.fore, steering.bend) };
     };
     this.arms = { L: make('L'), R: make('R') };
@@ -136,11 +141,12 @@ export class WheelArms {
     const q = 1 - k;
     const { wrist, hand, joints } = a.now;
     const e = M.elements;
-    V.set(e[0]! * PASS.out + e[8]! * PASS.back, e[1]! * PASS.out + e[9]! * PASS.back, e[2]! * PASS.out + e[10]! * PASS.back).add(wrist);
+    V.set(e[0]! * WAY.out + e[8]! * WAY.back, e[1]! * WAY.out + e[9]! * WAY.back, e[2]! * WAY.out + e[10]! * WAY.back).add(wrist);
     wrist.multiplyScalar(k * k).addScaledVector(V, 2 * q * k).addScaledVector(a.lap.wrist, q * q);
-    hand.slerpQuaternions(a.lap.hand, hand, Math.min(1, k * 1.25));
-    const f = CURL + (1 - CURL) * THREE.MathUtils.smoothstep(k, 0.74, 1);
-    for (const j of joints) j.slerpQuaternions(OPEN, j, f);
+    // slerpQuaternions overwrites its own quaternion first, so the hold is the start and the way is counted from the other end.
+    hand.slerp(a.lap.hand, 1 - Math.min(1, k * WAY.turn));
+    const f = WAY.curl + (1 - WAY.curl) * THREE.MathUtils.smoothstep(k, WAY.close, 1);
+    for (const j of joints) j.slerp(OPEN, 1 - f);
   }
 }
 /** Turn that has x along the fingers and z out of the palm. */

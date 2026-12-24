@@ -33,7 +33,7 @@ export function handsAt(p: Phase, t: number): number {
 
 /** Head of someone who stands beside the open door, and the point below the edge of the roof that he ducks through. Axes of the vehicle: x right, y up, z back. */
 const STAND = new THREE.Vector3(BESIDE_DOOR.x, 1.62, BESIDE_DOOR.z);
-const DUCK = new THREE.Vector3(-1.2, 1.44, -0.17);
+const DUCK = new THREE.Vector3(-0.95, 1.36, -0.35);
 const A = new THREE.Vector3();
 /** Place of the eye on the way. out: place where the player stood when it began or will stand at the end, seat: eye of the driver, both in the axes of the vehicle. */
 export function eyeAt(p: Phase, t: number, outside: THREE.Vector3, seat: THREE.Vector3, to: THREE.Vector3): THREE.Vector3 {

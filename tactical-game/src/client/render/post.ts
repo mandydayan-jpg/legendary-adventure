@@ -26,12 +26,14 @@ export interface ScreenFx {
   /** A magnifying scope: how far the picture in the eyepiece has taken over, its middle and half height on the screen and the aspect. */
   scope: number;
   scopeAt: THREE.Vector4;
+  /** 1 = the eye is inside of a vehicle. */
+  cabin: number;
 }
 
 /** HDR target, contact shading, glow, eye adaptation and the film look. */
 export class Post {
   hdr!: THREE.WebGLRenderTarget;
-  readonly fx: ScreenFx = { suppression: 0, hurt: 0, flash: 0, nvg: 0, ads: 0, scope: 0, scopeAt: new THREE.Vector4(0, 0, 0.5, 1) };
+  readonly fx: ScreenFx = { suppression: 0, hurt: 0, flash: 0, nvg: 0, ads: 0, scope: 0, cabin: 0, scopeAt: new THREE.Vector4(0, 0, 0.5, 1) };
   private readonly scene = new THREE.Scene();
   private readonly cam = new THREE.Camera();
   private readonly quad: THREE.Mesh;
@@ -246,7 +248,8 @@ void main() {
 #endif
   vec2 ev = exp(texelFetch(uEye, ivec2(0), 0).rg);
   // Middle grey for the average, but bright walls and the sky never rise above the shoulder of the curve.
-  float ex = clamp(min(.17 / ev.x, .92 / ev.y), .1, mix(1.9, 9., uNight));
+  // In a vehicle the dark cabin fills most of the picture. There the eye stays with the bright world behind the windows.
+  float ex = clamp(min(.17 / ev.x, mix(.92, .28, uFx2.z) / ev.y), .1, mix(1.9, 9., uNight));
   // The eye does not lift the night to daylight.
   ex = mix(ex, pow(ex, .62), uNight);
   c = mix(c, glow, .03 + .05 * uNight + .05 * sup) * ex;
@@ -378,7 +381,7 @@ void main() {
     f.uNight!.value = night;
     f.uAspect!.value = this.width / this.height;
     (f.uFx!.value as THREE.Vector4).set(this.fx.suppression, this.fx.hurt, this.fx.flash, this.fx.nvg);
-    (f.uFx2!.value as THREE.Vector4).set(ads, this.fx.scope, 0, 0);
+    (f.uFx2!.value as THREE.Vector4).set(ads, this.fx.scope, this.fx.cabin, 0);
     this.pass(m.final, null);
     r.autoClear = auto;
   }

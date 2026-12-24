@@ -272,6 +272,7 @@ export class Play {
     this.arrive(deg * RAD);
     this.walk(DT);
     this.e.warm(x, z);
+    this.e.post.cut();
   }
   /** The player stands somewhere new at once: nothing may slide there. */
   private arrive(yaw: number): void {
@@ -473,6 +474,7 @@ export class Play {
     const { fx } = e.post;
     fx.ads = this.stow < 1 ? this.shownAds : 0;
     if (this.stow >= 1) fx.scope = 0;
+    fx.cabin = this.seat.share;
     fx.suppression = me.supp / 100;
     fx.hurt = me.alive ? clamp(1 - me.hp / 100, 0, 1) : 1;
     fx.flash = me.stun > 0 ? clamp(me.stun / me.stunMax, 0, 1) ** 1.4 : 0;

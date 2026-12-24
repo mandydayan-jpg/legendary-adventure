@@ -188,8 +188,7 @@ export class Seat {
       this.set((next = 'seat'));
       yaw = 0;
       pitch = FIRST;
-    }
-    else if (this.phase === 'exit' && this.t >= EXIT_SEC) this.set((next = 'walk'));
+    } else if (this.phase === 'exit' && this.t >= EXIT_SEC) this.set((next = 'walk'));
     const { phase, t } = this;
     const door = doorAt(phase, t) * car.model.meta.door.open * RAD;
     if (door !== car.open) {
@@ -211,6 +210,7 @@ export class Seat {
     cam.near = phase === 'walk' ? NEAR.walk : NEAR.seat;
     if (phase === 'walk') return next;
 
+    if (phase === 'seat') pitch = Math.max(LOOK.down, pitch + DIP * (this.wheel / FULL_LOCK) ** 2 * Math.max(0, Math.cos(yaw)) ** 2);
     // From the axes of the vehicle to the world.
     driverEye(cab.meta, phase === 'seat' ? yaw : 0, phase === 'seat' ? pitch : FIRST, P);
     Q.setFromRotationMatrix(car.group.matrixWorld);
@@ -234,7 +234,9 @@ export class Seat {
   }
 }
 /** View down the road with the instruments in the lower half, radians. */
-export const FIRST = -13 * RAD;
+export const FIRST = -15 * RAD;
+/** With the wheel turned all the way one hand is near its lowest point. The head goes down with it, so both hands stay in the picture. */
+const DIP = -9 * RAD;
 const M = new THREE.Matrix4();
 const P = new THREE.Vector3();
 const V = new THREE.Vector3();

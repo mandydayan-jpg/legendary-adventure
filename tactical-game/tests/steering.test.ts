@@ -1,29 +1,16 @@
-import { readFileSync } from 'node:fs';
-import { gunzipSync } from 'node:zlib';
 import * as THREE from 'three';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { ArmsMeta, Side } from '../src/client/render/arms.ts';
 import { ArmRig, armGeometry } from '../src/client/render/arms.ts';
-import type { Pack } from '../src/client/render/assets.ts';
 import { LIMITS } from '../src/client/render/ik.ts';
 import type { InMeta } from '../src/client/render/cockpit.ts';
 import type { BodyMeta } from '../src/client/render/driver.ts';
 import { bodyGeometry, driverEye, Shoulders } from '../src/client/render/driver.ts';
 import { FULL_LOCK, WheelArms, WheelAxes } from '../src/client/render/steering.ts';
+import { read } from './fixtures/pack.ts';
 
 // The arms of the driver on the turning steering wheel, checked on the meshes that the game draws, from full lock to full lock.
 const RAD = Math.PI / 180;
-const KINDS = { i1: Int8Array, u1: Uint8Array, i2: Int16Array, u2: Uint16Array, u4: Uint32Array, f4: Float32Array } as const;
-function read<M>(file: string): Pack<M> {
-  const raw = readFileSync(new URL(`../public/assets/${file}`, import.meta.url));
-  const b = raw[0] === 0x1f ? gunzipSync(raw) : raw;
-  const buf = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
-  const hl = new DataView(buf).getUint32(4, true);
-  const { meta, ...list } = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, hl))) as { meta: M };
-  const a: Pack<M>['a'] = {};
-  for (const [k, [kind, at, n]] of Object.entries(list as Record<string, [keyof typeof KINDS, number, number]>)) a[k] = new KINDS[kind](buf, 8 + hl + at, n);
-  return { meta, a };
-}
 const cabin = read<InMeta>('cars/pickup_in.bin');
 const body = read<BodyMeta>('cars/driver.bin');
 const pack = read<ArmsMeta & { lods: Record<string, { glove: number; rings: number; ring: number }> }>('guns/arms.bin');
@@ -512,5 +499,92 @@ describe('body of the driver', () => {
     for (let yaw = -150; yaw <= 150; yaw += 10) for (let pitch = -75; pitch <= 60; pitch += 15) far = Math.max(far, driverEye(cabin.meta, yaw * RAD, pitch * RAD, new THREE.Vector3()).distanceTo(v));
     said['eyes when the head turns'] = `move by ${(far * 1000).toFixed(0)} mm at most`;
     expect(far).toBeLessThan(0.3);
+  });
+});
+
+describe('hands on their way from the thighs to the wheel', () => {
+  // The driver has just sat down: 0 = hands on the thighs, 1 = both hold the wheel.
+  const way = (f: (k: number) => void, steps = 40): void => {
+    axes.wheel.rotation.z = 0;
+    for (let i = 0; i <= steps; i++) {
+      arms.reach = i / steps;
+      arms.solve();
+      axes.column.updateMatrixWorld(true);
+      f(i / steps);
+    }
+    arms.reach = 1;
+    turned(0);
+  };
+
+  it('keep the joints within what an arm can do and do not jump', () => {
+    const seen: Record<string, [number, number]> = {};
+    const last: Partial<Record<Side, THREE.Vector3[]>> = {};
+    const lastTurn: Partial<Record<Side, THREE.Quaternion[]>> = {};
+    let far = 0;
+    let twist = 0;
+    way(() => {
+      for (const side of SIDES) {
+        const { pose, now } = arms.arms[side];
+        const turns = [now.hand, ...now.joints].map((q) => q.clone());
+        if (lastTurn[side]) turns.forEach((q, i) => (twist = Math.max(twist, q.angleTo(lastTurn[side]![i]!) / RAD)));
+        lastTurn[side] = turns;
+        for (const k of ['elbow', 'flex', 'side', 'roll'] as const) {
+          const r = (seen[k] ??= [999, -999]);
+          r[0] = Math.min(r[0], pose.ik[k]);
+          r[1] = Math.max(r[1], pose.ik[k]);
+        }
+        const is = [now.wrist.clone(), new THREE.Vector3(pose.ik.ex, pose.ik.ey, pose.ik.ez)];
+        if (last[side]) is.forEach((p, i) => (far = Math.max(far, p.distanceTo(last[side]![i]!))));
+        last[side] = is;
+      }
+    });
+    said['joints on the way to the wheel, degrees'] = `${Object.entries(seen).map(([k, r]) => `${k} ${r[0].toFixed(0)}..${r[1].toFixed(0)}`).join(', ')}; largest step in a fortieth of the way ${(far * 1000).toFixed(0)} mm and ${twist.toFixed(0)} degrees`;
+    for (const k of ['elbow', 'flex', 'side', 'roll'] as const) {
+      expect(seen[k]![0]).toBeGreaterThanOrEqual(LIMITS[k][0]);
+      expect(seen[k]![1]).toBeLessThanOrEqual(LIMITS[k][1]);
+    }
+    expect(far).toBeLessThan(0.04);
+    // Neither the hand nor a finger may snap into place at the end.
+    expect(twist).toBeLessThan(25);
+  });
+
+  it('go round the rim and not through it, and lie on the thighs before', () => {
+    const { rim, tube } = cabin.meta;
+    const m = new THREE.Matrix4();
+    const v = new THREE.Vector3();
+    const shoulders = new Shoulders(body.meta, cabin.meta);
+    turned(0);
+    shoulders.follow(arms.arms);
+    // Thighs only, without the shirt behind them.
+    const all = bent(bodyGeometry(body), shoulders.rows).p;
+    const legs: number[] = [];
+    for (let i = 0; i < all.length; i += 3) if (all[i + 1]! < 1.12 && all[i + 2]! < -0.12) legs.push(all[i]!, all[i + 1]!, all[i + 2]!);
+    let deep = 0;
+    let when = 0;
+    let lap = 1;
+    way((k) => {
+      m.copy(axes.wheel.matrixWorld).invert();
+      for (const side of SIDES) {
+        const { p } = skin(side);
+        for (let i = 0; i < glove; i += 3) {
+          v.fromArray(p, i * 3).applyMatrix4(m);
+          const d = Math.hypot(Math.hypot(v.x, v.y) - rim, v.z) - tube;
+          if (d < deep) [deep, when] = [d, k];
+        }
+        if (k > 0) continue;
+        // Gloves over the thighs: nearest point of the trousers below each point of the glove.
+        for (let i = 0; i < glove; i += 11) {
+          const [x, y, z] = [p[i * 3]!, p[i * 3 + 1]!, p[i * 3 + 2]!];
+          let top = -1;
+          for (let j = 0; j < legs.length; j += 3) if (Math.hypot(legs[j]! - x, legs[j + 2]! - z) < 0.012) top = Math.max(top, legs[j + 1]!);
+          if (top < 0) continue;
+          lap = Math.min(lap, y - top);
+        }
+      }
+    });
+    said['gloves on the way to the wheel'] = `pressed into the rim by ${(-deep * 1000).toFixed(1)} mm at most (${(when * 100).toFixed(0)} % of the way), at rest ${(lap * 1000).toFixed(0)} mm above the thighs`;
+    expect(-deep).toBeLessThan(0.008);
+    expect(lap).toBeGreaterThan(0);
+    expect(lap).toBeLessThan(0.05);
   });
 });

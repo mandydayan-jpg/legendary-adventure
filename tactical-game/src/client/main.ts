@@ -109,6 +109,8 @@ async function boot(): Promise<void> {
   play.start();
   // The first pictures build the shaders and let the eye adapt, so they stay behind the cover.
   for (let i = 0; i < 6; i++) await breathe();
+  engine.post.cut();
+  await breathe();
   bar.style.transform = 'scaleX(1)';
   cover.classList.add('done');
   setTimeout(() => cover.classList.contains('done') && cover.remove(), 700);
