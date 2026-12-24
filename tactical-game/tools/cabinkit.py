@@ -69,8 +69,8 @@ def facing(P, T, to, inwards=False):
     return T[:, ::-1] if s < 0 else T
 
 
-def tunnel(m, F, outline, depth, mat='hard', taper=.0, floor='gap', mirror=False, lods=(0, 1), start=0.0):
-    """Hole into the depth of a frame with walls and a floor."""
+def tunnel(m, F, outline, depth, mat='hard', taper=.0, floor='gap', mirror=False, lods=(0, 1), start=-.0026):
+    """Hole into the depth of a frame with walls and a floor. start: where the walls begin, below the sheet so that nobody sees them from outside."""
     r = np.asarray(outline, float)
     c = r.mean(0)
     rows = [np.column_stack([c + (r - c) * (1 - taper * t), np.full(len(r), start - (depth + start) * t)]) for t in (0, .12, .5, 1)]
@@ -134,7 +134,7 @@ def vent(m, F, w, h, r=.012, slats=4, mirror=False, frame_mat='satin', lean=14):
     o = rect(w, h, r)
     g = Polygon(o)
     panel(m, flat(F), g.difference(g.buffer(-.0038)), frame_mat, (.05, .03), ((.0012, 0, 0, 1.0), (.0004, .0004, 40, 1.0), (0, .0016, 88, .8), (0, .010, 90, .5)), mirror=mirror, drop=-.0026, line=False, lods=(0, 1))
-    tunnel(m, F, rect(w - .0076, h - .0076, r - .0035), .045, 'hard', .10, mirror=mirror, start=.0022)
+    tunnel(m, F, rect(w - .0076, h - .0076, r - .0035), .045, 'hard', .10, mirror=mirror, start=-.0075)
     n = slats
     for i in range(n):
         y = (i + .5) / n * (h - .008) - (h - .008) / 2
@@ -249,7 +249,7 @@ def seat(m, at, w=.52, lean=19.0, high=.62, long=.50, mirror=True, lods=(0, 1), 
     # Shell behind the back.
     q = rect(w * .93, high - .03, .07, 0, high / 2 + .005)
     k = lambda c, d: np.column_stack([np.asarray(c)[:, 0] * (1 - .17 * smooth(high * .52, high * .98, np.asarray(c)[:, 1])), np.asarray(c)[:, 1], np.full(len(c), d)])
-    P, T = loft([k(q, -.055), k(q * [1.0, 1], -.085), k((q - [0, high / 2]) * [.965, .98] + [0, high / 2], -.108), k((q - [0, high / 2]) * [.84, .90] + [0, high / 2], -.121)], True, (False, True))
+    P, T = loft([k(q, -.055), k(q * [1.0, 1], -.085), k((q - [0, high / 2]) * [.965, .98] + [0, high / 2], -.108), k((q - [0, high / 2]) * [.84, .90] + [0, high / 2], -.121)], True, (True, True))
     solid(m, P, outside(P, T), 'hard', 'body', lods, 50, mirror, at=B)
     if head:
         def pillow(P):

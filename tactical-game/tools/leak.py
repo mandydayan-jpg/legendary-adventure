@@ -42,6 +42,8 @@ for k,v in sorted(bad.items(),key=lambda x:-len(x[1])):
     for p in np.round(v*5)/5: g[tuple(p.round(1))]+=1
     print(k,len(v),'at',sorted(g.items(),key=lambda x:-x[1])[:6])
 if '--all' in sys.argv:
+    # Every place, for groups whose name is given after --all or for all of them.
+    w=sys.argv[sys.argv.index('--all')+1:]
     for k,v in bad.items():
-        if k[0] in ('in','in door','wheel'):
-            for p in v[:60]: print(k,p.round(3).tolist())
+        if not w or k[0] in w:
+            print(k,' '.join('(%.2f %.2f %.3f)'%tuple(p) for p in sorted(v,key=lambda p:tuple(np.round(p,1)))[:40]))

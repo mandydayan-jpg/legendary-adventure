@@ -95,10 +95,10 @@ def dashboard(m, D, cab):
     usb = [Polygon(rect(.0150, .0075, .0025, x, tz(.848))) for x in (-.028, .028)]
     panel(m, D, zr(-.158, .158, .968, .800).difference(unary_union([shelf, *usb])), 'hard', (.05, .035), JOINT, **put)
     F = spot(D, 0, (tz(.872) + tz(.950)) / 2)
-    tunnel(m, F, rect(.230, tz(.872) - tz(.950), .014), .095, 'hard', .06, 'hard', start=.001)
+    tunnel(m, F, rect(.230, tz(.872) - tz(.950), .014), .095, 'hard', .06, 'hard')
     for x in (-.028, .028):
         F = spot(D, x, tz(.848))
-        tunnel(m, F, rect(.0150, .0075, .0025), .012, 'satin', .0, lods=(0,), start=.0005)
+        tunnel(m, F, rect(.0150, .0075, .0025), .012, 'satin', .0, lods=(0,))
         icon(m, F @ pose((0, .0125, 0)), 'usb', .010)
     # Passenger side: glove box with its handle.
     glove = zr(.192, .712, 1.052, .812, .024)
@@ -106,7 +106,7 @@ def dashboard(m, D, cab):
     panel(m, D, zr(.1645, XD, 1.080, .790).difference(glove), 'hard', (.06, .04), JOINT, **put)
     panel(m, D, glove.difference(grip), 'hard', (.06, .04), JOINT, drop=-.0012, **put)
     F = spot(D, .452, tz(1.024))
-    tunnel(m, F, rect(.118, .030, .010), .016, 'hard', .10, start=.001)
+    tunnel(m, F, rect(.118, .030, .010), .016, 'hard', .10)
     box(m, (.108, .0165, .009), .004, 'satin', F @ pose((0, .0045, .0005), rx=-14), (0, 1), k=2)
     # Driver's side: light switch, start button, knee panel.
     col = Polygon(ring([(-.37 - .064, tz(1.0801)), (-.37 + .064, tz(1.0801)), (-.37 + .064, tz(.990), .024), (-.37 - .064, tz(.990), .024)], .006))
@@ -209,7 +209,7 @@ def console(m):
         F = spot(fn, y, 0, y=up)
         P, T = lathe([(-.004, .0425), (.0022, .0420), (.0030, .0402), (.0016, .0380), (-.006, .0372)], 44, 'z')
         solid(m, P, facing(P, T, (0, 0, 1)), 'satin', 'body', (0, 1), 40, at=F)
-        tunnel(m, F, circle(0, 0, .0372, 32), .068, 'hard', .10, 'rubber')
+        tunnel(m, F, circle(0, 0, .0372, 32), .068, 'hard', .10, 'rubber', start=-.0055)
         for a in (0, 120, 240):
             w = np.radians(a + 90)
             box(m, (.016, .010, .006), .0025, 'rubber', F @ pose((np.cos(w) * .0355, np.sin(w) * .0355, -.016), rz=a), (0,), k=1)
@@ -357,7 +357,7 @@ def wheel(m):
     icon(m, W @ pose((0, -.012, .0042)), 'horn', .021)
     c = out.mean(0)
     rows = [np.column_stack([c + (out - c) * k, np.full(len(out), z)]) for k, z in ((.985, -.016), (1.01, -.022), (1.0, -.034), (.80, -.050), (.56, -.058), (.50, -.074))]
-    P, T = loft(rows, True, (False, True))
+    P, T = loft(rows, True, (True, True))
     solid(m, move(P, W), outside(P, T), 'hard', 'body', (0, 1), 50)
     m.into = {}
 
@@ -418,7 +418,7 @@ def door_card(m, sk, edge, arm, y_handle, speaker, switches):
     solid(m, P, facing(P, T, (0, 0, 1)), 'hard', 'body', (0, 1), 40, True, at=F)
     # Handle in its hollow.
     F = spot(fn, y_handle, 1.022)
-    tunnel(m, F, rect(.128, .046, .018), .024, 'hard', .14, mirror=True, start=.002)
+    tunnel(m, F, rect(.128, .046, .018), .024, 'hard', .14, mirror=True, start=-.0070)
     prof = ring([(-.004, -.0085, .003), (.004, -.0085, .003), (.004, .0085, .003), (-.004, .0085, .003)], .003)
     s = np.linspace(-1, 1, 11)
     P, T = sweep(np.column_stack([s * .050, 0 * s, -.004 - .012 * np.abs(s) ** 3]), prof[:, ::-1], up=(0, 0, 1), scale=1 - .25 * s ** 4)
@@ -496,9 +496,11 @@ def linings(m, e):
         h = Polygon(S(cars._dense(ring(e['panes'][k]), .12)))
         m.left = dict(body='door') if k == 'front' else {}
         part = whole.intersection(Polygon([(a, 0), (b, 0), (b, 3), (a, 3)]))
-        panel(m, sk, part.difference(h), 'hard', (.12, .10), None, flip=True, drop=-.038, **put)
+        panel(m, sk, part.difference(h.buffer(-.0012)), 'hard', (.12, .10), None, flip=True, drop=-.038, **put)
         band(m, sk, h, [(.0005, .008, 1), (.0005, .038, 1)], 'hard', hard=False)
-        panel(m, sk, h.buffer(.001).difference(h.buffer(-.0095)), 'rubber', (.12, .05), None, flip=True, drop=-.0085, **put)
+        # Its lower lip stands higher than the one outside, the driver looks down on it.
+        lip = h.buffer(.001).difference(h.buffer(-.0125 if k == 'front' else -.0170)).union(h.buffer(.001).intersection(Polygon([(-9, 0), (30, 0), (30, 1.2115), (-9, 1.2115)])))
+        panel(m, sk, lip, 'rubber', (.12, .05), None, flip=True, drop=-.0085, **put)
         m.left = {}
         # Rubber seal on the edge of the opening, and the lining that ends below it.
         way = unary_union([e['doors'][k == 'rear'], part]).buffer(.005).buffer(-.005)
@@ -511,7 +513,8 @@ def linings(m, e):
         rim = way.difference(way.buffer(-.021)).intersection(Polygon([(-9, 1.12), (30, 1.12), (30, 3), (-9, 3)]))
         panel(m, sk, rim, 'pillar', (.10, .06), None, flip=True, drop=-dp, **put)
     # Printed border of the windscreen from inside.
-    panel(m, cab.S, e['screen'].buffer(.010).intersection(Polygon([(0, 0), (9, 0), (9, 9), (0, 9)])).difference(e['clear']), 'gap', (.10, .06), None, mid=0.0, flip=False, drop=-.0070, **put)
+    clear = unary_union([e['clear'], shapely.transform(e['clear'], lambda q: q * [-1, 1])]).buffer(1e-6).buffer(-.005)
+    panel(m, cab.S, e['screen'].buffer(.010).intersection(Polygon([(0, 0), (9, 0), (9, 9), (0, 9)])).difference(clear), 'gap', (.10, .06), None, mid=0.0, flip=False, drop=-.0070, **put)
     # Pillar between the doors.
     c = (e['split'] - .003)
 
@@ -538,6 +541,10 @@ def linings(m, e):
     bk = Polygon(np.concatenate([[(0, 1.10)], np.stack([cab.xb(zz), zz], 1), np.stack([xx, 1.742 - cab.sag_back(xx)], 1)]))
     panel(m, cab.B, bk.difference(e['window']), 'pillar', (.12, .10), None, mid=0.0, flip=True, drop=-dp, **put)
     win = shapely.transform(e['window'], lambda q: q)
+    # Printed border of the rear window from inside.
+    both = unary_union([win, shapely.transform(win, lambda q: q * [-1, 1])]).buffer(1e-6)
+    half = Polygon([(0, 0), (9, 0), (9, 9), (0, 9)])
+    panel(m, cab.B, both.buffer(.008).difference(both.buffer(-.030)).intersection(half), 'gap', (.10, .10), None, mid=0.0, flip=True, drop=-.0095, **put)
     r = np.asarray(win.exterior.coords)[:-1]
     r = cars._dense(r, .12)
     P, nn, _ = lift(cab.B, r)
@@ -562,6 +569,11 @@ def linings(m, e):
         P, T = sweep(np.column_stack([s[1:5] - .098 - k * .013, y[1:5], np.full(4, .5365)]), [(-.0032, 0), (-.002, .0016), (.002, .0016), (.0032, 0)])
         solid(m, P, T, 'rubber', 'body', (0,), 40, True)
     panel(m, lambda a: np.column_stack([np.full(len(a), .776), a]), Polygon([(.792, .505), (1.03, .505), (1.03, 1.14), (.792, 1.14)]), 'carpet', (.1, .1), None, flip=True, **put)
+    # Foot of the front pillar: closes the way from the foot room to the door.
+    z = np.linspace(.505, 1.14, 9)
+    c = card_on(sk)(np.column_stack([np.full(9, .795), z]))[:, 0] - .005
+    P, T = loft([np.column_stack([np.full(9, .775), np.full(9, .792), z]), np.column_stack([np.maximum(c, .778), np.full(9, .797), z])], False)
+    solid(m, P, facing(P, T, (.6, -1.0, .9)), 'hard', 'body', (0, 1), 50, True)
     # Rubber mats.
     for x, y, w, l in ((.37, .45, .43, .56), (.37, -.55, .40, .36)):
         def bend(P):
@@ -608,7 +620,7 @@ def overhead(m, e):
     nn = unit(unit(EYE - M) + unit(back - M))
     F = frame(M, nn)
     o = Polygon(ring([(-.122, -.026, .022), (.122, -.026, .022), (.126, .030, .030), (-.126, .030, .030)], .004))
-    P, T = loft([np.column_stack([np.asarray(o.exterior.coords)[:-1] * k, np.full(len(o.exterior.coords) - 1, z)]) for k, z in ((.985, .0010), (1.02, -.0015), (1.03, -.006), (.99, -.016), (.84, -.026), (.45, -.031))], True, (False, True))
+    P, T = loft([np.column_stack([np.asarray(o.exterior.coords)[:-1] * k, np.full(len(o.exterior.coords) - 1, z)]) for k, z in ((.970, -.0030), (.985, .0010), (1.02, -.0015), (1.03, -.006), (.99, -.016), (.84, -.026), (.45, -.031))], True, (False, True))
     solid(m, P, outside(P, T), 'hard', 'body', (0, 1), 55, at=F)
     panel(m, flat(F), o.buffer(-.0015), 'mirror', (.05, .05), None, mirror=False, line=False, lods=(0, 1), uv=lambda q, p: q)
     p, n, _ = lift(cab.S, np.array([[.0, 1.692]]))

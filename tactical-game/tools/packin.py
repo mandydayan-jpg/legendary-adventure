@@ -64,6 +64,40 @@ class Cabin:
         return p, n
 
 
+def panes(name):
+    """Windows as flat pieces in the axes of the game, for reflections inside: plane, edges at the lower and at the upper end, heights.
+    Panes at the side are given for the right half of the car, their edges lie along the car, the others across."""
+    z, out = np.load(f'{SRC}/{name}_raw.npz'), []
+    P, T, K, base = [], [], [], 0
+    for k in ('glass0', 'dglass0'):
+        P.append(game(z[f'{k}_p']))
+        T.append(z[f'{k}_t'] + base)
+        K.append(z[f'{k}_m'][z[f'{k}_t'][:, 0]])
+        base += len(P[-1])
+    P, T, K = np.concatenate(P), np.concatenate(T), np.concatenate(K)
+    c = P[T].mean(1)
+    back = c[:, 2] > .97
+    for part, side in ((K == M['screen'], 0), ((K == M['pane']) & (c[:, 0] > 0), 1), ((K == M['glass']) & (c[:, 0] > .3) & ~back, 1), ((K == M['glass']) & back & (c[:, 2] < 1.4), 0)):
+        q = np.unique(P[np.unique(T[part])].round(4), axis=0)
+        m = q.mean(0)
+        n = np.linalg.svd(q - m)[2][2]
+        n *= np.sign(n @ (m - [0, 1.3, 0]))
+        u = q[:, 2] if side else np.abs(q[:, 0])
+        lo, hi = q[:, 1].min(), q[:, 1].max()
+        f = (q[:, 1] - lo) / (hi - lo)
+        edge = []
+        for sg in (-1, 1):
+            # Outermost points at seven heights, a straight line through them.
+            e = [(t, (u[np.abs(f - t) < .08] * sg).max()) for t in np.linspace(.08, .92, 7) if (np.abs(f - t) < .08).any()]
+            a, b = np.polyfit(*np.array(e).T, 1)
+            edge.append([sg * b, sg * (a + b)])
+        if not side:
+            edge[0] = [-1, -1]
+        out.append(dict(side=side, plane=[*n, float(n @ m)], edge=[*edge[0], *edge[1]], y=[float(lo), float(hi)], off=float(np.abs((q - m) @ n).max())))
+        print('  window', side, 'plane', n.round(3).tolist(), 'edges', np.round(edge, 3).tolist(), 'heights', round(float(lo), 3), round(float(hi), 3), 'bend', round(out[-1].pop('off') * 1000), 'mm')
+    return [{k: [round(float(x), 4) for x in v] if isinstance(v, list) else v for k, v in p.items()} for p in out]
+
+
 def dirs(n):
     i = np.arange(n) + .5
     r, t = np.sqrt(i / n), i * 2.39996
@@ -194,7 +228,7 @@ def pack(name):
         f = axes @ f
         return [round(float(x), 5) for x in np.vstack([f, [0, 0, 0, 1]]).T.ravel()]
     meta = dict(name=name, eye=to(info['eye']), hub=to(info['hub']), lean=info['lean'], rim=info['rim'], tube=info['tube'], cluster=mat(info['cluster']), display=mat(info['display']), gate=mat(info['gate']), mirror=mat(info['mirror']), pivot=to(info['pivot']),
-                icons=info['icons'], mats=info['mats'], hold=[[round(float(x), 4) for x in r[[0, 1, 4, 5, 3, 2]]] for r in a], parts=parts)
+                icons=info['icons'], mats=info['mats'], hold=[[round(float(x), 4) for x in r[[0, 1, 4, 5, 3, 2]]] for r in a], panes=panes(name), parts=parts)
     container(f'{DST}/{name}_in.bin', out, meta)
     print(name, 'inside packed', round(time.time() - t0), 's', os.path.getsize(f'{DST}/{name}_in.bin') // 1024, 'KB', flush=True)
 
