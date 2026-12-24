@@ -15,8 +15,12 @@ from cabinkit import *
 from carparts import band
 
 # Eye of the driver, middle of the steering wheel, how far its top leans away, radius of the rim and thickness of the grip.
-EYE = np.array([-.37, .010, 1.545])
-HUB, LEAN, RIM_R, TUBE = np.array([-.37, .445, 1.170]), 25.0, .186, .0155
+# The eye is that of a man of 1.80 m who leans on the seat back with his feet on the pedals, see seated.py. The seat of the driver stands further forward and lower.
+EYE = np.array([-.37, -.024, 1.573])
+HUB, LEAN, RIM_R, TUBE = np.array([-.37, .388, 1.208]), 25.0, .186, .0155
+SEAT, SEAT_L = (.37, -.150, .848), (-.37, -.037, .823)
+# The camera of the driver stands a little behind and above the eye, so that both hands and the mirrors are in the picture. The head turns about the neck.
+LOOK, NECK = EYE + [0, -.060, .020], EYE + [0, -.101, -.144]
 # Instruments: middle of the opening and half of its size.
 BIN = dict(x=-.37, z=1.176, a=.192, b=.088, e=4.2)
 
@@ -282,6 +286,8 @@ def column(m):
     rows = []
     for y, z, a, b in ((.500, 1.143, .042, .036), (.512, 1.137, .050, .041), (.530, 1.128, .055, .044), (.575, 1.098, .060, .045), (.625, 1.058, .061, .040), (.700, 1.028, .060, .040)):
         q = egg(a, b, 3.0, 40)
+        # Its front end follows the wheel, the other end stays in the dashboard.
+        y, z = np.array([y, z]) + (HUB[1:] - [.445, 1.170]) * float(smooth(.700, .500, y))
         rows.append(np.column_stack([HUB[0] + q[:, 0], y + q[:, 1] * .20, z + q[:, 1]]))
     P, T = loft(rows, True, (True, False))
     solid(m, P, facing(P, T, (HUB[0], .45, 1.6)) if False else outside(P, T), 'hard', 'body', (0, 1), 50)
@@ -624,7 +630,7 @@ def overhead(m, e):
     # Inside mirror: stands so that the driver looks through the middle of the rear window.
     M = np.array([0, .432, 1.618])
     back = np.array([0, -1.03, 1.455])
-    nn = unit(unit(EYE - M) + unit(back - M))
+    nn = unit(unit(LOOK - M) + unit(back - M))
     F = frame(M, nn)
     o = Polygon(ring([(-.122, -.026, .022), (.122, -.026, .022), (.126, .030, .030), (-.126, .030, .030)], .004))
     P, T = loft([np.column_stack([np.asarray(o.exterior.coords)[:-1] * k, np.full(len(o.exterior.coords) - 1, z)]) for k, z in ((.970, -.0030), (.985, .0010), (1.02, -.0015), (1.03, -.006), (.99, -.016), (.84, -.026), (.45, -.031))], True, (False, True))
@@ -652,7 +658,8 @@ def pickup():
     column(m)
     wheel(m)
     pedals(m)
-    seat(m, (.37, -.150, .848))
+    seat(m, SEAT, mirror=False)
+    seat(m, SEAT_L, mirror=False)
     for x in (-.455, 0, .455):
         seat(m, (x, -.800, .850), .452, 13, .50, .46, mirror=False, base=False, step=.036)
     box(m, (1.36, .40, .28), .03, 'hard', pose((0, -.60, .645)), (0, 1), k=2)
@@ -668,7 +675,7 @@ def pickup():
     door_card(m, sk, dr, (-.800, -.240), -.262, (-.40, .640, .060), ((True, ((-.320, .032, 'window'),)),))
     G = np.eye(4)
     car = lambda F: [round(float(v), 5) for v in F[:3, :4].ravel()]
-    info = dict(name='pickup', eye=EYE.tolist(), hub=HUB.tolist(), lean=LEAN, rim=RIM_R, tube=TUBE, cluster=car(dial), display=car(show), gate=car(gate), mirror=car(glass), pivot=(gate @ pose((0, 0, -.055)))[:3, 3].round(5).tolist(), icons=ICONS, mats=CMATS)
+    info = dict(name='pickup', eye=EYE.tolist(), look=LOOK.tolist(), neck=NECK.tolist(), hub=HUB.tolist(), lean=LEAN, rim=RIM_R, tube=TUBE, cluster=car(dial), display=car(show), gate=car(gate), mirror=car(glass), pivot=(gate @ pose((0, 0, -.055)))[:3, 3].round(5).tolist(), icons=ICONS, mats=CMATS)
     m.outer = outer
     return m, info
 

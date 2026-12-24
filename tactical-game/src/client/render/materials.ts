@@ -53,6 +53,17 @@ vec4 partLight(vec3 N) {
   vec3 w = N * N;
   return vec4(w.x * uProbe[N.x > 0. ? 0 : 1] + w.y * uProbe[N.y > 0. ? 2 : 3] + w.z * uProbe[N.z > 0. ? 4 : 5], 1.);
 }
+#elif defined(SHARES)
+// Inside of a vehicle: share of the light on each of its sides that comes through the windows to this place, and some that is everywhere.
+uniform vec3 uSide[6];
+uniform float uEvery;
+in vec4 aIn0;
+in vec4 aIn1;
+vec4 partLight(vec3 N) {
+  vec4 a = aIn0 * aIn0 + uEvery / 6.;
+  vec2 b = aIn1.xy * aIn1.xy + uEvery / 6.;
+  return vec4(a.x * uSide[0] + a.y * uSide[1] + a.z * uSide[2] + a.w * uSide[3] + b.x * uSide[4] + b.y * uSide[5], 1.);
+}
 #else
 in vec4 aL0;
 in vec4 aL1;
@@ -65,7 +76,7 @@ vec4 partLight(vec3 N) {
 #if defined(USE_INSTANCING)
 #define WORLD (modelMatrix * instanceMatrix)
 #define TURN(n) normalize(mat3(modelMatrix) * (mat3(instanceMatrix) * (n)))
-#elif defined(PROBE)
+#elif defined(PROBE) || defined(SHARES)
 #define WORLD modelMatrix
 #define TURN(n) normalize(mat3(modelMatrix) * (n))
 #else
@@ -73,7 +84,7 @@ vec4 partLight(vec3 N) {
 #define TURN(n) (n)
 #endif
 `;
-export type LightMode = 'BAKED' | 'OPEN_AIR' | 'PROBE';
+export type LightMode = 'BAKED' | 'OPEN_AIR' | 'PROBE' | 'SHARES';
 const modeDef = (m: LightMode): Record<string, string> => (m === 'BAKED' ? {} : { [m]: '1' });
 
 const DRIFT = /* glsl */ `
@@ -563,9 +574,9 @@ void main() {
   /**
    * Weapons, equipment and arms with a texture set of their own: colour, relief with roughness, and metal, occlusion, cloth.
    * view: in front of the eye, with its own projection and squeezed into the first part of the depth range. bones: skinned with that many bones.
-   * cabin: inside of a vehicle that has a shadow map of its own.
+   * cabin: inside of a vehicle that has a shadow map of its own. cloth: millimetres of cloth across the picture, otherwise that of the arms.
    */
-  gear(t: GearTextures, o: { view?: ViewUniforms; cabin?: CabinUniforms; bones?: number; mode?: LightMode }, own: Record<string, THREE.IUniform> = {}): THREE.ShaderMaterial {
+  gear(t: GearTextures, o: { view?: ViewUniforms; cabin?: CabinUniforms; bones?: number; mode?: LightMode; cloth?: number }, own: Record<string, THREE.IUniform> = {}): THREE.ShaderMaterial {
     const defines: Record<string, string> = { ...modeDef(o.mode ?? 'PROBE') };
     if (o.cabin) {
       defines.CABIN = defines.OWN_SHADOW = '1';
@@ -575,6 +586,7 @@ void main() {
     if (o.view) defines.VIEW = '1';
     if (o.view?.uOwnS.value) defines.OWN_SHADOW = '1';
     if (o.bones) defines.BONES = String(o.bones);
+    if (o.cloth) defines.CLOTH_MM = o.cloth.toFixed(1);
     return this.lit(
       GEAR_VERTEX,
       /* glsl */ `
@@ -608,8 +620,12 @@ void main() {
   // Green follows the upward direction of the picture.
   n.y = 1. - n.y;
 #ifdef BONES
+#ifdef CLOTH_MM
+  vec2 mm = vUv * CLOTH_MM;
+#else
   // Threads. The glove and the sleeve lie in the picture at different scales.
   vec2 mm = vUv * (vUv.y < .64 ? vec2(347.) : vec2(500., 890.));
+#endif
   vec3 th = texture(uWeave, mm / 11.).xyz;
   n.xy += (th.xy - .5) * .62 * m.b;
   c *= 1. + (th.z - .5) * .5 * m.b;

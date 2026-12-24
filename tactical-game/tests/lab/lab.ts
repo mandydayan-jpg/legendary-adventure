@@ -1,6 +1,6 @@
 // Viewer for the level, used for screenshots: ?cam=x,y,z,yaw,pitch&hour=15.5&wx=CLEAR&wet=0&tier=2&fov=65
 // Vehicles: &car=pickup:x,z,degrees,PAINT,dust,steer;... and &old=1 for those of the first village
-// In the first vehicle: &drive=yaw,pitch of the view, degrees to the left and up &eye=x,y,z shifts the eye &wheel=degrees to the left &door=degrees
+// In the first vehicle: &drive=yaw,pitch of the driver's view, degrees to the left and up &eye=x,y,z shifts his eye &hands=0 without him &wheel=degrees to the left &door=degrees
 //   &speed=km/h&rpm=&gear=P|R|N|D&lamps=low,door,...&dome=0..1&near=metres
 // With a weapon in the hands: &gun=M4&sight=EOTECH&ads=0..1&walk=0..1
 import '@fontsource/ibm-plex-sans-hebrew/latin-500.css';
@@ -15,11 +15,10 @@ import type { Cockpit } from '../../src/client/render/cockpit.ts';
 import { Cabins } from '../../src/client/render/cockpit.ts';
 import type { Gear } from '../../src/client/render/dials.ts';
 import { plan } from '../../src/client/render/dials.ts';
-import { DriverArms } from '../../src/client/render/driver.ts';
+import { Driver, driverEye, loadBody } from '../../src/client/render/driver.ts';
 import { Engine } from '../../src/client/render/engine.ts';
 import type { Tier } from '../../src/client/render/quality.ts';
 import { QUALITY } from '../../src/client/render/quality.ts';
-import { UPPER_ARM } from '../../src/client/render/steering.ts';
 import { ViewModel } from '../../src/client/render/viewmodel.ts';
 import type { SightId, WeaponId } from '../../src/shared/arsenal.ts';
 import type { Weather } from '../../src/shared/sky.ts';
@@ -51,7 +50,7 @@ e.load('/assets/level/', () => {}, village.outside, q.has('old') ? [] : OLD_VEHI
     await cars.add({ model, x: Number(cx), z: Number(cz), yaw: (Number(deg) * Math.PI) / 180, paint: (paint || 'WHITE') as PaintName, dust: Number(dust || 1), steer: Number(steer || 0) });
   }
   let cab: Cockpit | null = null;
-  let hands: DriverArms | null = null;
+  let driver: Driver | null = null;
   const drive = q.get('drive')?.split(',').map(Number);
   if (drive || q.has('cab')) {
     const car = cars.list[0]!;
@@ -60,14 +59,14 @@ e.load('/assets/level/', () => {}, village.outside, q.has('old') ? [] : OLD_VEHI
     car.open = (num('door', 0) * Math.PI) / 180;
     cab.openDoor(car.open);
     cab.steer((num('wheel', 0) * Math.PI) / 180);
-    if (num('hands', 1)) hands = new DriverArms(e, cab, await new Armoury(e.r, new Loader('/assets/guns/'), e.q.tier < 2, 8).arms(UPPER_ARM));
+    if (num('hands', 1)) driver = new Driver(e, cab, await new Armoury(e.r, new Loader('/assets/guns/'), e.q.tier < 2, 8).arms(), await loadBody(e, new Loader('/assets/cars/')));
     cab.dome = num('dome', 0);
     const heading = (-car.o.yaw * 180) / Math.PI;
     cab.readings = { ...cab.readings, hour: e.hour, heading, speed: num('speed', 0), rpm: num('rpm', 780), gear: (q.get('gear') ?? 'P') as Gear, lamps: Object.fromEntries((q.get('lamps') ?? 'brake').split(',').map((n) => [n, true])) };
     if (drive) {
       const [dx, dy, dz] = (q.get('eye') ?? '0,0,0').split(',').map(Number) as [number, number, number];
-      const [ex, ey, ez] = cab.meta.eye;
-      e.camera.position.set(ex + dx, ey + dy, ez + dz).applyMatrix4(car.group.matrixWorld);
+      driverEye(cab.meta, (drive[0]! * Math.PI) / 180, (drive[1]! * Math.PI) / 180, e.camera.position);
+      e.camera.position.add(new THREE.Vector3(dx, dy, dz)).applyMatrix4(car.group.matrixWorld);
       const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler((drive[1]! * Math.PI) / 180, (drive[0]! * Math.PI) / 180, 0, 'YXZ'));
       e.camera.quaternion.setFromRotationMatrix(car.group.matrixWorld).multiply(turn);
       e.camera.near = num('near', 0.035);
@@ -101,7 +100,7 @@ e.load('/assets/level/', () => {}, village.outside, q.has('old') ? [] : OLD_VEHI
     }
     cars.update();
     cab?.update(0.5);
-    hands?.update();
+    driver?.update();
     e.render(0.5);
   }
   // Read at once, the browser takes ten seconds for a picture of the page when it draws in software.

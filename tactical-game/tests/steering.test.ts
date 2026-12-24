@@ -6,8 +6,10 @@ import type { ArmsMeta, Side } from '../src/client/render/arms.ts';
 import { ArmRig, armGeometry } from '../src/client/render/arms.ts';
 import type { Pack } from '../src/client/render/assets.ts';
 import { LIMITS } from '../src/client/render/ik.ts';
-import type { WheelMeta } from '../src/client/render/steering.ts';
-import { FULL_LOCK, UPPER_ARM, WheelArms, WheelAxes } from '../src/client/render/steering.ts';
+import type { InMeta } from '../src/client/render/cockpit.ts';
+import type { BodyMeta } from '../src/client/render/driver.ts';
+import { bodyGeometry, driverEye, Shoulders } from '../src/client/render/driver.ts';
+import { FULL_LOCK, WheelArms, WheelAxes } from '../src/client/render/steering.ts';
 
 // The arms of the driver on the turning steering wheel, checked on the meshes that the game draws, from full lock to full lock.
 const RAD = Math.PI / 180;
@@ -22,10 +24,11 @@ function read<M>(file: string): Pack<M> {
   for (const [k, [kind, at, n]] of Object.entries(list as Record<string, [keyof typeof KINDS, number, number]>)) a[k] = new KINDS[kind](buf, 8 + hl + at, n);
   return { meta, a };
 }
-const cabin = read<WheelMeta>('cars/pickup_in.bin');
+const cabin = read<InMeta>('cars/pickup_in.bin');
+const body = read<BodyMeta>('cars/driver.bin');
 const pack = read<ArmsMeta & { lods: Record<string, { glove: number; rings: number; ring: number }> }>('guns/arms.bin');
 const axes = new WheelAxes(cabin.meta);
-const rigs = { L: new ArmRig(pack.meta.rig, 'L', UPPER_ARM), R: new ArmRig(pack.meta.rig, 'R', UPPER_ARM) };
+const rigs = { L: new ArmRig(pack.meta.rig, 'L'), R: new ArmRig(pack.meta.rig, 'R') };
 const arms = new WheelArms(axes, cabin.meta, rigs);
 const SIDES = ['L', 'R'] as const;
 const full = Math.round(FULL_LOCK / RAD);
@@ -132,11 +135,10 @@ describe('hands on the steering wheel', () => {
 
 // ------------------------------------------------------------------ the meshes
 const { glove, rings, ring } = pack.meta.lods[0 as unknown as string]!;
-const geo = { L: armGeometry(pack, 0, 'L', UPPER_ARM), R: armGeometry(pack, 0, 'R', UPPER_ARM) };
+const geo = { L: armGeometry(pack, 0, 'L'), R: armGeometry(pack, 0, 'R') };
+const skin = (side: Side): { p: Float32Array; n: Float32Array } => bent(geo[side], arms.arms[side].pose.rows);
 /** The same as `bend` in the shader. */
-function skin(side: Side): { p: Float32Array; n: Float32Array } {
-  const g = geo[side];
-  const { rows } = arms.arms[side].pose;
+function bent(g: THREE.BufferGeometry, rows: Float32Array): { p: Float32Array; n: Float32Array } {
   const [pos, nor, joint, weight] = ['position', 'normal', 'aJoint', 'aWeight'].map((k) => g.getAttribute(k) as THREE.BufferAttribute) as [THREE.BufferAttribute, THREE.BufferAttribute, THREE.BufferAttribute, THREE.BufferAttribute];
   const p = new Float32Array(pos.count * 3);
   const n = new Float32Array(pos.count * 3);
@@ -179,14 +181,18 @@ class Near {
   private key(x: number, y: number, z: number): number {
     return ((x + 512) * 1024 + (y + 512)) * 1024 + (z + 512);
   }
-  add(g: string, step: number, keep: (x: number, y: number, z: number) => boolean): this {
+  /** what: only the materials for which it says so. */
+  add(g: string, step: number, keep: (x: number, y: number, z: number) => boolean, what: (mat: string) => boolean = () => true): this {
     const p = cabin.a[`${g}_p`]!;
     const idx = cabin.a[`${g}_i`]!;
     const U = 4 / 32767;
     const v = [0, 0, 0].map(() => new THREE.Vector3());
     const e1 = new THREE.Vector3();
     const e2 = new THREE.Vector3();
+    const mat = cabin.a[`${g}_n`]!;
+    const on = cabin.meta.mats.map(what);
     for (let t = 0; t < idx.length; t += 3) {
+      if (!on[mat[idx[t]! * 4 + 3]!]) continue;
       v.forEach((q, k) => q.set(p[idx[t + k]! * 4]! * U, p[idx[t + k]! * 4 + 1]! * U, p[idx[t + k]! * 4 + 2]! * U));
       const [a, b, c] = v as [THREE.Vector3, THREE.Vector3, THREE.Vector3];
       if (!keep(a.x, a.y, a.z) && !keep(b.x, b.y, b.z) && !keep(c.x, c.y, c.z)) continue;
@@ -214,6 +220,23 @@ class Near {
     }
     return Math.sqrt(best);
   }
+}
+
+/** Materials of the seats and of what carries the feet. The driver may touch them. */
+const SEAT = new Set(['fabric', 'bolster', 'belt', 'stitch']);
+const FLOOR = new Set(['rubber', 'mat', 'carpet']);
+/** Triangles of the cabin with these materials for which a corner is wanted: nine numbers each. */
+function faces(g: string, keep: (x: number, y: number, z: number) => boolean, what: (mat: string) => boolean): number[][] {
+  const p = cabin.a[`${g}_p`]!;
+  const idx = cabin.a[`${g}_i`]!;
+  const n = cabin.a[`${g}_n`]!;
+  const out: number[][] = [];
+  for (let t = 0; t < idx.length; t += 3) {
+    if (!what(cabin.meta.mats[n[idx[t]! * 4 + 3]!]!)) continue;
+    const q = [0, 1, 2].flatMap((k) => [0, 1, 2].map((c) => (p[idx[t + k]! * 4 + c]! * 4) / 32767));
+    if ([0, 3, 6].some((k) => keep(q[k]!, q[k + 1]!, q[k + 2]!))) out.push(q);
+  }
+  return out;
 }
 
 describe('gloves and sleeves on the steering wheel', () => {
@@ -330,9 +353,11 @@ describe('gloves and sleeves on the steering wheel', () => {
     const [hx, hy, hz] = cabin.meta.hub;
     const keep = (x: number, y: number, z: number): boolean => Math.abs(x - hx) < 0.62 && Math.abs(y - hy) < 0.6 && z - hz > -0.4 && z - hz < 0.65;
     const cell = 0.03;
-    const still = new Near(cell).add('body0', 0.006, keep).add('door0', 0.006, keep).add('lever0', 0.006, keep);
+    const still = new Near(cell).add('body0', 0.006, keep, (m) => !SEAT.has(m)).add('door0', 0.006, keep).add('lever0', 0.006, keep);
+    const seat = new Near(cell).add('body0', 0.006, keep, (m) => SEAT.has(m));
     let hand = 1;
     let cloth = 1;
+    let lean = 1;
     // Steps of 5 degrees move a hand by 17 mm at most, so nothing can jump over a surface unseen while the free space is larger than that.
     each(5, (_, side) => {
       const { p } = skin(side);
@@ -341,13 +366,18 @@ describe('gloves and sleeves on the steering wheel', () => {
         if (!keep(x, y, z)) continue;
         const d = still.to(x, y, z);
         if (i < glove) hand = Math.min(hand, d);
-        else cloth = Math.min(cloth, d);
+        else {
+          cloth = Math.min(cloth, d);
+          lean = Math.min(lean, seat.to(x, y, z));
+        }
       }
     });
     const say = (d: number): string => (d >= cell ? `more than ${cell * 1000}` : (d * 1000).toFixed(1));
-    said['free space to dashboard, door, stalks and lever'] = `gloves ${say(hand)} mm, sleeves ${say(cloth)} mm`;
+    said['free space to dashboard, door, stalks and lever'] = `gloves ${say(hand)} mm, sleeves ${say(cloth)} mm; sleeves to the seat behind them ${say(lean)} mm`;
     expect(hand).toBeGreaterThan(0.017);
     expect(cloth).toBeGreaterThan(0.017);
+    // Between two steps an upper arm moves by a few millimetres next to the seat.
+    expect(lean).toBeGreaterThan(0.004);
   });
 
   it('the hands close round the rim without going into it', () => {
@@ -385,5 +415,102 @@ describe('gloves and sleeves on the steering wheel', () => {
     expect(least).toBeGreaterThan(150);
     expect(-deep).toBeLessThan(0.0045);
     expect(sleeve).toBeGreaterThan(0.01);
+  });
+});
+
+describe('body of the driver', () => {
+  const shoulders = new Shoulders(body.meta, cabin.meta);
+  const g = bodyGeometry(body);
+
+  it('shoulders of the shirt go along with the upper arms', () => {
+    const m = new THREE.Matrix4();
+    const p = new THREE.Vector3();
+    const q = new THREE.Vector3();
+    let still = 0;
+    let far = 0;
+    each(5, (deg, side) => {
+      const { ik } = arms.arms[side].pose;
+      // The shoulder joint itself stays, the elbow swings. With the wheel straight nothing has moved: tools/seated.py sewed them in this place.
+      shoulders.moved(side, arms.arms[side].pose, m);
+      still = Math.max(still, p.set(ik.sx, ik.sy, ik.sz).applyMatrix4(m).distanceTo(q.set(ik.sx, ik.sy, ik.sz)));
+      p.set(ik.ex, ik.ey, ik.ez);
+      if (deg === 0) expect(p.clone().applyMatrix4(m).distanceTo(p)).toBeLessThan(0.0015);
+      far = Math.max(far, q.copy(p).applyMatrix4(m.invert()).distanceTo(p));
+    });
+    said['shoulder joint of the shirt against that of the arm'] = `${(still * 1000).toFixed(2)} mm, elbow swings by ${(far * 1000).toFixed(0)} mm`;
+    expect(still).toBeLessThan(0.0015);
+  });
+
+  it('keeps clear of the wheel, the dashboard, the stalks and the gear lever', () => {
+    const all = (): boolean => true;
+    const cell = 0.03;
+    const still = new Near(cell).add('body0', 0.006, (_x, y, z) => z < 0.05 && y > 0.48, (m) => !SEAT.has(m) && !FLOOR.has(m)).add('door0', 0.006, all).add('lever0', 0.006, all);
+    const wheel = new Near(cell).add('sw0', 0.005, all);
+    let room = 1;
+    let rim = 1;
+    const back = new THREE.Matrix4();
+    const v = new THREE.Vector3();
+    for (let deg = -full; deg <= full; deg += 10) {
+      turned(deg);
+      shoulders.follow(arms.arms);
+      const { p } = bent(g, shoulders.rows);
+      back.copy(axes.wheel.matrixWorld).invert();
+      for (let i = 0; i < p.length; i += 3) {
+        room = Math.min(room, still.to(p[i]!, p[i + 1]!, p[i + 2]!));
+        v.set(p[i]!, p[i + 1]!, p[i + 2]!).applyMatrix4(back);
+        rim = Math.min(rim, wheel.to(v.x, v.y, v.z));
+      }
+    }
+    const say = (d: number): string => (d >= cell ? `more than ${cell * 1000}` : (d * 1000).toFixed(1));
+    said['free space of the body'] = `to the steering wheel ${say(rim)} mm, to dashboard, console, door and lever ${say(room)} mm`;
+    expect(rim).toBeGreaterThan(0.01);
+    expect(room).toBeGreaterThan(0.002);
+  });
+
+  it('both feet rest on the pedal, the foot rest and the mat without going into them', () => {
+    turned(0);
+    shoulders.follow(arms.arms);
+    const { p } = bent(g, shoulders.rows);
+    const tri = faces('body0', (x, y, z) => Math.abs(x + 0.37) < 0.4 && y < 0.75 && z < -0.5, (m) => FLOOR.has(m)).map((q) => {
+      const t = new THREE.Triangle(new THREE.Vector3(q[0], q[1], q[2]), new THREE.Vector3(q[3], q[4], q[5]), new THREE.Vector3(q[6], q[7], q[8]));
+      return { t, n: t.getNormal(new THREE.Vector3()) };
+    });
+    const v = new THREE.Vector3();
+    const c = new THREE.Vector3();
+    const deep = { L: 0, R: 0 };
+    const touch = { L: 0, R: 0 };
+    for (let i = 0; i < p.length; i += 3) {
+      v.set(p[i]!, p[i + 1]!, p[i + 2]!);
+      if (v.z > -0.5 || v.y > 0.8) continue;
+      const side = v.x < -0.37 ? 'L' : 'R';
+      let best = 0.05;
+      let out = 0;
+      for (const { t, n } of tri) {
+        const d = t.closestPointToPoint(v, c).distanceTo(v);
+        if (d >= best) continue;
+        best = d;
+        out = v.sub(c).dot(n);
+        v.add(c);
+      }
+      if (best >= 0.05) continue;
+      if (out < 0) deep[side] = Math.max(deep[side], best);
+      if (best < 0.003) touch[side]++;
+    }
+    said['soles'] = `left on the foot rest: ${touch.L} points touch, at most ${(deep.L * 1000).toFixed(1)} mm deep, right on accelerator and mat: ${touch.R} points touch, at most ${(deep.R * 1000).toFixed(1)} mm deep`;
+    for (const side of SIDES) {
+      expect(touch[side]).toBeGreaterThan(3);
+      expect(deep[side]).toBeLessThan(0.002);
+    }
+  });
+
+  it('is drawn from the eye that the cabin was built around', () => {
+    const v = new THREE.Vector3();
+    driverEye(cabin.meta, 0, 0, v);
+    expect(v.distanceTo(new THREE.Vector3(...cabin.meta.look))).toBeLessThan(1e-6);
+    // Turning the head moves the eyes round the neck: a few centimetres to the side, never into the seat or through the window.
+    let far = 0;
+    for (let yaw = -150; yaw <= 150; yaw += 10) for (let pitch = -75; pitch <= 60; pitch += 15) far = Math.max(far, driverEye(cabin.meta, yaw * RAD, pitch * RAD, new THREE.Vector3()).distanceTo(v));
+    said['eyes when the head turns'] = `move by ${(far * 1000).toFixed(0)} mm at most`;
+    expect(far).toBeLessThan(0.3);
   });
 });

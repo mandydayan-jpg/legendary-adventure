@@ -35,16 +35,15 @@ def rim(deg, inwards=0.0, front=0.0):
     return math.cos(a) * (RIM - inwards), math.sin(a) * (RIM - inwards), front
 
 
-# Upper arm of a man of 1.80 m from joint to joint. The arm of the body model is 27 mm shorter, which made it look stretched on the wheel.
-UPPER = .291
 # The elbow never gets straighter than this, degrees. Before that the shoulder comes forward.
 BEND = 48
-SHOULDER = (-.185, .165, .475)
-POLE = (-.385, -.585, .425)
+# Shoulder of the seated body of seated.py.
+SHOULDER = (-.190, .147, .440)
+POLE = (-.390, -.603, .390)
 
 WHEEL = dict(box=((-.31, -.11, -.13), (-.05, .20, .15)), anchor=rim(ANCHOR, -.0140, .0062), touch=(.066, .008, .014), axis=(.12, .58, -.80), thumb=(-.10, .80, .58), thumb_to=(.22, .88, -.10), thumb_at=rim(146, .012, .0165),
              # The driver sits behind it. Shoulder and pole target of the elbow from the middle of the wheel in the axes of the car (x right, y up, z back).
-             lean=LEAN, turns=(0, 30, -30, 60, -60), shoulders=[SHOULDER], pole=POLE, upper=UPPER, bend=BEND)
+             lean=LEAN, turns=(0, 30, -30, 60, -60), shoulders=[SHOULDER], pole=POLE, bend=BEND)
 
 SPEC = {
     # The wheel is the same on both sides, so one hand is solved and the other one is its mirror image.

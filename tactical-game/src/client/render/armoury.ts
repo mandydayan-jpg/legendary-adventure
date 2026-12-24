@@ -44,11 +44,20 @@ export interface ArmSet {
   meta: ArmsMeta;
 }
 
+/** Colour, relief with roughness, and mask of a set. small: at half the size, for weak devices. */
+export async function gearTextures(r: THREE.WebGLRenderer, load: Loader, name: string, small: boolean, aniso: number): Promise<GearTextures> {
+  const [c, n, m] = await Promise.all(['c', 'n', 'm'].map((k) => load.image(`${name}_${k}${small ? '_s' : ''}.avif`)));
+  const t = { color: { value: texture(r, c!, { srgb: true, aniso }) }, relief: { value: texture(r, n!, { aniso }) }, mask: { value: texture(r, m!, { aniso: 2 }) } };
+  c!.close();
+  n!.close();
+  m!.close();
+  return t;
+}
+
 /** Loads weapons, equipment and arms when they are needed and keeps them. */
 export class Armoury {
   private readonly sets = new Map<SetName, Promise<GunSet>>();
-  private readonly armSets = new Map<number, Promise<ArmSet>>();
-  private armFiles: Promise<{ p: Pack<ArmsMeta>; tex: GearTextures; weave: THREE.IUniform }> | null = null;
+  private armSet: Promise<ArmSet> | null = null;
   private readonly r: THREE.WebGLRenderer;
   private readonly load: Loader;
   private readonly small: boolean;
@@ -60,14 +69,8 @@ export class Armoury {
     this.aniso = Math.min(aniso, r.capabilities.getMaxAnisotropy());
   }
 
-  private async textures(name: string): Promise<GearTextures> {
-    const s = this.small ? '_s' : '';
-    const [c, n, m] = await Promise.all(['c', 'n', 'm'].map((k) => this.load.image(`${name}_${k}${s}.avif`)));
-    const t = { color: { value: texture(this.r, c!, { srgb: true, aniso: this.aniso }) }, relief: { value: texture(this.r, n!, { aniso: this.aniso }) }, mask: { value: texture(this.r, m!, { aniso: 2 }) } };
-    c!.close();
-    n!.close();
-    m!.close();
-    return t;
+  private textures(name: string): Promise<GearTextures> {
+    return gearTextures(this.r, this.load, name, this.small, this.aniso);
   }
 
   set(name: SetName): Promise<GunSet> {
@@ -83,23 +86,14 @@ export class Armoury {
     return p;
   }
 
-  /** upper: length of the upper arm in metres, 0 = that of the body model. */
-  arms(upper = 0): Promise<ArmSet> {
-    this.armFiles ??= Promise.all([this.load.pack<ArmsMeta>('arms.bin'), this.textures('arms')]).then(([p, tex]) => {
+  arms(): Promise<ArmSet> {
+    this.armSet ??= Promise.all([this.load.pack<ArmsMeta>('arms.bin'), this.textures('arms')]).then(([p, tex]) => {
+      const lod = this.small ? 1 : 0;
       const weave = weaveTexture();
       this.r.initTexture(weave);
-      return { p, tex, weave: { value: weave } };
+      return { rigs: { L: new ArmRig(p.meta.rig, 'L'), R: new ArmRig(p.meta.rig, 'R') }, geometry: { L: armGeometry(p, lod, 'L'), R: armGeometry(p, lod, 'R') }, tex, weave: { value: weave }, meta: p.meta };
     });
-    let set = this.armSets.get(upper);
-    if (!set) {
-      set = this.armFiles.then(({ p, tex, weave }) => {
-        const lod = this.small ? 1 : 0;
-        const long = upper || p.meta.rig.upper;
-        return { rigs: { L: new ArmRig(p.meta.rig, 'L', long), R: new ArmRig(p.meta.rig, 'R', long) }, geometry: { L: armGeometry(p, lod, 'L', long), R: armGeometry(p, lod, 'R', long) }, tex, weave, meta: p.meta };
-      });
-      this.armSets.set(upper, set);
-    }
-    return set;
+    return this.armSet;
   }
 }
 

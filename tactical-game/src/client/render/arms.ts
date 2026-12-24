@@ -70,8 +70,7 @@ export class ArmRig {
   readonly midBone: number;
   private readonly upperRest: THREE.Quaternion;
   private readonly foreRest: THREE.Quaternion;
-  /** upper: length of the upper arm in metres where it shall be another one than that of the body model. */
-  constructor(m: RigMeta, side: Side, upper = m.upper) {
+  constructor(m: RigMeta, side: Side) {
     const k = side === 'R' ? -1 : 1;
     const v = (a: V3): THREE.Vector3 => new THREE.Vector3(a[0] * k, a[1], a[2]);
     this.side = side;
@@ -81,8 +80,7 @@ export class ArmRig {
     this.d = v(m.d);
     this.s = v(m.s);
     this.n = v(m.n);
-    this.upper = upper;
-    this.head[UPPER]!.lerpVectors(this.head[FORE]!, this.head[UPPER]!.clone(), upper / m.upper);
+    this.upper = m.upper;
     this.fore = m.fore;
     this.bones = m.names.length;
     this.elbowBone = m.names.indexOf('elbow');
@@ -114,7 +112,6 @@ export class ArmRig {
 
 const U = new THREE.Vector3();
 const F = new THREE.Vector3();
-const V = new THREE.Vector3();
 const X = new THREE.Vector3();
 const Y = new THREE.Vector3();
 const Z = new THREE.Vector3();
@@ -197,10 +194,8 @@ export class ArmPose {
   }
 }
 
-/** Upper arm of the model that belongs to the elbow and keeps its shape, metres. */
-const BEND_ZONE = 0.03;
-/** Mesh of one arm in metres. The right one is mirrored here, with its triangles turned round. upper: as in ArmRig, the cloth above the elbow is drawn out with the bone. */
-export function armGeometry(p: Pack<ArmsMeta>, lod: 0 | 1, side: Side, upper = p.meta.rig.upper): THREE.BufferGeometry {
+/** Mesh of one arm in metres. The right one is mirrored here, with its triangles turned round. */
+export function armGeometry(p: Pack<ArmsMeta>, lod: 0 | 1, side: Side): THREE.BufferGeometry {
   const { c, s, verts } = p.meta.lods[lod]!;
   const k = side === 'R' ? -1 : 1;
   const src = p.a[`${lod}_p`]!;
@@ -212,19 +207,6 @@ export function armGeometry(p: Pack<ArmsMeta>, lod: 0 | 1, side: Side, upper = p
       const m = j === 0 ? k : 1;
       pos[i * 3 + j] = (c[j]! + (s * src[i * 4 + j]!) / 32767) * m;
       n[i * 4 + j] = nor[i * 4 + j]! * m;
-    }
-  }
-  const { rig } = p.meta;
-  if (upper !== rig.upper) {
-    const E = V.set(rig.head[FORE]![0] * k, rig.head[FORE]![1], rig.head[FORE]![2]);
-    const a = X.set(rig.head[UPPER]![0] * k, rig.head[UPPER]![1], rig.head[UPPER]![2]).sub(E).normalize();
-    const more = (upper - rig.upper) / (rig.upper - BEND_ZONE);
-    for (let i = 0; i < verts; i++) {
-      const s = (pos[i * 3]! - E.x) * a.x + (pos[i * 3 + 1]! - E.y) * a.y + (pos[i * 3 + 2]! - E.z) * a.z - BEND_ZONE;
-      if (s <= 0) continue;
-      pos[i * 3]! += a.x * s * more;
-      pos[i * 3 + 1]! += a.y * s * more;
-      pos[i * 3 + 2]! += a.z * s * more;
     }
   }
   const idx = new Uint16Array(p.a[`${lod}_i`]!);

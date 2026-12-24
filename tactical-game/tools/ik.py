@@ -35,9 +35,9 @@ def strain(a):
     return c
 
 
-def over(a):
-    """Degrees beyond the limits, worst joint."""
-    return max(max(lo - a[k], a[k] - hi, 0) for k, (lo, hi) in LIMITS.items())
+def over(a, margin=0.0):
+    """Degrees beyond the limits, or nearer to them than margin, worst joint."""
+    return max(max(lo + margin - a[k], a[k] - hi + margin, 0) for k, (lo, hi) in LIMITS.items())
 
 
 def solve(S, W, R, up, fore, left, prefer=0.0, swing=SWING['R']):

@@ -13,11 +13,11 @@ from scipy.ndimage import map_coordinates
 from scipy.spatial import cKDTree
 import ik
 from grip import Problem
-from grips import BEND, POLE, SHOULDER, UPPER
+from grips import BEND, POLE, SHOULDER
 from sdf import samples
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-FAR = float(sys.argv[1]) if len(sys.argv) > 1 else 60
+FAR = float(sys.argv[1]) if __name__ == '__main__' and len(sys.argv) > 1 else 60
 TURN = np.linspace(-FAR, FAR, 13)
 PIVOT = np.arange(-28, 33, 2.0)
 # Half thickness of glove and sleeve, metres, at distances from the wrist along the arm. Measured on the finished sleeve, widest place of every ring.
@@ -86,8 +86,6 @@ def solve():
         deep[:, j] = -P.F(v[solid]).min() * 1000
     x, th = CLOTH[:, 0], CLOTH[:, 1]
     up, fore = P.lengths
-    # The sleeve was made for the shorter arm of the body model, its upper part is drawn out with the bone.
-    x = np.where(x > fore, fore + (x - fore) * up / P.h.arm[0], x)
     for i, w in enumerate(TURN):
         Q = P.body @ turned(w)
         for j, (A, b, v) in enumerate(hold):
@@ -102,7 +100,7 @@ def solve():
             rim[i, j] = ((own(L @ Q) - th) * 1000)[1:].min()
             joints[i, j] = [q['angles'][k] for k in KEYS]
             lean[i, j], swing[i, j] = q['miss'] * 1000, q['swivel']
-            cost[i, j] = q['strain'] + ik.over(q['angles']) ** 2 * .5 + (lean[i, j] / 30) ** 2 * .5 + max(deep[i, j] - 2.7, 0) ** 2 + (PIVOT[j] / 30) ** 2 * .1
+            cost[i, j] = q['strain'] + ik.over(q['angles'], 2.5) ** 2 * .6 + (lean[i, j] / 30) ** 2 * .5 + max(deep[i, j] - 2.7, 0) ** 2 * 1.6 + (PIVOT[j] / 30) ** 2 * .1
             cost[i, j] += max(6 - hand[i, j], 0) * .4 + max(8 - gap[i, j], 0) * .15 + max(4 - rim[i, j], 0) * .15
     # Cheapest way through all angles, big steps from one angle to the next cost extra.
     step = ((PIVOT[:, None] - PIVOT[None]) / 4) ** 2 * .04
@@ -132,7 +130,7 @@ if __name__ == '__main__':
     pivot, check = solve()
     e = game((EYE - HUB)[None])[0]
     put = lambda v: [round(float(x), 4) for x in np.array(v) - e]
-    out = dict(turn=[round(float(x), 2) for x in TURN], pivot=pivot, upper=UPPER, bend=BEND, shoulder=put(SHOULDER), pole=put(POLE), check=check,
+    out = dict(turn=[round(float(x), 2) for x in TURN], pivot=pivot, bend=BEND, shoulder=put(SHOULDER), pole=put(POLE), check=check,
                # Share of the light outside that is everywhere in the cabin, FILL in src/client/render/cockpit.ts.
                fill=.085)
     json.dump(out, open(f'{HERE}/../data/steering.json', 'w'), indent=1)

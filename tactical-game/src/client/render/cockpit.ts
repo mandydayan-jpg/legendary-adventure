@@ -15,8 +15,11 @@ import { WheelAxes } from './steering.ts';
 
 type V3 = [number, number, number];
 type V4 = [number, number, number, number];
-interface InMeta extends WheelMeta {
+export interface InMeta extends WheelMeta {
   name: string;
+  /** Camera of the driver when he looks straight ahead, and the place that his head turns about. */
+  look: V3;
+  neck: V3;
   /** Frames of the instruments, the display, the plate around the gear lever and the inner mirror, column by column. */
   cluster: number[];
   display: number[];

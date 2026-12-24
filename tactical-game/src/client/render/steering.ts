@@ -23,8 +23,6 @@ export interface WheelMeta {
 const ANCHOR: Readonly<Record<Side, number>> = { L: 167, R: 13 };
 /** Farthest turn of the wheel that is shown, radians. Both hands stay on their anchors up to here. More would need hands that change over, which is not implemented. */
 export const FULL_LOCK = steering.turn[steering.turn.length - 1]! * RAD;
-/** Upper arm of the driver from joint to joint, metres. */
-export const UPPER_ARM = steering.upper;
 
 export class WheelAxes {
   /** Fixed end of the steering column in the middle of the wheel, leaning with it. */

@@ -148,7 +148,7 @@ class Problem:
         # A steering wheel leans, and its hands are carried round by it.
         self.body = H.rot(X, math.radians(-self.q.get('lean', 0)))
         self.turns = self.q.get('turns')
-        self.lengths = (self.q.get('upper', self.h.arm[0]), self.h.arm[1])
+        self.lengths = self.h.arm
         self.table = None
 
     def start(self, p):

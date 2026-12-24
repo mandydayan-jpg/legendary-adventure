@@ -28,7 +28,7 @@ def turned(lean):
 class Cabin:
     """Everything that stops light in and around the cabin."""
 
-    def __init__(self, name):
+    def __init__(self, name, more=()):
         o, i = np.load(f'{SRC}/{name}_raw.npz'), np.load(f'{SRC}/{name}_in_raw.npz')
         self.info = json.load(open(f'{SRC}/{name}_in.json'))
         self.H = turned(self.info['lean']), np.array(self.info['hub'])
@@ -42,6 +42,11 @@ class Cabin:
                 F.append(t + base)
                 base += len(p)
                 G.append(np.array([GREY.get(names[q], .035) for q in range(len(names))])[m])
+        for p, t, g in more:
+            V.append(p)
+            F.append(t + base)
+            base += len(p)
+            G.append(np.full(len(p), g))
         self.V, self.F, self.G = np.concatenate(V), np.concatenate(F), np.concatenate(G)
         self.tree = BVHTree.FromPolygons(self.V.tolist(), self.F.tolist())
         V, F, K, base = [], [], [], 0
@@ -142,31 +147,16 @@ def cast(job):
     return T / rays, near, hits
 
 
-def start(name):
+def start(name, more=()):
     global C
-    C = Cabin(name)
+    C = Cabin(name, more)
 
 
-def pack(name):
-    t0 = time.time()
-    cab = Cabin(name)
-    info = cab.info
-    keys = sorted({k.rsplit('_', 1)[0] for k in cab.i.files})
-    where, P, N, base = {}, [], [], 0
-    for k in keys:
-        p, n = cab.group(k)
-        # Equal places are worked out once.
-        q = np.round(np.concatenate([p * 700, n * 14], 1)).astype(np.int64)
-        _, first, inv = np.unique(q, axis=0, return_index=True, return_inverse=True)
-        where[k] = base + inv.reshape(-1)
-        P.append(p[first])
-        N.append(n[first])
-        base += len(first)
-    P, N = np.concatenate(P), np.concatenate(N)
-    print(' ', len(P), 'places', flush=True)
-    rays = 80
+def shine(name, cab, P, N, rays=80, more=()):
+    """Share of the light from six sides at places with normals, thrown back twice inside, free space close by, and what every face throws back.
+    more: other things inside as (vertices, triangles, brightness)."""
     cut = np.array_split(np.arange(len(P)), 64)
-    with Pool(4, start, (name,)) as pool:
+    with Pool(4, start, (name, more)) as pool:
         T, near, hits = [], [], []
         for a, b, c in pool.imap(cast, [(P[i], N[i], rays, 7 + k) for k, i in enumerate(cut)]):
             T.append(a)
@@ -191,22 +181,45 @@ def pack(name):
     # Two times from lining to lining.
     for _ in range(2):
         full[used] = (X + full[Y].sum(1) / Y.shape[1]) * grey[used][:, None]
-    L = T + full[hits].sum(1) / rays
+    return T + full[hits].sum(1) / rays, near, full
+
+
+def shares(l, near):
+    """Eight bytes per vertex. Sides in the axes of the game: right, left, up, down, back, front. Then the free space close by."""
+    q = np.stack([l[:, 0], l[:, 1], l[:, 4], l[:, 5], l[:, 3], l[:, 2], near ** 2, np.zeros(len(l))], 1)
+    return np.round(np.sqrt(np.clip(q, 0, 1)) * 255).astype('u1').ravel()
+
+
+def pack(name):
+    t0 = time.time()
+    cab = Cabin(name)
+    info = cab.info
+    keys = sorted({k.rsplit('_', 1)[0] for k in cab.i.files})
+    where, P, N, base = {}, [], [], 0
+    for k in keys:
+        p, n = cab.group(k)
+        # Equal places are worked out once.
+        q = np.round(np.concatenate([p * 700, n * 14], 1)).astype(np.int64)
+        _, first, inv = np.unique(q, axis=0, return_index=True, return_inverse=True)
+        where[k] = base + inv.reshape(-1)
+        P.append(p[first])
+        N.append(n[first])
+        base += len(first)
+    P, N = np.concatenate(P), np.concatenate(N)
+    print(' ', len(P), 'places', flush=True)
+    L, near, full = shine(name, cab, P, N)
     print('  light', round(time.time() - t0), 's, mean share on the dashboard', L[where['body0'][cab.i['body0_m'] == CM['pad']]].mean(0).round(3).tolist(), flush=True)
     out, parts = {}, {}
     for k in keys:
         i, w = cab.i, where[k]
         p, n = game(i[f'{k}_p']), game(i[f'{k}_n'])
         m, t, o = i[f'{k}_m'], i[f'{k}_t'], i[f'{k}_o']
-        l = L[w]
         out[f'{k}_p'] = np.hstack([np.round(p / UNIT * 32767), np.round(np.clip(o, 0, 1) * 32767)[:, None]]).astype('<i2').ravel()
         out[f'{k}_n'] = np.hstack([np.round(np.clip(n, -1, 1) * 127), m[:, None]]).astype('i1').ravel()
         u = i[f'{k}_u']
         # Seams longer than four metres start again.
         out[f'{k}_u'] = np.round(np.clip(u / UV, -1, 1) * 32767).astype('<i2').ravel()
-        # Sides in the axes of the game: right, left, up, down, back, front. Then the free space close by.
-        q = np.stack([l[:, 0], l[:, 1], l[:, 4], l[:, 5], l[:, 3], l[:, 2], near[w] ** 2, np.zeros(len(w))], 1)
-        out[f'{k}_l'] = np.round(np.sqrt(np.clip(q, 0, 1)) * 255).astype('u1').ravel()
+        out[f'{k}_l'] = shares(L[w], near[w])
         out[f'{k}_i'] = t.astype('<u2' if len(p) < 65536 else '<u4').ravel()
         c = (p.min(0) + p.max(0)) / 2
         parts[k] = dict(c=[round(float(v), 4) for v in c], r=round(float(np.linalg.norm(p - c, axis=1).max()), 4), tris=len(t))
@@ -227,7 +240,7 @@ def pack(name):
         f = np.array(v).reshape(3, 4)
         f = axes @ f
         return [round(float(x), 5) for x in np.vstack([f, [0, 0, 0, 1]]).T.ravel()]
-    meta = dict(name=name, eye=to(info['eye']), hub=to(info['hub']), lean=info['lean'], rim=info['rim'], tube=info['tube'], cluster=mat(info['cluster']), display=mat(info['display']), gate=mat(info['gate']), mirror=mat(info['mirror']), pivot=to(info['pivot']),
+    meta = dict(name=name, eye=to(info['eye']), look=to(info['look']), neck=to(info['neck']), hub=to(info['hub']), lean=info['lean'], rim=info['rim'], tube=info['tube'], cluster=mat(info['cluster']), display=mat(info['display']), gate=mat(info['gate']), mirror=mat(info['mirror']), pivot=to(info['pivot']),
                 icons=info['icons'], mats=info['mats'], hold=[[round(float(x), 4) for x in r[[0, 1, 4, 5, 3, 2]]] for r in a], panes=panes(name), parts=parts)
     container(f'{DST}/{name}_in.bin', out, meta)
     print(name, 'inside packed', round(time.time() - t0), 's', os.path.getsize(f'{DST}/{name}_in.bin') // 1024, 'KB', flush=True)
