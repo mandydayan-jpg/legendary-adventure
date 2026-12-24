@@ -4,9 +4,11 @@ import { CONFIG, CORE_HALF, FLOOR_H, MAP_HALF } from './config.ts';
 import { Rng } from './math.ts';
 import { NavGrid } from './nav.ts';
 import type { Outskirts } from './outskirts.ts';
-import { outskirts } from './outskirts.ts';
+import { outskirts, START_CAR } from './outskirts.ts';
 import type { Mound } from './terrain.ts';
 import { GATES, Terrain } from './terrain.ts';
+import type { CarBox, VehicleKind } from './vehicles.ts';
+import { BESIDE_DOOR, SHAPES } from './vehicles.ts';
 
 // Only + - * / sqrt and integer maths: the browser must build exactly the village whose light was baked.
 
@@ -20,13 +22,13 @@ export const DOOR_H = 2.25;
 
 export type PropKind =
   | 'car' | 'wreck' | 'van' | 'barrier' | 'sandbags' | 'dumpster' | 'crate' | 'rubble' | 'tree' | 'palm' | 'pole' | 'stall' | 'tank' | 'headhouse' | 'ac' | 'barrel' | 'tires'
-  | 'hesco' | 'jeep' | 'sofa' | 'shelf' | 'table' | 'bed' | 'generator' | 'utility' | 'twall' | 'well' | 'tower' | 'boulder';
+  | 'hesco' | 'sofa' | 'shelf' | 'table' | 'bed' | 'generator' | 'utility' | 'twall' | 'well' | 'tower' | 'boulder';
 
 /** Collision size [x, height, z] in metres before the optional quarter turn. */
 export const PROP_SIZE: Readonly<Record<PropKind, readonly [number, number, number]>> = {
   car: [1.8, 1.35, 4.3], wreck: [1.8, 1.25, 4.3], van: [2, 2.1, 4.5], barrier: [1.75, 0.95, 0.7], sandbags: [3, 1.05, 0.75], dumpster: [1.9, 1.25, 1.1], crate: [1.1, 1.1, 1.1],
   rubble: [3.2, 0.85, 2.6], tree: [0.4, 3, 0.4], palm: [0.36, 5, 0.36], pole: [0.28, 8, 0.28], stall: [2.6, 1, 1.4], tank: [1.1, 1.35, 1.1], headhouse: [2.4, 2.4, 2.9],
-  ac: [0.95, 0.8, 0.7], barrel: [0.6, 0.9, 0.6], tires: [1.2, 0.7, 1.2], hesco: [1.2, 1.4, 1.2], jeep: [1.9, 2, 4.2], sofa: [1.8, 0.7, 0.85], shelf: [1.1, 2.1, 0.5], table: [1.2, 0.8, 0.75],
+  ac: [0.95, 0.8, 0.7], barrel: [0.6, 0.9, 0.6], tires: [1.2, 0.7, 1.2], hesco: [1.2, 1.4, 1.2], sofa: [1.8, 0.7, 0.85], shelf: [1.1, 2.1, 0.5], table: [1.2, 0.8, 0.75],
   bed: [0.95, 0.6, 2], generator: [0.65, 0.65, 0.9], utility: [0.95, 1.15, 0.5], twall: [1.5, 3.4, 0.5], well: [1.9, 0.95, 1.9], tower: [2.9, 13.5, 2.9], boulder: [2.4, 1.3, 1.9],
 };
 const FURNITURE: ReadonlySet<PropKind> = new Set(['sofa', 'shelf', 'table', 'bed']);
@@ -97,10 +99,9 @@ export interface Breach {
 /** What a solid is made of, for impacts, sounds and dust. */
 export const MAT = { PLASTER: 0, METAL: 1, WOOD: 2, SAND: 3, STONE: 4, CLOTH: 5, RUBBER: 6, GLASS: 7 } as const;
 const PROP_MAT: Partial<Record<PropKind, number>> = {
-  car: MAT.METAL, wreck: MAT.METAL, van: MAT.METAL, jeep: MAT.METAL, dumpster: MAT.METAL, ac: MAT.METAL, barrel: MAT.METAL, generator: MAT.METAL, utility: MAT.METAL, tower: MAT.METAL, tank: MAT.METAL,
+  car: MAT.METAL, wreck: MAT.METAL, van: MAT.METAL, dumpster: MAT.METAL, ac: MAT.METAL, barrel: MAT.METAL, generator: MAT.METAL, utility: MAT.METAL, tower: MAT.METAL, tank: MAT.METAL,
   crate: MAT.WOOD, tree: MAT.WOOD, palm: MAT.WOOD, pole: MAT.WOOD, stall: MAT.WOOD, shelf: MAT.WOOD, table: MAT.WOOD, sandbags: MAT.SAND, hesco: MAT.SAND, sofa: MAT.CLOTH, bed: MAT.CLOTH, tires: MAT.RUBBER,
 };
-export type VehicleKind = 'SEDAN' | 'PICKUP' | 'VAN' | 'ARMORED';
 export interface Vehicle {
   id: number;
   kind: VehicleKind;
@@ -109,7 +110,8 @@ export interface Vehicle {
   z: number;
   /** Quarter turns to the left. 0 = front to the north. */
   r: 0 | 1 | 2 | 3;
-  paint: number;
+  /** 0-1, picks the colour, the dust and how the front wheels stand. */
+  look: number;
   /** Solids in `boxes`: the engine cover on its own, then the rest. */
   engine: number;
   body: number[];
@@ -605,6 +607,40 @@ export function propBoxes(p: Prop): Box[] {
   return [{ x0: p.x - hx, x1: p.x + hx, y0: p.y, y1: p.y + h, z0: p.z - hz, z1: p.z + hz }];
 }
 
+/** A box in the axes of a vehicle at its place in the world. r: quarter turns to the left. */
+export function turned([x0, x1, y0, y1, z0, z1]: CarBox, x: number, y: number, z: number, r: 0 | 1 | 2 | 3): Box {
+  const [c, s] = ([[1, 0], [0, 1], [-1, 0], [0, -1]] as const)[r];
+  const ax = x + x0 * c + z0 * s;
+  const bx = x + x1 * c + z1 * s;
+  const az = z - x0 * s + z0 * c;
+  const bz = z - x1 * s + z1 * c;
+  return { x0: Math.min(ax, bx), x1: Math.max(ax, bx), y0: y + y0, y1: y + y1, z0: Math.min(az, bz), z1: Math.max(az, bz) };
+}
+
+/** Where a vehicle fits whose middle should be at x, z: moved a little along its axis or turned round, if possible with room to open the driver's door. */
+function parking(kind: VehicleKind, x: number, z: number, r: 0 | 1 | 2 | 3, slide: readonly number[], solids: readonly Box[]): { x: number; z: number; r: 0 | 1 | 2 | 3 } | null {
+  const { front, back, side } = SHAPES[kind];
+  const near = solids.filter((b) => b.x0 < x + 6 && b.x1 > x - 6 && b.z0 < z + 6 && b.z1 > z - 6 && b.y0 < 1.9 && b.y1 > 0.3);
+  const free = (q: Box): boolean => !near.some((b) => overlaps(b, q));
+  let best: { x: number; z: number; r: 0 | 1 | 2 | 3 } | null = null;
+  let most = 0;
+  for (const s of slide)
+    for (const turn of [0, 2]) {
+      const q = ((r + turn) % 4) as 0 | 1 | 2 | 3;
+      // The origin lies between the axles, not in the middle of the body.
+      const mid = turned([0, 0, 0, 0, (front + back) / 2, (front + back) / 2], 0, 0, 0, q);
+      const px = x - mid.x0 + (q % 2 ? s : 0);
+      const pz = z - mid.z0 + (q % 2 ? 0 : s);
+      if (!free(turned([-side - 0.1, side + 0.1, 0.3, 1.8, front - 0.1, back + 0.1], px, 0, pz, q))) continue;
+      const door = free(turned([-1.85, -side, 0.3, 1.8, -0.9, BESIDE_DOOR.z + 0.4], px, 0, pz, q));
+      const worth = (door ? 2 : 1) - Math.abs(s) * 0.5 - (turn ? 0.1 : 0);
+      if (worth <= most) continue;
+      most = worth;
+      best = { x: px, z: pz, r: q };
+    }
+  return best;
+}
+
 function build(seed: number, clutter: number): Village {
   const b = new Builder(seed, clutter);
   const { rng } = b;
@@ -718,7 +754,9 @@ function build(seed: number, clutter: number): Village {
     if (bl.stairs) add(MAT.STONE, ...stairBoxes(bl.stairs));
   }
   add(MAT.PLASTER, ...b.yardWalls);
-  for (const q of b.props) add(PROP_MAT[q.k] ?? MAT.STONE, ...propBoxes(q));
+  // Simple cars and vans are still in the baked map, but no longer drawn or solid: real vehicles stand in their places, see below.
+  const old = b.props.filter((q) => q.k === 'car' || q.k === 'van');
+  for (const q of b.props) if (!old.includes(q)) add(PROP_MAT[q.k] ?? MAT.STONE, ...propBoxes(q));
 
   // Sand collects in corners that catch the wind and along some walls, never in front of an opening.
   const mounds: Mound[] = [];
@@ -753,6 +791,23 @@ function build(seed: number, clutter: number): Village {
   const outside = outskirts(seed, terrain);
   add(MAT.STONE, ...outside.boxes);
   outside.mats.forEach((q, i) => (mats[mats.length - outside.mats.length + i] = q));
+  const vehicles: Vehicle[] = [];
+  const park = (kind: VehicleKind, x: number, z: number, r: 0 | 1 | 2 | 3, look: number, slide: readonly number[]): void => {
+    const place = parking(kind, x, z, r, slide, boxes);
+    if (!place) return;
+    const { wheel, engine, body } = SHAPES[kind];
+    const at = (q: CarBox): Box => turned(q, place.x, y, place.z, place.r);
+    let y = 0;
+    for (const wx of [-wheel.x, wheel.x]) for (const wz of [wheel.front, wheel.rear]) {
+      const q = turned([wx, wx, 0, 0, wz, wz], place.x, 0, place.z, place.r);
+      y += terrain.at(q.x0, q.z0) / 4;
+    }
+    const first = boxes.length;
+    add(MAT.METAL, at(engine), ...body.map(at));
+    vehicles.push({ id: vehicles.length, kind, x: place.x, y, z: place.z, r: place.r, look, engine: first, body: body.map((_, i) => first + 1 + i) });
+  };
+  park('PICKUP', START_CAR.x, START_CAR.z, START_CAR.r, START_CAR.look, [0]);
+  for (const q of old) park('PICKUP', q.x, q.z, (q.r + (q.v > 0.5 ? 2 : 0)) as 0 | 1 | 2 | 3, q.v, [0, 0.25, -0.25, 0.5, -0.5]);
   const coll = new CollisionWorld(boxes, MAP_HALF, terrain);
   const nav = NavGrid.fromBoxes(boxes, CORE_HALF + 25, 0.5, 0.42);
 
@@ -817,7 +872,7 @@ function build(seed: number, clutter: number): Village {
     if (r.n >= 3) spots.push({ p: { x, y: 0, z, yaw: facing(r.dx, r.dz) }, n: r.n });
   }
   return {
-    half: CORE_HALF, buildings: b.buildings, yardWalls: b.yardWalls, props: b.props, streets: [...STREETS], square: SQUARE, mounds, breaches, boxes, mats: Uint8Array.from(mats), vehicles: [], panes: [], outside, terrain, coll, nav,
+    half: CORE_HALF, buildings: b.buildings, yardWalls: b.yardWalls, props: b.props, streets: [...STREETS], square: SQUARE, mounds, breaches, boxes, mats: Uint8Array.from(mats), vehicles, panes: [], outside, terrain, coll, nav,
     perches: spread(roofs, 24, 8), ambushes: spread(spots, 15, 22), windows: spread(windows, 9, 14),
   };
 }

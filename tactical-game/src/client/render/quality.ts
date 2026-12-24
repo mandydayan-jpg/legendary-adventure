@@ -59,18 +59,34 @@ export interface DeviceInfo {
   cores: number;
   /** GiB as reported by the browser, 0 when it does not say. */
   memory: number;
+  /** Name of the graphics chip, empty when WebGL 2 is missing. */
   gpu: string;
+}
+
+function gpuName(): string {
+  const gl = document.createElement('canvas').getContext('webgl2');
+  if (!gl) return '';
+  let name = String(gl.getParameter(gl.RENDERER));
+  // Some browsers only say "WebKit WebGL" here and keep the real name in an extension.
+  if (/^webkit/i.test(name)) {
+    const more = gl.getExtension('WEBGL_debug_renderer_info');
+    if (more) name = String(gl.getParameter(more.UNMASKED_RENDERER_WEBGL));
+  }
+  gl.getExtension('WEBGL_lose_context')?.loseContext();
+  return name || 'WebGL 2';
 }
 
 export function deviceInfo(): DeviceInfo {
   const nav = navigator as Navigator & { deviceMemory?: number };
-  return { touch: matchMedia('(pointer: coarse)').matches, cores: nav.hardwareConcurrency || 0, memory: nav.deviceMemory ?? 0, gpu: '' };
+  return { touch: matchMedia('(pointer: coarse)').matches, cores: nav.hardwareConcurrency || 0, memory: nav.deviceMemory ?? 0, gpu: gpuName() };
 }
 
 /** First guess from what the browser reveals. The running game corrects it by measured frame time. */
 export function guessTier(d: DeviceInfo): Tier {
   const soft = /swiftshader|llvmpipe|software|basic render/i.test(d.gpu);
   if (soft) return 0;
+  // Graphics inside of office processors cannot draw the full detail in time.
+  if (/intel.*(\bu?hd\b|gma)/i.test(d.gpu)) return 1;
   if (d.touch) return (d.cores && d.cores <= 4) || (d.memory && d.memory <= 3) ? 0 : 1;
   return (d.cores && d.cores <= 2) || (d.memory && d.memory <= 4) ? 1 : 2;
 }

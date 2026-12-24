@@ -475,6 +475,8 @@ export interface Car {
   lit: number;
   /** Radians that the driver's door is open. */
   open: number;
+  /** Radians that the front wheels are turned to the left. */
+  steer: number;
   /** The simple seats and dashboard are drawn. Off while the full cabin takes their place. */
   simple: boolean;
   /** Uniforms that the cabin shares with the outside: paint, dust, state. */
@@ -490,6 +492,8 @@ interface Own extends Car {
   lods: THREE.Object3D[];
   hinges: THREE.Object3D[];
   plain: THREE.Object3D[];
+  /** Front wheels, the left one is the right one turned round. */
+  front: { mesh: THREE.Mesh; straight: number }[];
   mats: Mats;
   contact: THREE.Mesh;
   state: THREE.Vector4;
@@ -583,13 +587,15 @@ export class Cars {
     shadow.matrixAutoUpdate = false;
     shadow.matrix.copy(group.matrix);
     const part = (g: string, l: number): THREE.BufferGeometry | undefined => geometry[`${g}${l}`];
+    const front: Own['front'] = [];
     const wheels = (l: number, material: THREE.Material): THREE.Mesh[] =>
       [0, 1, 2, 3].map((i) => {
         const w = new THREE.Mesh(part('wheel', l), material);
         const left = i & 1;
         w.position.set(left ? -W.x : W.x, W.z, i < 2 ? W.front : W.rear);
         w.rotation.order = 'YXZ';
-        w.rotation.set((i * 1.7 + o.seed * 5) % 6.28, (left ? Math.PI : 0) + (i < 2 ? (o.steer * Math.PI) / 180 : 0), 0);
+        w.rotation.set((i * 1.7 + o.seed * 5) % 6.28, left ? Math.PI : 0, 0);
+        if (i < 2) front.push({ mesh: w, straight: left ? Math.PI : 0 });
         return w;
       });
     const hinges: THREE.Object3D[] = [];
@@ -652,7 +658,7 @@ export class Cars {
     this.e.shadows.scene.add(shadow);
     this.e.shadows.farDirty = true;
     const shell: Car['shell'] = (l, material) => ({ body: new THREE.Mesh(part('body', l), material), door: new THREE.Mesh(part('door', l), material) });
-    const car: Own = { o, model, group, shadow, burnt: 0, lit: 0, open: 0, simple: true, u: own, around: probe, depth: this.depth, shell, lods, hinges, plain, mats: m, contact, state, lamp, probe, light: new Float32Array(CHANNELS * 6), lod: -1 };
+    const car: Own = { o, model, group, shadow, burnt: 0, lit: 0, open: 0, steer: (o.steer * Math.PI) / 180, simple: true, u: own, around: probe, depth: this.depth, shell, lods, hinges, plain, front, mats: m, contact, state, lamp, probe, light: new Float32Array(CHANNELS * 6), lod: -1 };
     this.relight(car, 1);
     this.list.push(car);
     return car;
@@ -744,6 +750,7 @@ export class Cars {
       // Outwards is a turn to the right about the upward axis.
       for (const h of c.hinges) h.rotation.y = -c.open;
       for (const h of c.plain) h.visible = c.simple;
+      for (const w of c.front) w.mesh.rotation.y = w.straight + c.steer;
       if ((this.frame + i) % 20 === 0) this.relight(c, 1);
     });
   }
@@ -782,4 +789,4 @@ function plateTexture(text: string): THREE.Texture {
 }
 
 /** Parts of the baked village that the vehicles here replace. */
-export const OLD_VEHICLES = ['van_a', 'van_b', 'sedan_a', 'sedan_b', 'sedan_c', 'car', 'jeep'] as const;
+export const OLD_VEHICLES = ['van_a', 'van_b', 'sedan_a', 'sedan_b', 'sedan_c', 'car'] as const;

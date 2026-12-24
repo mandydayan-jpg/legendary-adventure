@@ -36,6 +36,9 @@ export class Scatter {
   private readonly detail: number;
   private readonly propsM: number;
   private readonly plantsM: number;
+  /** Target plates in the order of the shooting lane, and how far each has folded back, 0-1. */
+  private readonly plates: Thing[];
+  private readonly folded = new Map<Thing, number>();
   visible = 0;
 
   constructor(city: City, mats: ScatterMaterials, out: Outskirts, tier: number, detail: number, propsM: number, plantsM: number) {
@@ -43,6 +46,7 @@ export class Scatter {
     this.propsM = propsM;
     this.plantsM = plantsM;
     const things = out.things.slice();
+    this.plates = things.filter((t) => t.part === 'target');
     // Shrubs in the flats, stones on gravel. They have no collision.
     const rng = new Rng(4711);
     const n = [3200, 6500, 12000][tier]!;
@@ -100,44 +104,55 @@ export class Scatter {
     if (Math.hypot(eye.x - this.at.x, eye.z - this.at.y) < 5) return;
     this.at.set(eye.x, eye.z);
     this.visible = 0;
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const up = new THREE.Vector3(0, 1, 0);
-    const p = new THREE.Vector3();
-    const s = new THREE.Vector3();
-    for (const [part, b] of this.batches) {
-      const reach = b.small ? this.plantsM * 0.45 : b.plant ? (part.startsWith('shrub') ? this.plantsM * 0.6 : this.plantsM * 2) : Math.max(this.propsM, part === 'target' || part === 'boulder' ? 330 : 0);
-      const near = b.small ? reach : Math.max(16, this.detail) * (b.plant ? 0.75 : 1);
-      const cells = this.cells.get(part)!;
-      const found: [number, Thing][] = [];
-      for (let cz = Math.floor((eye.z - reach + 2000) / CELL); cz <= Math.floor((eye.z + reach + 2000) / CELL); cz++)
-        for (let cx = Math.floor((eye.x - reach + 2000) / CELL); cx <= Math.floor((eye.x + reach + 2000) / CELL); cx++)
-          for (const t of cells.get(cz * 1000 + cx) ?? []) {
-            const d = Math.hypot(t.x - eye.x, t.z - eye.z);
-            if (d < reach) found.push([d, t]);
-          }
-      found.sort((x, y) => x[0] - y[0]);
-      let nn = 0;
-      let nf = 0;
-      const capN = b.near[0]?.instanceMatrix.count ?? 0;
-      const capF = b.far[0]?.instanceMatrix.count ?? 0;
-      for (const [d, t] of found) {
-        m.compose(p.set(t.x, t.y, t.z), q.setFromAxisAngle(up, (t.yaw * Math.PI) / 180), s.setScalar(t.s * 0.001));
-        if (d < near && nn < capN) {
-          for (const x of [...b.near, ...b.nearShadow]) x.setMatrixAt(nn, m);
-          nn++;
-        } else if (nf < capF) {
-          for (const x of [...b.far, ...b.farShadow]) x.setMatrixAt(nf, m);
-          nf++;
+    for (const [part, b] of this.batches) this.visible += this.fill(part, b, eye);
+  }
+
+  /** Folds a target back, 0 = standing, 1 = lying. */
+  fold(i: number, k: number, eye: THREE.Vector3): void {
+    const t = this.plates[i];
+    if (!t || (this.folded.get(t) ?? 0) === k) return;
+    this.folded.set(t, k);
+    this.fill('target', this.batches.get('target')!, eye);
+  }
+
+  private fill(part: string, b: Batch, eye: THREE.Vector3): number {
+    const reach = b.small ? this.plantsM * 0.45 : b.plant ? (part.startsWith('shrub') ? this.plantsM * 0.6 : this.plantsM * 2) : Math.max(this.propsM, part === 'target' || part === 'boulder' ? 330 : 0);
+    const near = b.small ? reach : Math.max(16, this.detail) * (b.plant ? 0.75 : 1);
+    const cells = this.cells.get(part)!;
+    const found: [number, Thing][] = [];
+    for (let cz = Math.floor((eye.z - reach + 2000) / CELL); cz <= Math.floor((eye.z + reach + 2000) / CELL); cz++)
+      for (let cx = Math.floor((eye.x - reach + 2000) / CELL); cx <= Math.floor((eye.x + reach + 2000) / CELL); cx++)
+        for (const t of cells.get(cz * 1000 + cx) ?? []) {
+          const d = Math.hypot(t.x - eye.x, t.z - eye.z);
+          if (d < reach) found.push([d, t]);
         }
+    found.sort((x, y) => x[0] - y[0]);
+    let nn = 0;
+    let nf = 0;
+    const capN = b.near[0]?.instanceMatrix.count ?? 0;
+    const capF = b.far[0]?.instanceMatrix.count ?? 0;
+    for (const [d, t] of found) {
+      TURN.set(-(this.folded.get(t) ?? 0) * 1.5, (t.yaw * Math.PI) / 180, 0);
+      const m = PLACE.compose(AT.set(t.x, t.y, t.z), SPIN.setFromEuler(TURN), SIZE.setScalar(t.s * 0.001));
+      if (d < near && nn < capN) {
+        for (const x of [...b.near, ...b.nearShadow]) x.setMatrixAt(nn, m);
+        nn++;
+      } else if (nf < capF) {
+        for (const x of [...b.far, ...b.farShadow]) x.setMatrixAt(nf, m);
+        nf++;
       }
-      for (const [list, c] of [[b.near, nn], [b.nearShadow, nn], [b.far, nf], [b.farShadow, nf]] as const)
-        for (const x of list) {
-          x.count = c;
-          x.visible = c > 0;
-          x.instanceMatrix.needsUpdate = true;
-        }
-      this.visible += nn + nf;
     }
+    for (const [list, c] of [[b.near, nn], [b.nearShadow, nn], [b.far, nf], [b.farShadow, nf]] as const)
+      for (const x of list) {
+        x.count = c;
+        x.visible = c > 0;
+        x.instanceMatrix.needsUpdate = true;
+      }
+    return nn + nf;
   }
 }
+const PLACE = new THREE.Matrix4();
+const SPIN = new THREE.Quaternion();
+const TURN = new THREE.Euler(0, 0, 0, 'YXZ');
+const AT = new THREE.Vector3();
+const SIZE = new THREE.Vector3();

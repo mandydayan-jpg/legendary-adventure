@@ -1,4 +1,29 @@
-/** Damage rules of the vehicles. They never explode, and only two things set one on fire. */
+/** Damage rules of the vehicles, and where they are solid. They never explode, and only two things set one on fire. */
+
+/** In the axes of the vehicle: x0, x1, y0, y1, z0, z1. x right, y up, front towards -z, origin on the ground between the axles. */
+export type CarBox = readonly [number, number, number, number, number, number];
+export interface CarShape {
+  /** The engine cover. Only rounds that hit it count for a fire. */
+  engine: CarBox;
+  body: readonly CarBox[];
+  /** Ends of the bumpers along z and half the width without the mirrors. */
+  front: number;
+  back: number;
+  side: number;
+  /** Middle of the wheels. */
+  wheel: { x: number; front: number; rear: number };
+}
+/** Models that exist. The same numbers stand in the packed model, tests/vehicles.test.ts compares them. */
+export const SHAPES = {
+  PICKUP: {
+    engine: [-0.8, 0.8, 0.62, 1.17, -2.45, -1.05],
+    body: [[-0.93, 0.93, 0.3, 0.62, -2.45, -1.05], [-0.93, 0.93, 0.36, 1.17, -1.05, 1.08], [-0.72, 0.72, 1.17, 1.82, -0.62, 1.06], [-0.93, 0.93, 0.42, 1.24, 1.08, 2.79]],
+    front: -2.49, back: 2.9, side: 0.95, wheel: { x: 0.8, front: -1.575, rear: 1.575 },
+  },
+} as const satisfies Record<string, CarShape>;
+export type VehicleKind = keyof typeof SHAPES;
+/** Place beside the driver's door where someone stands to get in or out, in the same axes. */
+export const BESIDE_DOOR = { x: -1.5, z: 0.3 } as const;
 
 /** Rounds that must hit the engine cover itself before the engine burns. */
 export const ENGINE_HITS_TO_BURN = 200;

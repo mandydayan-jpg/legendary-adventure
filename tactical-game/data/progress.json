@@ -1,0 +1,49 @@
+{
+  "schema": "progress/1",
+  "note": "כל סעיף שמסומן done מצביע על קובץ ועל טקסט שחייב להימצא בו (proof), והבדיקה tests/progress.test.ts נכשלת אם הם חסרים. סעיף שלא מומש מסביר מה חסר (missing). האחוזים בחלונית הסטטוס מחושבים מהרשימה הזאת ולא נכתבים ביד.",
+  "areas": [
+    { "id": "world", "name": "שטח: כפר, חול ותאורה", "items": [
+      { "name": "מפה של 1,000 על 1,000 מטר עם ליבת כפר, רחובות, סמטאות ודיונות", "done": true, "proof": ["src/shared/village.ts", "export function generateVillage"] },
+      { "name": "תאורה אפויה לארבע שעות, שמש וירח נעים, צללים בזמן אמת", "done": true, "proof": ["src/client/render/shadows.ts", "export class ShadowMaps"] },
+      { "name": "אובך וגשם: אור, ערפל ושלוליות", "done": true, "proof": ["src/client/render/sky.ts", "weather === 'RAIN'"] },
+      { "name": "בתים פתוחים בקומת הקרקע, דלתות וקירות שניתנים לפריצה", "done": true, "proof": ["src/shared/village.ts", "enterableHouses"] },
+      { "name": "4 תכניות קומה שונות, מדרגות פנים וריהוט מגוון", "done": false, "missing": "כל הבתים הפתוחים הם עדיין חלל אחד עם מעט רהיטים" },
+      { "name": "זכוכית שנשברת בחלונות", "done": false, "missing": "הכלל כתוב במשחק, השמשות עצמן עדיין לא בנויות" }
+    ] },
+    { "id": "blue", "name": "לוחם, נשקים וכוונות", "items": [
+      { "name": "שישה פק\"לים עם הנשקים והכוונות שהוגדרו בלבד", "done": true, "proof": ["tests/data.test.ts", "are exactly those that were asked for"] },
+      { "name": "מודלי נשק בגוף ראשון וידיים ב-IK", "done": true, "proof": ["src/client/render/viewmodel.ts", "export class ViewModel"] },
+      { "name": "תמונת כוונת שונה לכל כוונת", "done": true, "proof": ["src/client/render/optics.ts", "export class Lens"] },
+      { "name": "תנועה, כריעה, קפיצה, רתע, בליסטיקה וטעינה לפי כללים", "done": true, "proof": ["src/shared/core.ts", "export function stepCore"] },
+      { "name": "תנועת ידיים בטעינה, בזריקה ובהצמדת מטען", "done": false, "missing": "הכללים והזמנים פועלים, הידיים נשארות על הנשק" },
+      { "name": "גוף החייל במבט מגוף שלישי", "done": false, "missing": "הדמות עדיין לא נבנתה" }
+    ] },
+    { "id": "red", "name": "אויב", "items": [
+      { "name": "ארבעה נשקים בלבד: נתונים ומודלים", "done": true, "proof": ["data/arsenal.json", "\"CARLO\""] },
+      { "name": "התנהגות: שמיעה, ראייה, מחסה ותנועה", "done": true, "proof": ["src/shared/ai.ts", "export class Opponents"] },
+      { "name": "דמות אויב עם שלושת פרופילי הלבוש", "done": false, "missing": "המודלים והטקסטורות לא נוצרו, לכן אין אויבים פעילים במשחק" }
+    ] },
+    { "id": "effects", "name": "ירי, רימונים ופריצה", "items": [
+      { "name": "פגיעות, מטרות במטווח, רימונים, מטול ומטעני פריצה לפי כללים", "done": true, "proof": ["src/shared/game.ts", "private stepCharges"] },
+      { "name": "רשף, עשן, אבק, תרמילים וסימני פגיעה", "done": false, "missing": "רק הבזק האור של הירי פועל, החלקיקים עוד לא מצוירים" },
+      { "name": "פצצת תאורה עם צללים נעים", "done": false, "missing": "הפתיחה והנפילה מחושבות, האור עוד לא מצויר" },
+      { "name": "שמע", "done": false, "missing": "אין עדיין שמע במשחק" }
+    ] },
+    { "id": "cars", "name": "רכבים ותא נהג", "items": [
+      { "name": "טנדר מודרני עם חומרי PBR, אבק ושמשות", "done": true, "proof": ["src/client/render/cars.ts", "export class Cars"] },
+      { "name": "תא נהג: לוח שעונים, מסך מפה, מושבים וקונסולה", "done": true, "proof": ["src/client/render/cockpit.ts", "export class Cockpit"] },
+      { "name": "ידיים ב-IK על שני עוגני ההגה, בכל זווית שמוצגת", "done": true, "proof": ["tests/steering.test.ts", "body of the driver"] },
+      { "name": "כניסה ויציאה עם דלת נפתחת ומעבר מצלמה", "done": true, "proof": ["src/client/ride.ts", "export function eyeAt"] },
+      { "name": "כלל השריפה: נפץ צמוד או 200 פגיעות במכסה המנוע", "done": true, "proof": ["src/shared/vehicles.ts", "ENGINE_HITS_TO_BURN = 200"] },
+      { "name": "השתקפות חיה במראות", "done": false, "missing": "המראות מציגות רק את הסביבה המטושטשת" },
+      { "name": "נהיגה: האצה, בלימה והתנגשות", "done": false, "missing": "ההגה מסתובב, הרכב עומד" },
+      { "name": "אדים, עשן ואש ברכב שנפגע", "done": false, "missing": "השלבים מחושבים ונרשמים ביומן, עוד לא מצוירים" },
+      { "name": "סדאן, מסחרית, ג'יפון ורכב ממוגן", "done": false, "missing": "קיים רק דגם אחד, הטנדר" }
+    ] },
+    { "id": "device", "name": "מחשב וטלפון", "items": [
+      { "name": "מקלדת ועכבר, או ג'ויסטיק מגע וכפתורים", "done": true, "proof": ["src/client/input.ts", "export class Controls"] },
+      { "name": "איכות לפי המכשיר והתאמת רזולוציה לפי זמן מדוד", "done": true, "proof": ["src/client/play.ts", "private adapt"] },
+      { "name": "בדיקה על טלפון אמיתי", "done": false, "missing": "נבדק רק בדפדפן שמדמה מסך מגע" }
+    ] }
+  ]
+}

@@ -56,6 +56,8 @@ export class Controls {
   private taps = 0;
   private seq = 0;
   private wanted = false;
+  /** The mouse could be captured before. A refusal then only means that it came too soon after the last release. */
+  private worked = false;
   private edgeX = 0;
   private edgeY = 0;
   private readonly cmds: number[] = [];
@@ -80,8 +82,10 @@ export class Controls {
     // Pinching, double taps and pulling the page would take the game out of the hands.
     for (const t of ['touchstart', 'touchmove', 'gesturestart']) root.addEventListener(t, (e) => this.enabled && e.cancelable && e.preventDefault(), { passive: false });
     document.addEventListener('pointerlockchange', () => {
-      if (document.pointerLockElement === root) this.free = false;
-      else if (this.wanted && !this.free) {
+      if (document.pointerLockElement === root) {
+        this.free = false;
+        this.worked = this.wanted = true;
+      } else if (this.wanted && !this.free) {
         this.wanted = false;
         this.clear();
         this.onRelease();
@@ -119,7 +123,8 @@ export class Controls {
     this.clear();
   }
   private unlocked(): void {
-    this.free = true;
+    if (this.worked) this.wanted = false;
+    else this.free = true;
   }
 
   clear(): void {
@@ -163,6 +168,7 @@ export class Controls {
   private down(e: PointerEvent): void {
     if (!this.enabled) return;
     if (e.pointerType === 'mouse') {
+      this.touch = false;
       if (!this.locked && !this.free) {
         this.capture();
         return;

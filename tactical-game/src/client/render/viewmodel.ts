@@ -83,6 +83,8 @@ export interface ViewInput {
   turnX: number;
   turnY: number;
   suppression: number;
+  /** 1 = lowered out of the picture, while the hands take another weapon or a steering wheel. */
+  stow?: number;
 }
 
 interface Piece {
@@ -145,7 +147,7 @@ export class ViewModel {
     this.gun.matrixAutoUpdate = false;
     this.root.add(this.gun);
     e.scene.add(this.root);
-    if (this.own) e.before.push((r) => this.lit && this.own!.draw(r, this.gun, e.sky.state.dir));
+    if (this.own) e.before.push((r) => this.lit && this.root.visible && this.own!.draw(r, this.gun, e.sky.state.dir));
   }
 
   private add(set: GunSet, part: string, at: V3 = [0, 0, 0], pivot: V3 = [0, 0, 0]): Piece {
@@ -300,6 +302,12 @@ export class ViewModel {
     roll += 5 * arc;
     y -= 0.008 * this.crouch * (1 - a);
     roll -= 3 * this.crouch * (1 - a);
+
+    const st = ease(i.stow ?? 0);
+    y -= 0.36 * st;
+    z += 0.08 * st;
+    up -= 34 * st;
+    left += 16 * st;
 
     if (!this.still) {
       const calm = 1 - 0.9 * a;

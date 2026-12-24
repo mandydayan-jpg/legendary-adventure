@@ -103,6 +103,8 @@ export class Driver {
   private readonly side = Array.from({ length: 6 }, () => new THREE.Vector3());
   private readonly materials: THREE.Material[] = [];
   private turn = Number.NaN;
+  /** 1 = both hands hold the wheel, 0 = they lie on the thighs. */
+  reach = 1;
 
   constructor(e: Engine, cab: Cockpit, set: ArmSet, body: BodySet) {
     this.cab = cab;
@@ -139,8 +141,9 @@ export class Driver {
   update(): void {
     this.light();
     const turn = this.cab.axes.wheel.rotation.z;
-    if (turn === this.turn) return;
+    if (turn === this.turn && this.arms.reach === this.reach) return;
     this.turn = turn;
+    this.arms.reach = this.reach;
     this.arms.solve();
     this.shoulders.follow(this.arms.arms);
     this.cab.touch();

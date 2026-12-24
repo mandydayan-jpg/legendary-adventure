@@ -43,8 +43,8 @@ export interface HudView {
   spread: number;
   hint: UseHint | null;
   touch: boolean;
-  /** Distance to what the sight points at in metres, 0 = nothing. */
-  range: number;
+  /** Something that can be done here and is not a matter of the rules, for example getting into a vehicle. */
+  tip: string;
 }
 
 const COMPASS = [['צפון', 0], ['30', 30], ['60', 60], ['מזרח', 90], ['120', 120], ['150', 150], ['דרום', 180], ['210', 210], ['240', 240], ['מערב', 270], ['300', 300], ['330', 330]] as const;
@@ -239,6 +239,7 @@ export class Hud {
       bad = true;
     }
     if (!s && f.core.throwT > 0) s = 'שחרור הכפתור זורק את הרימון';
+    if (!s) s = v.tip;
     text(this.prompt, s);
     flag(this.prompt, 'on', s !== '');
     flag(this.prompt, 'bad', bad);
@@ -270,7 +271,8 @@ export function orderOf(f: Fighter): string {
 export function touchButtons(): { root: HTMLElement; launcher: HTMLElement; use: HTMLElement; detonate: HTMLElement; crouch: HTMLElement; ads: HTMLElement; nade: HTMLElement } {
   const b = (cls: string, icon: IconName, label: string, a: Record<string, string | number | boolean>): HTMLElement => h(`button.tb.${cls}`, { type: 'button', 'aria-label': label, tabindex: -1, ...a }, svg(ICON[icon]));
   const launcher = b('t-mode', 'mode', 'מעבר למטול', { 'data-b': BTN.MODE });
-  const use = b('t-use', 'charge', 'הצמדת מטען', { 'data-b': BTN.USE });
+  const use = b('t-use', 'charge', 'הצמדת מטען או דלת של רכב', { 'data-b': BTN.USE });
+  use.append(svg(ICON.door, 'door'));
   const detonate = b('t-det', 'remote', 'הפעלת מטען', { 'data-act': 'detonate' });
   const crouch = b('t-crouch', 'crouch', 'כריעה', { 'data-act': 'crouch' });
   const ads = b('t-ads', 'ads', 'כוונת', { 'data-act': 'ads', 'data-turn': true });

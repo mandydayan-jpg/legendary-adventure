@@ -16,14 +16,13 @@ export interface MenuActions {
   go: (p: Place) => void;
   enter: () => void;
   aim: (on: boolean) => void;
-  look: (at: 'BLUE' | 'RED' | 'WORLD') => void;
-  quality: () => void;
+    quality: () => void;
 }
 type Tab = 'who' | 'foe' | 'area' | 'set' | 'state';
 const TABS: readonly (readonly [Tab, string])[] = [['who', 'לוחם'], ['foe', 'אויב'], ['area', 'שטח'], ['set', 'הגדרות'], ['state', 'סטטוס']];
 const KEYS: readonly (readonly [string, string])[] = [
   ['W A S D', 'תנועה'], ['עכבר', 'מבט, ירי בלחיצה שמאלית, כוונת בימנית'], ['Shift', 'ריצה'], ['C', 'כריעה'], ['רווח', 'קפיצה'], ['R', 'טעינה'], ['G', 'רימון: להחזיק ולשחרר'], ['H', 'סוג רימון'],
-  ['X', 'רובה או מטול'], ['B', 'תחמושת מטול'], ['F', 'הצמדת מטען פריצה'], ['Z', 'טיימר או הפעלה מרחוק'], ['E', 'הפעלת מטען מרחוק'], ['T / גלגלת', 'הכוונת הבאה'], ['1 - 6', 'פק"ל'], ['N', 'יום או לילה'], ['V', 'מבט מגוף שלישי'], ['P', 'סטטוס והתקדמות'], ['M / Tab', 'תפריט'],
+  ['X', 'רובה או מטול'], ['B', 'תחמושת מטול'], ['F', 'כניסה לרכב ויציאה, הצמדת מטען פריצה'], ['Z', 'טיימר או הפעלה מרחוק'], ['E', 'הפעלת מטען מרחוק'], ['T / גלגלת', 'הכוונת הבאה'], ['1 - 6', 'פק"ל'], ['N', 'יום או לילה'], ['V', 'מבט מגוף שלישי [NOT IMPLEMENTED]'], ['P', 'סטטוס והתקדמות'], ['M / Tab', 'תפריט'],
 ];
 export const hourText = (v: number): string => `${String(Math.floor(v) % 24).padStart(2, '0')}:${String(Math.round((v % 1) * 60)).padStart(2, '0')}`;
 
@@ -71,9 +70,7 @@ export class Menu {
     const make = { who: () => this.who(), foe: () => this.foe(), area: () => this.area(), set: () => this.settings(), state: () => [this.state] }[tab];
     this.body.replaceChildren(...make());
     this.body.scrollTop = 0;
-    if (!this.open) return;
-    if (tab !== 'who') this.aim(false);
-    this.on.look(tab === 'foe' ? 'RED' : tab === 'who' ? 'BLUE' : 'WORLD');
+    if (this.open && tab !== 'who') this.aim(false);
   }
 
   private card(key: string): HTMLElement {
@@ -110,18 +107,12 @@ export class Menu {
     return out;
   }
 
+  /** Weapons and clothes are defined, the figures are not made yet: so there is nothing to choose here. */
   private foe(): HTMLElement[] {
-    const { s, on } = this;
-    const pick = (): void => {
-      on.changed();
-      this.refresh();
-    };
     return [
-      h('h2', {}, 'מספר אויבים בכפר'), choice('מספר אויבים', [[0, 'ללא'], [6, '6'], [12, '12'], [18, '18']] as const, s.foes, (v) => ((s.foes = v), pick())),
-      h('h2', {}, 'נשק'), choice('נשק האויב', [['MIX', 'מעורב'], ...RED_WEAPONS.map((w) => [w, WEAPONS[w].name.replace(/ \(.*/, '')] as const)] as const, s.foeWeapon, (v) => ((s.foeWeapon = v), pick())),
-      h('h2', {}, 'לבוש'), choice('לבוש האויב', OUTFITS.map((o) => [o.id, o.name] as const), s.foeOutfit, (v) => ((s.foeOutfit = v), pick())),
-      h('p.sight-text', {}, 'ללא דגלים, סמלים או כיתוב של ארגון אמיתי.'),
-      ...(s.foeWeapon === 'MIX' ? RED_WEAPONS : [s.foeWeapon]).map((w) => this.card(w)),
+      h('p.todo', {}, h('b', {}, '[NOT IMPLEMENTED]'), ' דמות האויב עוד לא נבנתה, ולכן אין כרגע אויבים בשטח. מספר, נשק ולבוש ייפתחו לבחירה כשהדמות תהיה מוכנה.'),
+      h('h2', {}, 'ארבעת הנשקים של הצד האדום'), ...RED_WEAPONS.map((w) => this.card(w)),
+      h('h2', {}, 'פרופילי לבוש'), h('ul.plain', {}, ...OUTFITS.map((o) => h('li', {}, o.name))), h('p.sight-text', {}, 'ללא דגלים, סמלים או כיתוב של ארגון אמיתי.'),
     ];
   }
 
@@ -142,7 +133,7 @@ export class Menu {
       h('h2', {}, 'תצוגה'), choice('איכות', [['auto', 'אוטומטי'], ['0', 'נמוכה'], ['1', 'בינונית'], ['2', 'גבוהה']] as const, s.quality, (v) => ((s.quality = v), on.changed(), on.quality())),
       h('p.sight-text', {}, 'שינוי איכות טוען את המשחק מחדש.'),
       slider('שדה ראייה', 45, 75, 1, s.fov, (v) => `${v} מעלות`, (v) => ((s.fov = v), on.changed())), choice('תנודת מצלמה', [[1, 'עם תנודת הליכה'], [0, 'בלי']] as const, s.sway ? 1 : 0, (v) => ((s.sway = v === 1), on.changed())),
-      h('h2', {}, 'שליטה ושמע'), slider('רגישות מבט', 0.2, 3, 0.05, s.sensitivity, (v) => v.toFixed(2), (v) => ((s.sensitivity = v), on.changed())), slider('עוצמת שמע', 0, 1, 0.05, s.volume, (v) => `${Math.round(v * 100)}%`, (v) => ((s.volume = v), on.changed())),
+      h('h2', {}, 'שליטה'), slider('רגישות מבט', 0.2, 3, 0.05, s.sensitivity, (v) => v.toFixed(2), (v) => ((s.sensitivity = v), on.changed())), h('p.todo', {}, h('b', {}, '[NOT IMPLEMENTED]'), ' שמע: עוד אין צלילים במשחק.'),
       h('button.wide', { type: 'button', onclick: () => fullscreen() }, svg(ICON.full), 'מסך מלא'),
       h('h2', {}, 'מקשים במחשב'), h('dl.keys', {}, ...KEYS.map(([k, t]) => h('div', {}, h('dt', {}, k), h('dd', {}, t)))),
       h('h2', {}, 'בטלפון'), h('p.sight-text', {}, 'אגודל שמאל זז, אגודל ימין מביט. דחיפה מלאה קדימה היא ריצה. גרירה על כפתור הירי מכוונת בזמן ירי.'),
@@ -158,12 +149,12 @@ export class Menu {
   }
 }
 
-/** Not every phone browser and embedded page allows it, then nothing happens. */
-export function fullscreen(): void {
+/** Not every phone browser and embedded page allows it, then nothing happens. wide: also turns the picture sideways, where that is possible. */
+export function fullscreen(wide = true): void {
   if (document.fullscreenElement) {
     void document.exitFullscreen();
     return;
   }
   const el = document.documentElement;
-  void el.requestFullscreen?.({ navigationUI: 'hide' }).then(() => (screen.orientation as unknown as { lock?: (o: string) => Promise<void> }).lock?.('landscape')).catch(() => undefined);
+  void el.requestFullscreen?.({ navigationUI: 'hide' }).then(() => (wide ? (screen.orientation as unknown as { lock?: (o: string) => Promise<void> }).lock?.('landscape') : undefined)).catch(() => undefined);
 }

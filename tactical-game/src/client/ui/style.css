@@ -205,3 +205,18 @@ h2, p, dl, dd, dt { margin: 0; }
   .status-pane { width: calc(100% - 28px); }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* In the seat of a vehicle there is no weapon. */
+.hud .arm, .touch .tb { transition: opacity .2s; }
+.seated .hud .arm, .seated .hud .cross { opacity: 0 !important; }
+.seated .touch .tb:not(.t-use) { display: none; }
+.seated .prompt { top: 16%; }
+.t-use .door { display: none; }
+.t-use.vehicle .svg { display: none; }
+.t-use.vehicle .door { display: inline-flex; }
+/* Things that do not exist yet are named as such. */
+.todo { font-size: 13.5px; color: var(--dim); }
+.todo b { color: var(--hot); font-weight: 500; direction: ltr; unicode-bidi: isolate; font-size: 11.5px; }
+.plain { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 14px; }
+.load small { color: var(--dim); max-width: 60ch; word-break: break-word; }
+.load .primary { padding: 11px 22px; }

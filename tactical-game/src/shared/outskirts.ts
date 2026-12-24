@@ -31,8 +31,11 @@ export interface Outskirts {
 
 /** Where the player starts: on the southern road outside the village, next to the shooting lane. */
 export const START = { x: 0, z: 222, yaw: 0 } as const;
+/** Middle of the vehicle beside the road at the start. r: quarter turns to the left, 0 = front to the village. */
+export const START_CAR = { x: 4.6, z: 214, r: 0, look: 0.02 } as const;
 export const FIRING_LINE = { x: RANGE.x - 1, z: RANGE.z } as const;
-export const TARGET_RANGES = [25, 50, 100, 200, 300] as const;
+/** Distance and place across the lane. Seen from the middle position no plate hides another one. */
+export const TARGETS: readonly (readonly [number, number])[] = [[25, -5.3], [25, 4], [50, -5.7], [50, 4.8], [100, -5.6], [100, 4.5], [200, -3.8], [300, 3.7]];
 
 /** Things with a solid core outside the village. Loose shrubs and stones are added by the client, see scatter.ts. */
 export function outskirts(seed: number, terrain: Terrain): Outskirts {
@@ -47,7 +50,7 @@ export function outskirts(seed: number, terrain: Terrain): Outskirts {
     const turned = Math.round(yaw / 90) % 2 !== 0;
     const hx = ((turned ? solid[2] : solid[0]) * s) / 2;
     const hz = ((turned ? solid[0] : solid[2]) * s) / 2;
-    mats.push(/sandbag|hesco/.test(part) ? 3 : /jeep|wreck|barrel|ammobox|marker/.test(part) ? 1 : /crate|pole|palm|tree|target/.test(part) ? 2 : 4);
+    mats.push(/sandbag|hesco/.test(part) ? 3 : /wreck|barrel|ammobox|marker/.test(part) ? 1 : /crate|pole|palm|tree/.test(part) ? 2 : 4);
     boxes.push({ x0: x - hx, x1: x + hx, z0: z - hz, z1: z + hz, y0: y - 0.4, y1: y + solid[1] * s });
   };
   const near = (x: number, z: number, r: number): boolean => things.some((t) => (t.x - x) * (t.x - x) + (t.z - z) * (t.z - z) < r * r);
@@ -58,20 +61,18 @@ export function outskirts(seed: number, terrain: Terrain): Outskirts {
   put('ammobox', FIRING_LINE.x - 1.5, FIRING_LINE.z + 2.6, 30, null);
   put('ammobox', FIRING_LINE.x - 1.1, FIRING_LINE.z + 3.1, 75, null);
   const targets: Target[] = [];
-  TARGET_RANGES.forEach((d, i) => {
-    if (d > CONFIG.access.rangeLengthM) return;
-    for (const k of i < 3 ? [-1, 1] : [0]) {
-      const x = FIRING_LINE.x + d;
-      const z = FIRING_LINE.z + [-3.2, 0.8, -1.6, 2.4, -0.4][i]! + k * [2.6, 2.4, 2.2, 0, 0][i]!;
-      put('target', x, z, -90, [0.62, 1.8, 0.1], 1, 0.02);
-      targets.push({ x, y: terrain.at(x, z), z, range: d });
-    }
-    put('marker', FIRING_LINE.x + d, FIRING_LINE.z - RANGE.half + 0.6, 0, null, 1, 0.1);
-  });
+  for (const [d, side] of TARGETS) {
+    if (d > CONFIG.access.rangeLengthM) continue;
+    const x = FIRING_LINE.x + d;
+    const z = FIRING_LINE.z + side;
+    // Plates fold back when they are hit, so they are no solids. The game tests them itself.
+    put('target', x, z, -90, null, 1, 0.02);
+    targets.push({ x, y: terrain.at(x, z), z, range: d });
+    if (side < 0 || d > 200) put('marker', x, FIRING_LINE.z - RANGE.half + 0.6, 0, null, 1, 0.1);
+  }
 
   // Staging place at the start.
   for (const [x, z, y] of [[-8.6, 214, 0], [-8.6, 215.25, 0], [-8.6, 216.5, 0], [-8.6, 226, 0], [-8.6, 227.25, 0]] as const) put('hesco', x, z, y, [1.2, 1.4, 1.2]);
-  put('jeep', -11.6, 221.4, 8, [1.9, 2, 4.2]);
   put('barrel_b', -9.4, 223.9, 0, [0.6, 0.9, 0.6]);
   put('barrel_a', -10.1, 224.3, 40, [0.6, 0.9, 0.6]);
   put('jerrycan', -9.5, 219.1, 20, null);
