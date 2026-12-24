@@ -95,7 +95,8 @@ vec3 ambient(Baked b, vec3 N, vec3 G) {
   vec3 sky = mix(uSkyHor, uSkyZen, clamp(N.y * .55 + .45, 0., 1.)) * (1. + .22 * dot(N.xz, uSunDir.xz));
   // Relief of the normal map: light comes mostly from above, bounced light from below.
   float rel = clamp(1. + .55 * (N.y - G.y) + .35 * dot(N.xz - G.xz, uSunDir.xz), .45, 1.6);
-  return sky * b.sky * rel + uBounceCol * b.bounce * clamp(1. - .4 * (N.y - G.y), .6, 1.4) + uLampCol * b.lamp;
+  // A little light in closed rooms, a design choice so that they stay readable.
+  return sky * (b.sky + .03 * (1. - b.sky)) * rel + uBounceCol * b.bounce * clamp(1. - .4 * (N.y - G.y), .6, 1.4) + uLampCol * b.lamp;
 }
 float ggx(float nh, float a) { float d = nh * nh * (a * a - 1.) + 1.; return a * a / (PI * d * d + 1e-7); }
 float visib(float nv, float nl, float a) { float k = a * .5; return .25 / ((nv * (1. - k) + k) * (nl * (1. - k) + k) + 1e-5); }
@@ -165,7 +166,7 @@ vec4 airAt(vec3 P) {
   return vec4(mix(uFogCol, uFogSun, g), min(1. - exp(-t), uFogP.z));
 }
 /** Keeps broken numbers out of the picture and the reflections, and limits the brightest highlights. */
-vec3 safe(vec3 c) { return min(max(vec3(0.), c), vec3(24.)); }
+vec3 safe(vec3 c) { return any(isnan(c)) ? vec3(0.) : clamp(c, vec3(0.), vec3(24.)); }
 vec3 fog(vec3 c, vec3 P) { vec4 a = airAt(P); return mix(c, a.rgb, a.a); }
 
 mat3 frameOf(vec3 N, vec3 P, vec2 uv) {
@@ -174,11 +175,12 @@ mat3 frameOf(vec3 N, vec3 P, vec2 uv) {
   vec3 a = cross(q1, N), b = cross(N, q0);
   vec3 T = a * s0.x + b * s1.x, B = a * s0.y + b * s1.y;
   float d = max(dot(T, T), dot(B, B));
-  float k = d == 0. ? 0. : inversesqrt(d);
+  float k = d < 1e-24 ? 0. : inversesqrt(d);
   return mat3(T * k, B * k, N);
 }
 vec3 bumped(mat3 F, vec2 n, float k) {
   n = (n * 2. - 1.) * k;
-  return normalize(F * vec3(n, sqrt(max(0., 1. - dot(n, n)))));
+  // Never zero in the direction of the surface, a flat texture mapping would give a vector without length.
+  return normalize(F * vec3(n, sqrt(max(.05, 1. - dot(n, n)))));
 }
 `;

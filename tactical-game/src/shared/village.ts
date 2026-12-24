@@ -94,6 +94,33 @@ export interface Breach {
   /** Index of its solid in `boxes`. */
   solid: number;
 }
+/** What a solid is made of, for impacts, sounds and dust. */
+export const MAT = { PLASTER: 0, METAL: 1, WOOD: 2, SAND: 3, STONE: 4, CLOTH: 5, RUBBER: 6, GLASS: 7 } as const;
+const PROP_MAT: Partial<Record<PropKind, number>> = {
+  car: MAT.METAL, wreck: MAT.METAL, van: MAT.METAL, jeep: MAT.METAL, dumpster: MAT.METAL, ac: MAT.METAL, barrel: MAT.METAL, generator: MAT.METAL, utility: MAT.METAL, tower: MAT.METAL, tank: MAT.METAL,
+  crate: MAT.WOOD, tree: MAT.WOOD, palm: MAT.WOOD, pole: MAT.WOOD, stall: MAT.WOOD, shelf: MAT.WOOD, table: MAT.WOOD, sandbags: MAT.SAND, hesco: MAT.SAND, sofa: MAT.CLOTH, bed: MAT.CLOTH, tires: MAT.RUBBER,
+};
+export type VehicleKind = 'SEDAN' | 'PICKUP' | 'VAN' | 'ARMORED';
+export interface Vehicle {
+  id: number;
+  kind: VehicleKind;
+  x: number;
+  y: number;
+  z: number;
+  /** Quarter turns to the left. 0 = front to the north. */
+  r: 0 | 1 | 2 | 3;
+  paint: number;
+  /** Solids in `boxes`: the engine cover on its own, then the rest. */
+  engine: number;
+  body: number[];
+}
+/** One sheet of glass in a window of an open house. Bullets go through and break it. */
+export interface Pane {
+  id: number;
+  box: Box;
+  nx: number;
+  nz: number;
+}
 export interface Village {
   half: number;
   buildings: Building[];
@@ -104,6 +131,10 @@ export interface Village {
   mounds: Mound[];
   breaches: Breach[];
   boxes: Box[];
+  /** Material of every solid, see MAT. */
+  mats: Uint8Array;
+  vehicles: Vehicle[];
+  panes: Pane[];
   /** Objects in the dunes around the village. Their solids are part of `boxes`. */
   outside: Outskirts;
   terrain: Terrain;
@@ -662,24 +693,32 @@ function build(seed: number, clutter: number): Village {
   // Solids. The first ones belong to the panels that can be breached.
   const breaches: Breach[] = [];
   const boxes: Box[] = [];
+  const mats: number[] = [];
+  const add = (mat: number, ...list: Box[]): void => {
+    for (const q of list) {
+      boxes.push(q);
+      mats.push(mat);
+    }
+  };
   const addBreach = (kind: Breach['kind'], q: Box, nx: number, nz: number): void => {
     breaches.push({ id: breaches.length, kind, box: { x0: q.x0, y0: q.y0, z0: q.z0, x1: q.x1, y1: q.y1, z1: q.z1 }, nx, nz, solid: boxes.length });
-    boxes.push(breaches[breaches.length - 1]!.box);
+    add(kind === 'DOOR' ? MAT.METAL : MAT.STONE, breaches[breaches.length - 1]!.box);
   };
   for (const bl of b.buildings) for (const o of bl.openings) if (o.kind === 'locked' || o.kind === 'weak') addBreach(o.kind === 'locked' ? 'DOOR' : 'WALL', o, o.nx, o.nz);
   for (const w of b.weakYard) addBreach('WALL', w.box, w.nx, w.nz);
   for (const bl of b.buildings) {
     if (bl.kind === 'shell') {
-      boxes.push(...bl.walls);
+      add(MAT.PLASTER, ...bl.walls);
       continue;
     }
     const open = bl.kind === 'open';
-    if (open) boxes.push(...bl.walls);
+    if (open) add(MAT.PLASTER, ...bl.walls);
     // The ceiling of an enterable floor is the bottom of the solid part.
-    boxes.push({ x0: bl.x0, z0: bl.z0, x1: bl.x1, z1: bl.z1, y0: open ? FLOOR_H - 0.12 : 0, y1: bl.h }, ...parapetBoxes(bl), ...bl.balconies);
-    if (bl.stairs) boxes.push(...stairBoxes(bl.stairs));
+    add(MAT.PLASTER, { x0: bl.x0, z0: bl.z0, x1: bl.x1, z1: bl.z1, y0: open ? FLOOR_H - 0.12 : 0, y1: bl.h }, ...parapetBoxes(bl), ...bl.balconies);
+    if (bl.stairs) add(MAT.STONE, ...stairBoxes(bl.stairs));
   }
-  boxes.push(...b.yardWalls, ...b.props.flatMap(propBoxes));
+  add(MAT.PLASTER, ...b.yardWalls);
+  for (const q of b.props) add(PROP_MAT[q.k] ?? MAT.STONE, ...propBoxes(q));
 
   // Sand collects in corners that catch the wind and along some walls, never in front of an opening.
   const mounds: Mound[] = [];
@@ -712,7 +751,8 @@ function build(seed: number, clutter: number): Village {
 
   const terrain = new Terrain(mounds);
   const outside = outskirts(seed, terrain);
-  boxes.push(...outside.boxes);
+  add(MAT.STONE, ...outside.boxes);
+  outside.mats.forEach((q, i) => (mats[mats.length - outside.mats.length + i] = q));
   const coll = new CollisionWorld(boxes, MAP_HALF, terrain);
   const nav = NavGrid.fromBoxes(boxes, CORE_HALF + 25, 0.5, 0.42);
 
@@ -777,7 +817,7 @@ function build(seed: number, clutter: number): Village {
     if (r.n >= 3) spots.push({ p: { x, y: 0, z, yaw: facing(r.dx, r.dz) }, n: r.n });
   }
   return {
-    half: CORE_HALF, buildings: b.buildings, yardWalls: b.yardWalls, props: b.props, streets: [...STREETS], square: SQUARE, mounds, breaches, boxes, outside, terrain, coll, nav,
+    half: CORE_HALF, buildings: b.buildings, yardWalls: b.yardWalls, props: b.props, streets: [...STREETS], square: SQUARE, mounds, breaches, boxes, mats: Uint8Array.from(mats), vehicles: [], panes: [], outside, terrain, coll, nav,
     perches: spread(roofs, 24, 8), ambushes: spread(spots, 15, 22), windows: spread(windows, 9, 14),
   };
 }

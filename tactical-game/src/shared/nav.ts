@@ -91,6 +91,16 @@ export class NavGrid {
     }
   }
 
+  /** Looks again at the cells around a solid that was blown away. */
+  refresh(coll: CollisionWorld, b: Box): void {
+    for (let z = b.z0 - 1.2; z <= b.z1 + 1.2; z += this.cell)
+      for (let x = b.x0 - 1.2; x <= b.x1 + 1.2; x += this.cell) {
+        const i = this.idx(x, z);
+        this.blocked[i] = coll.blocked(this.px(i), coll.terrain?.at(this.px(i), this.pz(i)) ?? 0, this.pz(i), 0.4, 1.6) ? 1 : 0;
+      }
+    this.label();
+  }
+
   idx(x: number, z: number): number {
     const ix = Math.min(this.n - 1, Math.max(0, Math.floor((x + this.half) / this.cell)));
     const iz = Math.min(this.n - 1, Math.max(0, Math.floor((z + this.half) / this.cell)));

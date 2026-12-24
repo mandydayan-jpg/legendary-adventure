@@ -350,6 +350,8 @@ vec2 drops(vec2 p, float t) {
 }
 #endif
 void main() {
+  // A triangle that ends exactly in the plane of the eye can give broken positions, and one such pixel would spoil all reflections.
+  if (isnan(vP.x + vP.y + vP.z)) discard;
   vec2 q = vP.xz, dx = dFdx(q), dy = dFdy(q);
   vec3 s0 = texture(uSplat, (q + CORE_HALF) / (2. * CORE_HALF)).rgb;
   vec3 m = texture(uMask, vLm).rgb;
@@ -450,6 +452,8 @@ in vec3 vP;
 in vec3 vN;
 out vec4 oColor;
 void main() {
+  // A triangle that ends exactly in the plane of the eye can give broken positions, and one such pixel would spoil all reflections.
+  if (isnan(vP.x + vP.y + vP.z)) discard;
   vec2 q = vP.xz, dx = dFdx(q), dy = dFdy(q);
   vec3 G = normalize(vN);
   Surf s;

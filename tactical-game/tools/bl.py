@@ -184,6 +184,7 @@ class Build:
     def prism(self, prof, w, mat, axis='x', c=(0, 0, 0), bevel=0.0, seg=1):
         """Side profile (y, z) extruded symmetrically along x, or along y for profiles given as (x, z)."""
         bm = self.bm
+        old = set(bm.faces)
         P = (lambda s, a, b: Vector((s, a, b))) if axis == 'x' else (lambda s, a, b: Vector((a, s, b)))
         A = [bm.verts.new(P(-w / 2, *p) + Vector(c)) for p in prof]
         B = [bm.verts.new(P(w / 2, *p) + Vector(c)) for p in prof]
@@ -192,8 +193,8 @@ class Build:
         bmesh.ops.recalc_face_normals(bm, faces=fs)
         if bevel:
             es = {e for f in fs for e in f.edges}
-            r = bmesh.ops.bevel(bm, geom=list(es), offset=bevel, segments=seg, profile=0.5, affect='EDGES', clamp_overlap=True)
-            fs = list({f for f in r['faces'] if f.is_valid} | {f for f in fs if f.is_valid})
+            bmesh.ops.bevel(bm, geom=list(es), offset=bevel, segments=seg, profile=0.5, affect='EDGES', clamp_overlap=True)
+            fs = [f for f in bm.faces if f not in old]
         return self._done(fs, mat, None, bevel > 0 and seg > 1)
 
     def rock(self, c, s, mat, rng, cuts=7, rot=None):
@@ -234,6 +235,7 @@ class Build:
 
 # ---------------------------------------------------------------- object handling
 def activate(o):
+    bpy.context.view_layer.update()
     for x in bpy.context.view_layer.objects:
         x.select_set(False)
     o.select_set(True)

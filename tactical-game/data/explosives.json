@@ -13,7 +13,7 @@
   ],
   "breaching": {
     "roles": ["BREACHER"],
-    "charge": { "name": "מטען פריצה", "count": 4, "placeSec": 1.4, "timerSec": 5, "warningSec": 5, "radiusM": 4.5 },
+    "charge": { "name": "מטען פריצה", "count": 4, "reachM": 2.2, "placeSec": 1.4, "timerSec": 5, "remoteWarningSec": 2, "radiusM": 4.5 },
     "triggers": [
       { "id": "TIMER", "name": "טיימר" },
       { "id": "REMOTE", "name": "הפעלה מרחוק" }

@@ -25,6 +25,8 @@ export interface Outskirts {
   things: Thing[];
   targets: Target[];
   boxes: Box[];
+  /** Material of each solid, see MAT in village.ts. */
+  mats: number[];
 }
 
 /** Where the player starts: on the southern road outside the village, next to the shooting lane. */
@@ -37,6 +39,7 @@ export function outskirts(seed: number, terrain: Terrain): Outskirts {
   const rng = new Rng(seed ^ 0x51a7);
   const things: Thing[] = [];
   const boxes: Box[] = [];
+  const mats: number[] = [];
   const put = (part: string, x: number, z: number, yaw: number, solid: readonly [number, number, number] | null, s = 1, sink = 0.05): void => {
     const y = terrain.at(x, z) - sink;
     things.push({ part, x, y, z, yaw, s });
@@ -44,6 +47,7 @@ export function outskirts(seed: number, terrain: Terrain): Outskirts {
     const turned = Math.round(yaw / 90) % 2 !== 0;
     const hx = ((turned ? solid[2] : solid[0]) * s) / 2;
     const hz = ((turned ? solid[0] : solid[2]) * s) / 2;
+    mats.push(/sandbag|hesco/.test(part) ? 3 : /jeep|wreck|barrel|ammobox|marker/.test(part) ? 1 : /crate|pole|palm|tree|target/.test(part) ? 2 : 4);
     boxes.push({ x0: x - hx, x1: x + hx, z0: z - hz, z1: z + hz, y0: y - 0.4, y1: y + solid[1] * s });
   };
   const near = (x: number, z: number, r: number): boolean => things.some((t) => (t.x - x) * (t.x - x) + (t.z - z) * (t.z - z) < r * r);
@@ -119,5 +123,5 @@ export function outskirts(seed: number, terrain: Terrain): Outskirts {
   }
   for (const [x, z, a, k] of [[-33, 158, 0, 'wreck_a'], [152, 34, 90, 'wreck_van'], [-186, -60, 0, 'wreck_a'], [40, -196, 90, 'wreck_a'], [205, 118, 0, 'wreck_van'], [-300, 120, 90, 'wreck_a'], [330, -60, 0, 'wreck_a']] as const)
     if (Math.max(Math.abs(x), Math.abs(z)) < MAP_HALF - 20) put(k, x, z, a, [1.8, 1.25, 4.3], 1, 0.12);
-  return { things, targets, boxes };
+  return { things, targets, boxes, mats };
 }

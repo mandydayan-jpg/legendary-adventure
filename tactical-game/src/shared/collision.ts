@@ -27,7 +27,7 @@ export class CollisionWorld {
   /** Boxes that were blown away. They stay in the grid and are skipped. */
   readonly gone: Uint8Array;
   private readonly n: number;
-  private readonly half: number;
+  readonly half: number;
   private readonly start: Int32Array;
   private readonly items: Int32Array;
   private readonly stamp: Uint32Array;

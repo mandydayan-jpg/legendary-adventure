@@ -1,0 +1,886 @@
+import type { Kit, RoleId, Side, WeaponId } from './arsenal.ts';
+import { CHARGE, flight, G, GRENADES, kitOf, redKit, SHELL_V0, SHELLS, WEAPONS, zeroAngle } from './arsenal.ts';
+import { CollisionWorld } from './collision.ts';
+import type { Core, Input } from './core.ts';
+import { BTN, bodyHeight, CMD, DT, eyeHeight, idleInput, makeCore, OUT, spreadOf, stepCore, supplies } from './core.ts';
+import { angDiff, clamp, lerp, Rng } from './math.ts';
+import type { Weather } from './sky.ts';
+import { roadDistance } from './terrain.ts';
+import type { VehicleState } from './vehicles.ts';
+import { ENGINE_HITS_TO_BURN, makeVehicle, STAGE, stepVehicle } from './vehicles.ts';
+import type { Breach, Village } from './village.ts';
+import { MAT } from './village.ts';
+
+export interface Fighter {
+  id: number;
+  side: Side;
+  name: string;
+  role: RoleId | null;
+  kit: Kit;
+  core: Core;
+  hp: number;
+  /** 0-100, pressure from near misses and blasts. */
+  supp: number;
+  /** Seconds of stun left, and how strong it was. */
+  stun: number;
+  stunMax: number;
+  /** Direction of the weapon including recoil. */
+  yaw: number;
+  pitch: number;
+  alive: boolean;
+  /** Seconds since the last change of alive. */
+  since: number;
+  hurtAt: number;
+  shotAt: number;
+  /** Direction the last hit came from, for the fall. */
+  hitYaw: number;
+  /** Which way a downed body falls and other choices of the picture. */
+  seed: number;
+  /** Lets the opponents pause without being removed. */
+  brainless: boolean;
+}
+
+export interface Bullet {
+  id: number;
+  by: number;
+  side: Side;
+  weapon: WeaponId;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  life: number;
+  flown: number;
+  tracer: boolean;
+  whiz: number;
+}
+export type FlyKind = 'FRAG' | 'SMOKE' | 'STUN' | 'HE' | 'SHELL_SMOKE' | 'ILLUM' | 'ROCKET';
+/** Everything that is thrown or launched. */
+export interface Flyer {
+  id: number;
+  kind: FlyKind;
+  by: number;
+  side: Side;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  /** Seconds to go, or flight time for rounds that burst on impact. */
+  t: number;
+  rest: boolean;
+}
+export interface Cloud {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  r: number;
+  t: number;
+  life: number;
+}
+export interface Flare {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  t: number;
+  life: number;
+}
+export interface Placed {
+  id: number;
+  breach: number;
+  by: number;
+  trigger: 0 | 1;
+  /** Seconds to the blast, negative while it waits for the remote. */
+  t: number;
+  x: number;
+  y: number;
+  z: number;
+}
+export interface TargetState {
+  x: number;
+  y: number;
+  z: number;
+  range: number;
+  hits: number;
+  /** 0 = standing, 1 = lying. */
+  down: number;
+  back: number;
+}
+
+export type GameEvent =
+  | { t: 'shot'; id: number; weapon: WeaponId; x: number; y: number; z: number; dx: number; dy: number; dz: number; tracer: boolean }
+  | { t: 'impact'; x: number; y: number; z: number; nx: number; ny: number; nz: number; mat: number; weapon: WeaponId }
+  | { t: 'blood'; id: number; by: number; x: number; y: number; z: number; dx: number; dy: number; dz: number; part: 'HEAD' | 'CHEST' | 'LEGS'; dmg: number }
+  | { t: 'down'; id: number; by: number; weapon: WeaponId | FlyKind | 'CHARGE' | 'FIRE'; head: boolean }
+  | { t: 'whiz'; id: number; x: number; y: number; z: number }
+  | { t: 'boom'; kind: FlyKind | 'CHARGE'; x: number; y: number; z: number; r: number }
+  | { t: 'smoke'; id: number; x: number; y: number; z: number; r: number; life: number }
+  | { t: 'flare'; id: number; x: number; y: number; z: number; life: number }
+  | { t: 'bounce'; kind: FlyKind; x: number; y: number; z: number; v: number }
+  | { t: 'launch'; id: number; kind: FlyKind; x: number; y: number; z: number }
+  | { t: 'pin'; id: number }
+  | { t: 'throw'; id: number; kind: FlyKind }
+  | { t: 'breach'; id: number; kind: 'DOOR' | 'WALL' }
+  | { t: 'placed'; charge: number; breach: number; trigger: 0 | 1; x: number; y: number; z: number }
+  | { t: 'beep'; charge: number; x: number; y: number; z: number; last: boolean }
+  | { t: 'glass'; id: number; x: number; y: number; z: number }
+  | { t: 'vehicle'; id: number; stage: number; hits: number }
+  | { t: 'engine'; id: number; hits: number }
+  | { t: 'target'; i: number; range: number; x: number; y: number; z: number; dx: number; dy: number }
+  | { t: 'reload'; id: number; done: boolean }
+  | { t: 'step'; id: number; x: number; y: number; z: number; sprint: boolean; crouch: boolean }
+  | { t: 'land'; id: number; hard: boolean }
+  | { t: 'empty'; id: number }
+  | { t: 'stunned'; id: number; k: number }
+  | { t: 'spawn'; id: number };
+
+/** What a player could do right now with the use key. */
+export interface UseHint {
+  breach: Breach;
+  can: boolean;
+  /** Why not: no charge left, charge already there, wrong role. */
+  why: '' | 'ROLE' | 'EMPTY' | 'ARMED';
+}
+
+export type GroundKind = 'ASPHALT' | 'DIRT' | 'SAND' | 'CONCRETE' | 'TILE' | 'GRAVEL';
+
+const HIT = { HEAD: 4.2, CHEST: 1, LEGS: 0.62 } as const;
+const BLAST = {
+  FRAG: { r: GRENADES[0]!.radiusM, max: 150, behind: 0.08 }, HE: { r: SHELLS[0]!.radiusM!, max: 140, behind: 0.3 }, ROCKET: { r: 6.5, max: 190, behind: 0.3 },
+  CHARGE: { r: CHARGE.radiusM, max: 130, behind: 0.1 }, STUN: { r: 0, max: 0, behind: 0 },
+} as const;
+const THROW_SPEED = 15.5;
+const RESPAWN_SEC = 4;
+
+/** The rules of the prototype. Knows nothing about pictures and sound, so the same code can run on a server. */
+export class Game {
+  readonly v: Village;
+  readonly coll: CollisionWorld;
+  /** Glass has its own index: bullets go through it, people do not reach it. */
+  readonly glass: CollisionWorld;
+  readonly fighters: Fighter[] = [];
+  readonly bullets: Bullet[] = [];
+  readonly flyers: Flyer[] = [];
+  readonly clouds: Cloud[] = [];
+  readonly flares: Flare[] = [];
+  readonly placed: Placed[] = [];
+  readonly targets: TargetState[];
+  readonly vehicles: VehicleState[];
+  events: GameEvent[] = [];
+  tick = 0;
+  time = 0;
+  hour = 15.5;
+  weather: Weather = 'CLEAR';
+  /** Point where a downed player comes back. */
+  home = { x: 0, z: 222, yaw: 0 };
+  readonly rng: Rng;
+  private nextId = 1;
+  /** Vehicle of each solid (-1 = none) and whether the solid is an engine cover. */
+  private readonly solidVehicle: Int16Array;
+  private readonly solidEngine: Uint8Array;
+
+  constructor(v: Village, seed = 1) {
+    this.v = v;
+    this.coll = v.coll;
+    this.glass = new CollisionWorld(v.panes.map((p) => p.box), v.coll.half);
+    this.rng = new Rng(seed);
+    this.targets = v.outside.targets.map((t) => ({ x: t.x, y: t.y, z: t.z, range: t.range, hits: 0, down: 0, back: 0 }));
+    this.vehicles = v.vehicles.map((q) => makeVehicle(q.id));
+    this.solidVehicle = new Int16Array(v.boxes.length).fill(-1);
+    this.solidEngine = new Uint8Array(v.boxes.length);
+    for (const q of v.vehicles) {
+      for (const s of [q.engine, ...q.body]) this.solidVehicle[s] = q.id;
+      this.solidEngine[q.engine] = 1;
+    }
+  }
+
+  private id(): number {
+    return this.nextId++;
+  }
+
+  add(side: Side, name: string, kit: Kit, role: RoleId | null, x: number, z: number, yaw: number, y = this.floor(x, z)): Fighter {
+    const f: Fighter = { id: this.id(), side, name, role, kit, core: makeCore(kit, x, y, z), hp: 100, supp: 0, stun: 0, stunMax: 1, yaw, pitch: 0, alive: true, since: 0, hurtAt: -99, shotAt: -99, hitYaw: 0, seed: this.rng.next(), brainless: false };
+    this.fighters.push(f);
+    this.events.push({ t: 'spawn', id: f.id });
+    return f;
+  }
+  addBlue(role: RoleId, name: string, x: number, z: number, yaw: number): Fighter {
+    return this.add('BLUE', name, kitOf(role), role, x, z, yaw);
+  }
+  addRed(weapon: WeaponId, name: string, x: number, z: number, yaw: number, y?: number): Fighter {
+    return this.add('RED', name, redKit(weapon), null, x, z, yaw, y);
+  }
+  remove(f: Fighter): void {
+    const i = this.fighters.indexOf(f);
+    if (i >= 0) this.fighters.splice(i, 1);
+  }
+  fighter(id: number): Fighter | undefined {
+    return this.fighters.find((f) => f.id === id);
+  }
+  /** Walkable height below a point at street level. */
+  floor(x: number, z: number): number {
+    const t = this.v.terrain.at(x, z);
+    return this.coll.ground(x, t + 0.05, z);
+  }
+
+  /** New role, weapon or sight. The posture and the place stay, supplies are filled up. */
+  equip(f: Fighter, kit: Kit, role: RoleId | null): void {
+    const same = f.kit.weapon === kit.weapon && f.role === role;
+    f.kit = kit;
+    f.role = role;
+    if (same) return;
+    Object.assign(f.core, supplies(kit), { mode: 0, reloadT: 0, fireT: 0.35, throwT: 0, placeT: 0, bloom: 0, shellSel: 0, nade: f.core.nade });
+  }
+  resupply(f: Fighter): void {
+    Object.assign(f.core, supplies(f.kit));
+    f.hp = 100;
+  }
+  place(f: Fighter, x: number, z: number, yaw: number, y = this.floor(x, z)): void {
+    Object.assign(f.core, { x, y, z, vx: 0, vy: 0, vz: 0, air: false, kp: 0, ky: 0, reloadT: 0, throwT: 0, placeT: 0 });
+    f.yaw = yaw;
+    f.pitch = 0;
+  }
+
+  step(input: (f: Fighter) => Input): void {
+    this.tick++;
+    this.time += DT;
+    for (const f of this.fighters) this.stepFighter(f, f.alive ? input(f) : idleInput(f.yaw));
+    this.stepBullets();
+    this.stepFlyers();
+    this.stepCharges();
+    this.stepRest();
+  }
+
+  // ---------------------------------------------------------------- fighters
+  private stepFighter(f: Fighter, i: Input): void {
+    const c = f.core;
+    f.since += DT;
+    if (f.role && !f.alive && f.since > RESPAWN_SEC) {
+      this.place(f, this.home.x, this.home.z, this.home.yaw);
+      this.resupply(f);
+      f.alive = true;
+      f.since = f.supp = f.stun = 0;
+      this.events.push({ t: 'spawn', id: f.id });
+    }
+    f.stun = Math.max(0, f.stun - DT);
+    f.supp = Math.max(0, f.supp - (this.time - f.hurtAt > 1 ? 22 : 9) * DT);
+    if (f.alive && f.hp < 100 && this.time - f.hurtAt > 5) f.hp = Math.min(100, f.hp + 16 * DT);
+    const mods = { able: f.alive, suppression: f.supp, stun: clamp(f.stun / f.stunMax, 0, 1) };
+    if (f.alive && this.tick % 4 === f.id % 4) c.rest = this.rests(f, i) ? 1 : 0;
+    const aimed = i.pitch;
+    const out = stepCore(c, i, f.kit, mods, this.coll);
+    f.yaw = i.yaw + c.ky;
+    f.pitch = clamp(aimed + c.kp, -1.5, 1.5);
+    if (!f.alive) return;
+    if (i.cmd === CMD.DETONATE) this.detonate(f);
+    if (out & OUT.FIRED) this.fire(f, mods);
+    if (out & OUT.SHELL) {
+      const k = (['HE', 'SHELL_SMOKE', 'ILLUM'] as const)[c.shell]!;
+      c.shell = -1;
+      this.launch(f, k, SHELL_V0, 0);
+    }
+    if (out & OUT.THROW) this.throwNade(f);
+    if (out & OUT.PIN) this.events.push({ t: 'pin', id: f.id });
+    if (out & OUT.RELOAD) this.events.push({ t: 'reload', id: f.id, done: false });
+    if (out & OUT.LOADED) this.events.push({ t: 'reload', id: f.id, done: true });
+    if (out & OUT.EMPTY) this.events.push({ t: 'empty', id: f.id });
+    if (out & OUT.STEP) this.events.push({ t: 'step', id: f.id, x: c.x, y: c.y, z: c.z, sprint: c.sprint === 1, crouch: c.crouch === 1 });
+    if (out & OUT.LANDED) this.events.push({ t: 'land', id: f.id, hard: (out & OUT.HARD_LANDING) !== 0 });
+    if (out & OUT.HARD_LANDING) this.hurt(f, 24, f.id, 'CHARGE', false, 0);
+    this.placeCharge(f, i);
+  }
+
+  eye(f: Fighter): [number, number, number] {
+    const c = f.core;
+    return [c.x, c.y + eyeHeight(c.crouch), c.z];
+  }
+
+  /** The weapon can lie on something in front that the eyes look over. */
+  private rests(f: Fighter, i: Input): boolean {
+    const c = f.core;
+    if (c.air || c.sprint || Math.abs(i.mx) + Math.abs(i.mz) > 0.1) return false;
+    const e = eyeHeight(c.crouch);
+    const dx = -Math.sin(i.yaw);
+    const dz = -Math.cos(i.yaw);
+    return this.coll.raycast(c.x, c.y + e - 0.38, c.z, dx, 0, dz, 1.15) < 1.15 && this.coll.raycast(c.x, c.y + e, c.z, dx, 0, dz, 1.6) >= 1.6;
+  }
+
+  private fire(f: Fighter, mods: Parameters<typeof spreadOf>[2]): void {
+    const w = WEAPONS[f.kit.weapon];
+    f.shotAt = this.time;
+    if (w.id === 'RPG') {
+      this.launch(f, 'ROCKET', w.v0, spreadOf(f.core, f.kit, mods));
+      return;
+    }
+    const s = spreadOf(f.core, f.kit, mods);
+    const [ex, ey, ez] = this.eye(f);
+    const yaw = f.yaw + this.rng.gauss() * s;
+    const pitch = f.pitch + zeroAngle(w.id) + this.rng.gauss() * s;
+    const cp = Math.cos(pitch);
+    const dx = -Math.sin(yaw) * cp;
+    const dy = Math.sin(pitch);
+    const dz = -Math.cos(yaw) * cp;
+    const n = w.rounds - f.core.ammo;
+    const tracer = w.tracer > 0 && n % w.tracer === 0;
+    this.bullets.push({ id: this.id(), by: f.id, side: f.side, weapon: w.id, x: ex, y: ey, z: ez, vx: dx * w.v0, vy: dy * w.v0, vz: dz * w.v0, life: 2.4, flown: 0, tracer, whiz: 0 });
+    this.events.push({ t: 'shot', id: f.id, weapon: w.id, x: ex, y: ey, z: ez, dx, dy, dz, tracer });
+  }
+
+  private stepBullets(): void {
+    for (let i = this.bullets.length - 1; i >= 0; i--) if (this.fly(this.bullets[i]!)) this.bullets.splice(i, 1);
+  }
+
+  /** Moves one bullet by a tick. Returns true when it is spent. */
+  private fly(b: Bullet): boolean {
+    const w = WEAPONS[b.weapon];
+    const v = Math.sqrt(b.vx * b.vx + b.vy * b.vy + b.vz * b.vz);
+    const loss = 1 - w.drag * v * DT;
+    b.vx *= loss;
+    b.vy = b.vy * loss - G * DT;
+    b.vz *= loss;
+    b.life -= DT;
+    const speed = Math.sqrt(b.vx * b.vx + b.vy * b.vy + b.vz * b.vz);
+    const len = speed * DT;
+    const dx = b.vx / speed;
+    const dy = b.vy / speed;
+    const dz = b.vz / speed;
+    let hit = this.coll.raycast(b.x, b.y, b.z, dx, dy, dz, len);
+    const box = hit < len ? this.coll.hitBox : -1;
+    const [nx, ny, nz] = [this.coll.nx, this.coll.ny, this.coll.nz];
+    // Glass breaks and lets the bullet pass.
+    for (let from = 0, n = 0; n < 4; n++) {
+      const g = this.glass.count ? this.glass.raycast(b.x + dx * from, b.y + dy * from, b.z + dz * from, dx, dy, dz, hit - from) : hit;
+      if (!this.glass.count || g >= hit - from || this.glass.hitBox < 0) break;
+      from += g + 0.02;
+      this.breakGlass(this.glass.hitBox, b.x + dx * from, b.y + dy * from, b.z + dz * from);
+    }
+    let who: Fighter | null = null;
+    let part: keyof typeof HIT = 'CHEST';
+    for (const f of this.fighters) {
+      if (!f.alive || f.id === b.by || f.side === b.side) continue;
+      const h = hitBody(f, b.x, b.y, b.z, dx, dy, dz, hit);
+      if (h.t < hit) {
+        hit = h.t;
+        who = f;
+        part = h.part;
+      } else if (h.miss < 1.7 && !(b.whiz & (1 << (f.id & 31)))) {
+        b.whiz |= 1 << (f.id & 31);
+        f.supp = Math.min(100, f.supp + (w.id === 'MAG' ? 15 : w.id === 'NEGEV' ? 12 : 8));
+        this.events.push({ t: 'whiz', id: f.id, x: b.x + dx * h.along, y: b.y + dy * h.along, z: b.z + dz * h.along });
+      }
+    }
+    let plate = -1;
+    for (let i = 0; i < this.targets.length; i++) {
+      const t = this.targets[i]!;
+      if (t.down > 0.4 || b.side !== 'BLUE') continue;
+      // Plates of 0.5 x 1.8 m across the lane.
+      if (Math.abs(dx) < 1e-6) continue;
+      const k = (t.x - b.x) / dx;
+      if (k < 0 || k > hit) continue;
+      const py = b.y + dy * k - t.y;
+      const pz = b.z + dz * k - t.z;
+      if (Math.abs(pz) < 0.26 && py > 0.02 && py < 1.82 && (py < 1.42 || Math.abs(pz) < 0.13)) {
+        hit = k;
+        plate = i;
+        who = null;
+      }
+    }
+    b.flown += hit;
+    b.x += dx * hit;
+    b.y += dy * hit;
+    b.z += dz * hit;
+    if (plate >= 0) {
+      const t = this.targets[plate]!;
+      t.hits++;
+      t.down = 1;
+      t.back = 2.6;
+      this.events.push({ t: 'target', i: plate, range: t.range, x: b.x, y: b.y, z: b.z, dx: b.z - t.z, dy: b.y - t.y });
+      return true;
+    }
+    if (who) {
+      const dmg = w.damage * HIT[part] * lerp(0.45, 1, clamp(speed / w.v0, 0, 1));
+      this.events.push({ t: 'blood', id: who.id, by: b.by, x: b.x, y: b.y, z: b.z, dx, dy, dz, part, dmg });
+      this.hurt(who, dmg, b.by, b.weapon, part === 'HEAD', Math.atan2(-dx, -dz));
+      return true;
+    }
+    if (hit < len) {
+      let mat: number = box >= 0 ? this.v.mats[box]! : MAT.SAND;
+      if (box < 0 && this.ground(b.x, b.z, b.y) !== 'SAND') mat = MAT.STONE;
+      this.events.push({ t: 'impact', x: b.x, y: b.y, z: b.z, nx, ny, nz, mat, weapon: b.weapon });
+      if (box >= 0) this.hitVehicle(box);
+      return true;
+    }
+    return b.life <= 0 || Math.abs(b.x) > this.coll.terrain!.half * 1.4 || Math.abs(b.z) > this.coll.terrain!.half * 1.4;
+  }
+
+  private hitVehicle(solid: number): void {
+    const id = this.solidVehicle[solid]!;
+    if (id < 0 || !this.solidEngine[solid]) return;
+    const q = this.vehicles[id]!;
+    if (q.stage >= STAGE.FIRE) return;
+    q.engineHits++;
+    this.events.push({ t: 'engine', id, hits: Math.min(q.engineHits, ENGINE_HITS_TO_BURN) });
+  }
+
+  breakGlass(id: number, x: number, y: number, z: number): void {
+    if (this.glass.gone[id]) return;
+    this.glass.gone[id] = 1;
+    this.events.push({ t: 'glass', id, x, y, z });
+  }
+
+  hurt(f: Fighter, dmg: number, by: number, weapon: WeaponId | FlyKind | 'CHARGE' | 'FIRE', head: boolean, yaw: number): void {
+    if (!f.alive || dmg <= 0) return;
+    f.hp -= dmg;
+    f.hurtAt = this.time;
+    f.hitYaw = yaw;
+    f.supp = Math.min(100, f.supp + 18);
+    if (f.hp > 0) return;
+    f.hp = 0;
+    f.alive = false;
+    f.since = 0;
+    this.events.push({ t: 'down', id: f.id, by, weapon, head });
+  }
+
+  // ---------------------------------------------------------------- thrown and launched
+  private throwNade(f: Fighter): void {
+    const kind = (['FRAG', 'SMOKE', 'STUN'] as const)[f.core.nade]!;
+    const [x, y, z, vx, vy, vz] = this.throwStart(f, f.yaw, f.pitch);
+    this.flyers.push({ id: this.id(), kind, by: f.id, side: f.side, x, y, z, vx, vy, vz, t: GRENADES[f.core.nade]!.fuseSec, rest: false });
+    this.events.push({ t: 'throw', id: f.id, kind });
+  }
+  /** Start and speed of a thrown grenade, also used to draw the arc. */
+  throwStart(f: Fighter, yaw: number, pitch: number): [number, number, number, number, number, number] {
+    const [ex, ey, ez] = this.eye(f);
+    const p = clamp(pitch + 0.2, -1.2, 1.35);
+    const s = THROW_SPEED * (f.core.crouch ? 0.86 : 1);
+    const cp = Math.cos(p);
+    const rx = Math.cos(yaw);
+    const rz = -Math.sin(yaw);
+    let o = 0.22;
+    if (this.coll.raycast(ex, ey, ez, rx, 0, rz, 0.4) < 0.4) o = 0;
+    return [ex + rx * o, ey - 0.06, ez + rz * o, -Math.sin(yaw) * cp * s + f.core.vx * 0.6, Math.sin(p) * s, -Math.cos(yaw) * cp * s + f.core.vz * 0.6];
+  }
+  /** Path of a grenade that is still in the hand. */
+  arc(f: Fighter, yaw: number, pitch: number, out: Float32Array): number {
+    const [x, y, z, vx, vy, vz] = this.throwStart(f, yaw, pitch);
+    const p: Flyer = { id: 0, kind: 'FRAG', by: 0, side: 'BLUE', x, y, z, vx, vy, vz, t: 9, rest: false };
+    let n = 0;
+    for (; n < out.length / 3 && !p.rest; n++) {
+      out.set([p.x, p.y, p.z], n * 3);
+      if (this.move(p, 0.35, 0.45) > 0) return n + 1;
+    }
+    return n;
+  }
+
+  private launch(f: Fighter, kind: FlyKind, v0: number, spread: number): void {
+    const [ex, ey, ez] = this.eye(f);
+    const yaw = f.yaw + this.rng.gauss() * spread;
+    // The leaf sight is set so that rounds land where it points at 100 m.
+    const lift = kind === 'ROCKET' ? 0.012 : kind === 'ILLUM' ? 0 : flight(SHELL_V0, 0, ZERO_SHELL).drop / ZERO_SHELL;
+    const pitch = f.pitch + lift + this.rng.gauss() * spread;
+    const cp = Math.cos(pitch);
+    const dx = -Math.sin(yaw) * cp;
+    const dy = Math.sin(pitch);
+    const dz = -Math.cos(yaw) * cp;
+    f.shotAt = this.time;
+    this.flyers.push({ id: this.id(), kind, by: f.id, side: f.side, x: ex + dx * 0.3, y: ey + dy * 0.3 - 0.05, z: ez + dz * 0.3, vx: dx * v0, vy: dy * v0, vz: dz * v0, t: 0, rest: false });
+    this.events.push({ t: 'launch', id: f.id, kind, x: ex + dx * 0.8, y: ey + dy * 0.8 - 0.05, z: ez + dz * 0.8 });
+  }
+
+  /** One tick of flight with bounces. Returns the speed of an impact, 0 when nothing was hit. */
+  private move(p: Flyer, bounce: number, slide: number): number {
+    p.vy -= G * DT;
+    let left = DT;
+    let bang = 0;
+    for (let n = 0; n < 3 && left > 1e-4; n++) {
+      const v = Math.sqrt(p.vx * p.vx + p.vy * p.vy + p.vz * p.vz);
+      if (v < 1e-3) break;
+      const dx = p.vx / v;
+      const dy = p.vy / v;
+      const dz = p.vz / v;
+      const len = v * left;
+      const t = this.coll.raycast(p.x, p.y, p.z, dx, dy, dz, len + 0.04);
+      if (t >= len + 0.04) {
+        p.x += dx * len;
+        p.y += dy * len;
+        p.z += dz * len;
+        break;
+      }
+      const go = Math.max(0, t - 0.04);
+      p.x += dx * go;
+      p.y += dy * go;
+      p.z += dz * go;
+      left -= go / v;
+      const { nx, ny, nz } = this.coll;
+      const vn = p.vx * nx + p.vy * ny + p.vz * nz;
+      bang = Math.max(bang, -vn);
+      p.vx = (p.vx - nx * vn) * (1 - slide) - nx * vn * bounce;
+      p.vy = (p.vy - ny * vn) * (1 - slide) - ny * vn * bounce;
+      p.vz = (p.vz - nz * vn) * (1 - slide) - nz * vn * bounce;
+      if (ny > 0.6 && Math.abs(vn) < 1.2 && p.vx * p.vx + p.vz * p.vz < 0.35) {
+        p.rest = true;
+        p.vx = p.vy = p.vz = 0;
+        break;
+      }
+    }
+    return bang;
+  }
+
+  private stepFlyers(): void {
+    for (let i = this.flyers.length - 1; i >= 0; i--) {
+      const p = this.flyers[i]!;
+      if (this.stepFlyer(p)) this.flyers.splice(i, 1);
+    }
+  }
+  private stepFlyer(p: Flyer): boolean {
+    if (p.kind === 'FRAG' || p.kind === 'SMOKE' || p.kind === 'STUN') {
+      p.t -= DT;
+      if (!p.rest) {
+        this.smash(p);
+        const v = this.move(p, 0.36, 0.3);
+        if (v > 1) this.events.push({ t: 'bounce', kind: p.kind, x: p.x, y: p.y, z: p.z, v });
+      }
+      if (p.t > 0) return false;
+      if (p.kind === 'FRAG') this.blast('FRAG', p.x, p.y + 0.1, p.z, p.by);
+      else if (p.kind === 'STUN') this.stun(p);
+      else this.smoke(p.x, p.y, p.z, GRENADES[1]!.radiusM, GRENADES[1]!.durationSec!);
+      return true;
+    }
+    p.t += DT;
+    if (p.kind === 'ROCKET') {
+      // The motor pushes for a moment after the launch.
+      const v = Math.sqrt(p.vx * p.vx + p.vy * p.vy + p.vz * p.vz);
+      const push = p.t < 0.75 ? 230 * DT : 0;
+      p.vx += (p.vx / v) * push;
+      p.vy += (p.vy / v) * push + G * DT * 0.82;
+      p.vz += (p.vz / v) * push;
+    }
+    if (p.kind === 'ILLUM' && (p.y - this.v.terrain.at(p.x, p.z) > SHELLS[2]!.openHeightM! || (p.vy < 2 && p.t > 0.5))) {
+      this.flares.push({ id: this.id(), x: p.x, y: p.y, z: p.z, t: 0, life: SHELLS[2]!.durationSec! });
+      this.events.push({ t: 'flare', id: this.nextId - 1, x: p.x, y: p.y, z: p.z, life: SHELLS[2]!.durationSec! });
+      return true;
+    }
+    const v = Math.sqrt(p.vx * p.vx + p.vy * p.vy + p.vz * p.vz);
+    const who = this.bodyOnPath(p, v * DT);
+    this.smash(p);
+    const bang = who ? 1 : this.move(p, 0, 1);
+    if (bang <= 0) return p.t > 9 || p.y < -20;
+    if (p.kind === 'HE' || p.kind === 'ROCKET') this.blast(p.kind, p.x, p.y + 0.12, p.z, p.by);
+    else if (p.kind === 'SHELL_SMOKE') this.smoke(p.x, p.y, p.z, SHELLS[1]!.radiusM!, SHELLS[1]!.durationSec!);
+    else this.events.push({ t: 'bounce', kind: p.kind, x: p.x, y: p.y, z: p.z, v: bang });
+    return true;
+  }
+  private smash(p: Flyer): void {
+    if (!this.glass.count) return;
+    const v = Math.sqrt(p.vx * p.vx + p.vy * p.vy + p.vz * p.vz);
+    if (v < 2) return;
+    if (this.glass.raycast(p.x, p.y, p.z, p.vx / v, p.vy / v, p.vz / v, v * DT) < v * DT && this.glass.hitBox >= 0) this.breakGlass(this.glass.hitBox, p.x, p.y, p.z);
+  }
+  private bodyOnPath(p: Flyer, len: number): Fighter | null {
+    const v = Math.sqrt(p.vx * p.vx + p.vy * p.vy + p.vz * p.vz);
+    if (p.t < 0.05 || v < 1) return null;
+    for (const f of this.fighters) {
+      if (!f.alive || f.side === p.side) continue;
+      const h = hitBody(f, p.x, p.y, p.z, p.vx / v, p.vy / v, p.vz / v, len);
+      if (h.t >= len) continue;
+      p.x += (p.vx / v) * h.t;
+      p.y += (p.vy / v) * h.t;
+      p.z += (p.vz / v) * h.t;
+      return f;
+    }
+    return null;
+  }
+
+  /** How much of a body is in view of a blast, 0-1. */
+  private exposed(f: Fighter, x: number, y: number, z: number): number {
+    const c = f.core;
+    const h = bodyHeight(c.crouch);
+    let n = 0;
+    for (const k of [0.2, 0.6, 0.92]) if (this.coll.clear(x, y, z, c.x, c.y + h * k, c.z)) n++;
+    return n / 3;
+  }
+
+  blast(kind: 'FRAG' | 'HE' | 'ROCKET' | 'CHARGE', x: number, y: number, z: number, by: number): void {
+    const b = BLAST[kind];
+    this.events.push({ t: 'boom', kind, x, y, z, r: b.r });
+    const from = this.fighter(by);
+    for (const f of this.fighters) {
+      if (!f.alive || (from && from !== f && from.side === f.side)) continue;
+      const c = f.core;
+      const d = Math.hypot(c.x - x, c.y + 0.9 - y, c.z - z);
+      if (d < b.r * 2.6) f.supp = Math.min(100, f.supp + 70 * (1 - d / (b.r * 2.6)) + 12);
+      if (d >= b.r) continue;
+      const open = this.exposed(f, x, y, z);
+      const k = Math.pow(1 - d / b.r, 1.25);
+      this.hurt(f, b.max * k * Math.max(open, b.behind), by, kind === 'CHARGE' ? 'CHARGE' : kind, false, Math.atan2(-(c.x - x), -(c.z - z)));
+    }
+    for (let i = 0; i < this.targets.length; i++) {
+      const t = this.targets[i]!;
+      if (t.down < 0.4 && Math.hypot(t.x - x, t.z - z) < b.r * 0.7) {
+        t.down = 1;
+        t.back = 2.6;
+        t.hits++;
+        this.events.push({ t: 'target', i, range: t.range, x: t.x, y: t.y + 1, z: t.z, dx: 0, dy: 1 });
+      }
+    }
+    // Glass in the pressure wave.
+    for (const p of this.v.panes) {
+      const q = p.box;
+      const px = (q.x0 + q.x1) / 2;
+      const py = (q.y0 + q.y1) / 2;
+      const pz = (q.z0 + q.z1) / 2;
+      if (!this.glass.gone[p.id] && Math.hypot(px - x, py - y, pz - z) < b.r * 1.5) this.breakGlass(p.id, px, py, pz);
+    }
+    // Vehicles: only a blast on or right next to them counts.
+    for (const q of this.v.vehicles) {
+      const d = Math.min(...[q.engine, ...q.body].map((s) => boxDistance(this.v.boxes[s]!, x, y, z)));
+      if (d < (kind === 'FRAG' ? 1.4 : 2.2)) this.vehicles[q.id]!.blasted = true;
+    }
+  }
+
+  private stun(p: Flyer): void {
+    const g = GRENADES[2]!;
+    this.events.push({ t: 'boom', kind: 'STUN', x: p.x, y: p.y + 0.1, z: p.z, r: g.radiusM });
+    for (const f of this.fighters) {
+      const [ex, ey, ez] = this.eye(f);
+      const d = Math.hypot(ex - p.x, ey - p.y, ez - p.z);
+      if (!f.alive || d > g.radiusM * 1.6 || (f.side === p.side && f.id !== p.by)) continue;
+      const sees = this.coll.clear(p.x, p.y + 0.15, p.z, ex, ey, ez);
+      // Looking away and distance help, a wall in between nearly takes the effect away.
+      const facing = Math.cos(angDiff(f.yaw, Math.atan2(-(p.x - ex), -(p.z - ez))));
+      const k = clamp(1.25 - d / (g.radiusM * 1.3), 0, 1) * (sees ? 0.62 + 0.38 * facing : 0.16);
+      if (k < 0.08) continue;
+      f.stun = Math.max(f.stun, g.durationSec! * k);
+      f.stunMax = Math.max(0.6, f.stun);
+      f.supp = Math.min(100, f.supp + 60 * k);
+      this.events.push({ t: 'stunned', id: f.id, k });
+    }
+  }
+
+  smoke(x: number, y: number, z: number, r: number, life: number): void {
+    const c = { id: this.id(), x, y: y + r * 0.32, z, r, t: 0, life };
+    this.clouds.push(c);
+    this.events.push({ t: 'smoke', id: c.id, x, y, z, r, life });
+  }
+  /** Radius of a cloud over its life: fills in two seconds, thins out at the end. */
+  static cloudRadius(c: Cloud): number {
+    return c.r * Math.min(1, 0.25 + c.t * 0.42) * clamp((c.life - c.t) / 3, 0, 1);
+  }
+  /** True when smoke hides one point from the other. */
+  smokeBlocks(ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean {
+    let deep = 0;
+    const dx = bx - ax;
+    const dy = by - ay;
+    const dz = bz - az;
+    const len = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6;
+    for (const c of this.clouds) {
+      const r = Game.cloudRadius(c);
+      if (r < 0.4) continue;
+      const t = clamp(((c.x - ax) * dx + (c.y - ay) * dy + (c.z - az) * dz) / (len * len), 0, 1);
+      const d2 = (ax + dx * t - c.x) ** 2 + ((ay + dy * t - c.y) * 1.25) ** 2 + (az + dz * t - c.z) ** 2;
+      if (d2 < r * r) deep += 2 * Math.sqrt(r * r - d2);
+    }
+    return deep > 2.2;
+  }
+
+  // ---------------------------------------------------------------- breaching
+  /** The breachable panel within reach that the fighter looks at. */
+  reach(f: Fighter): Breach | null {
+    const c = f.core;
+    let best: Breach | null = null;
+    let bestD: number = CHARGE.reachM;
+    for (const b of this.v.breaches) {
+      if (this.coll.gone[b.solid]) continue;
+      const x = clamp(c.x, b.box.x0, b.box.x1);
+      const z = clamp(c.z, b.box.z0, b.box.z1);
+      const d = Math.hypot(x - c.x, z - c.z);
+      if (d >= bestD || Math.abs(c.y - b.box.y0) > 1.6) continue;
+      const mx = (b.box.x0 + b.box.x1) / 2 - c.x;
+      const mz = (b.box.z0 + b.box.z1) / 2 - c.z;
+      if (Math.abs(angDiff(f.yaw, Math.atan2(-mx, -mz))) > 1.05) continue;
+      best = b;
+      bestD = d;
+    }
+    return best;
+  }
+  useHint(f: Fighter): UseHint | null {
+    const breach = this.reach(f);
+    if (!breach) return null;
+    const why = !f.kit.charges ? 'ROLE' : this.placed.some((p) => p.breach === breach.id) ? 'ARMED' : f.core.charges <= 0 ? 'EMPTY' : '';
+    return { breach, can: why === '', why };
+  }
+  private placeCharge(f: Fighter, i: Input): void {
+    const c = f.core;
+    if (!(i.b & BTN.USE)) {
+      c.placeT = 0;
+      return;
+    }
+    const h = this.useHint(f);
+    if (!h?.can || c.throwT !== 0) {
+      c.placeT = 0;
+      return;
+    }
+    c.placeT += DT;
+    if (c.placeT < CHARGE.placeSec) return;
+    c.placeT = 0;
+    c.charges--;
+    const q = h.breach.box;
+    // On the side where the fighter stands.
+    const mx = (q.x0 + q.x1) / 2;
+    const mz = (q.z0 + q.z1) / 2;
+    const side = (c.x - mx) * h.breach.nx + (c.z - mz) * h.breach.nz >= 0 ? 1 : -1;
+    const thick = h.breach.nx ? (q.x1 - q.x0) / 2 : (q.z1 - q.z0) / 2;
+    const p: Placed = { id: this.id(), breach: h.breach.id, by: f.id, trigger: c.trigger, t: c.trigger ? -1 : CHARGE.timerSec, x: mx + h.breach.nx * side * (thick + 0.02), y: q.y0 + 1.15, z: mz + h.breach.nz * side * (thick + 0.02) };
+    this.placed.push(p);
+    this.events.push({ t: 'placed', charge: p.id, breach: p.breach, trigger: p.trigger, x: p.x, y: p.y, z: p.z });
+  }
+  private detonate(f: Fighter): void {
+    for (const p of this.placed) if (p.by === f.id && p.t < 0) p.t = CHARGE.remoteWarningSec;
+  }
+  private stepCharges(): void {
+    for (let i = this.placed.length - 1; i >= 0; i--) {
+      const p = this.placed[i]!;
+      if (p.t < 0) continue;
+      const before = p.t;
+      p.t = Math.max(0, p.t - DT);
+      // The warning gets faster towards the end.
+      const every = p.t > 2 ? 0.5 : p.t > 0.8 ? 0.25 : 0.1;
+      if (Math.floor(before / every) !== Math.floor(p.t / every)) this.events.push({ t: 'beep', charge: p.id, x: p.x, y: p.y, z: p.z, last: p.t < 0.8 });
+      if (p.t > 0) continue;
+      this.placed.splice(i, 1);
+      this.openBreach(p.breach);
+      this.blast('CHARGE', p.x, p.y, p.z, p.by);
+      this.smoke(p.x, p.y - 0.8, p.z, 2.3, 7);
+    }
+  }
+  openBreach(id: number): void {
+    const b = this.v.breaches[id]!;
+    if (this.coll.gone[b.solid]) return;
+    this.coll.gone[b.solid] = 1;
+    this.v.nav.refresh(this.coll, b.box);
+    this.events.push({ t: 'breach', id, kind: b.kind });
+  }
+
+  // ---------------------------------------------------------------- everything that only needs time
+  private stepRest(): void {
+    for (let i = this.clouds.length - 1; i >= 0; i--) {
+      const c = this.clouds[i]!;
+      c.t += DT;
+      if (c.t >= c.life) this.clouds.splice(i, 1);
+    }
+    for (let i = this.flares.length - 1; i >= 0; i--) {
+      const f = this.flares[i]!;
+      f.t += DT;
+      f.y -= 1.35 * DT;
+      f.x += 0.9 * DT;
+      f.z += 0.35 * DT;
+      if (f.t >= f.life || f.y < this.v.terrain.at(f.x, f.z) + 0.3) this.flares.splice(i, 1);
+    }
+    for (const t of this.targets)
+      if (t.down > 0) {
+        t.back -= DT;
+        if (t.back <= 0) t.down = Math.max(0, t.down - DT * 2.5);
+      }
+    for (const q of this.vehicles) {
+      if (stepVehicle(q, DT)) this.events.push({ t: 'vehicle', id: q.id, stage: q.stage, hits: q.engineHits });
+      if (q.stage !== STAGE.FIRE || this.tick % 15) continue;
+      const spot = this.v.vehicles[q.id]!;
+      for (const f of this.fighters) if (f.alive && Math.min(...[spot.engine, ...spot.body].map((s) => boxDistance(this.v.boxes[s]!, f.core.x, f.core.y + 0.8, f.core.z))) < 1) this.hurt(f, 7, f.id, 'FIRE', false, 0);
+    }
+  }
+
+  /** What lies under the feet, for sounds and dust. */
+  ground(x: number, z: number, y: number): GroundKind {
+    const h = this.v.half;
+    if (y > this.v.terrain.at(x, z) + 0.06) return 'CONCRETE';
+    if (Math.abs(x) > h || Math.abs(z) > h) return roadDistance(x, z) < 4 ? 'DIRT' : 'SAND';
+    for (const s of this.v.streets) if (x > s.x0 && x < s.x1 && z > s.z0 && z < s.z1) return s.kind === 'asphalt' ? 'ASPHALT' : 'DIRT';
+    for (const b of this.v.buildings) if (b.kind === 'open' && x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1) return 'TILE';
+    return 'GRAVEL';
+  }
+}
+const ZERO_SHELL = 100;
+
+function boxDistance(b: { x0: number; y0: number; z0: number; x1: number; y1: number; z1: number }, x: number, y: number, z: number): number {
+  return Math.hypot(Math.max(b.x0 - x, 0, x - b.x1), Math.max(b.y0 - y, 0, y - b.y1), Math.max(b.z0 - z, 0, z - b.z1));
+}
+
+const res = { t: Infinity, part: 'CHEST' as keyof typeof HIT, miss: Infinity, along: 0 };
+/** Head, trunk and legs of a fighter against a ray. Also says how close it came. */
+export function hitBody(f: Fighter, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number): typeof res {
+  const c = f.core;
+  res.t = Infinity;
+  res.miss = Infinity;
+  const mx = c.x - ox;
+  const my = c.y + 0.9 - oy;
+  const mz = c.z - oz;
+  const along = clamp(mx * dx + my * dy + mz * dz, 0, max);
+  const far = Math.hypot(mx - dx * along, my - dy * along, mz - dz * along);
+  if (far > 3) return res;
+  const crouch = c.crouch === 1;
+  const fx = -Math.sin(f.yaw);
+  const fz = -Math.cos(f.yaw);
+  // The upper body leans into the weapon.
+  const lean = crouch ? 0.16 : 0.08;
+  const headY = c.y + eyeHeight(c.crouch) + 0.07;
+  const hx = c.x + fx * lean;
+  const hz = c.z + fz * lean;
+  const headT = sphere(ox - hx, oy - headY, oz - hz, dx, dy, dz, 0.135);
+  if (headT < max) {
+    res.t = headT;
+    res.part = 'HEAD';
+  }
+  const hip = c.y + (crouch ? 0.42 : 0.94);
+  const neck = headY - 0.24;
+  const bodyT = capsule(ox, oy, oz, dx, dy, dz, c.x + fx * lean * 0.7, neck, c.z + fz * lean * 0.7, c.x, hip, c.z, 0.215);
+  if (bodyT < max && bodyT < res.t) {
+    res.t = bodyT;
+    res.part = 'CHEST';
+  }
+  const legT = capsule(ox, oy, oz, dx, dy, dz, c.x, hip, c.z, c.x, c.y + 0.12, c.z, crouch ? 0.24 : 0.17);
+  if (legT < max && legT < res.t) {
+    res.t = legT;
+    res.part = 'LEGS';
+  }
+  // Closest approach to the head.
+  const a = clamp((hx - ox) * dx + (headY - oy) * dy + (hz - oz) * dz, 0, max);
+  res.along = a;
+  res.miss = Math.hypot(ox + dx * a - hx, oy + dy * a - headY, oz + dz * a - hz);
+  return res;
+}
+function sphere(x: number, y: number, z: number, dx: number, dy: number, dz: number, r: number): number {
+  const b = x * dx + y * dy + z * dz;
+  const q = b * b - (x * x + y * y + z * z - r * r);
+  if (q < 0) return Infinity;
+  const t = -b - Math.sqrt(q);
+  return t >= 0 ? t : Infinity;
+}
+/** Ray against an upright or leaning capsule. */
+function capsule(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, ax: number, ay: number, az: number, bx: number, by: number, bz: number, r: number): number {
+  const ux = bx - ax;
+  const uy = by - ay;
+  const uz = bz - az;
+  const wx = ox - ax;
+  const wy = oy - ay;
+  const wz = oz - az;
+  const uu = ux * ux + uy * uy + uz * uz;
+  const ud = ux * dx + uy * dy + uz * dz;
+  const uw = ux * wx + uy * wy + uz * wz;
+  const dw = dx * wx + dy * wy + dz * wz;
+  const ww = wx * wx + wy * wy + wz * wz;
+  const a = uu - ud * ud;
+  const b = uu * dw - uw * ud;
+  const q = b * b - a * (uu * (ww - r * r) - uw * uw);
+  let best = Infinity;
+  if (q >= 0 && a > 1e-9) {
+    const t = (-b - Math.sqrt(q)) / a;
+    const y = uw + t * ud;
+    if (t >= 0 && y > 0 && y < uu) best = t;
+  }
+  return Math.min(best, sphere(wx, wy, wz, dx, dy, dz, r), sphere(ox - bx, oy - by, oz - bz, dx, dy, dz, r));
+}

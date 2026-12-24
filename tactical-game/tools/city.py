@@ -467,24 +467,25 @@ def interior(c, b, st, rng):
     def cells(s, t):
         return ('plaster', low if t < 1.2 else up, 'plaster_crack')
     bl = lambda P, s, t: nz(P, .5) * 1.2 - .3 + dm + np.clip(.2 - t * .2, 0, .2)
-    # The inner face of a wall runs the other way round.
+    # The inner face of a wall runs the other way round. Faces overlap a little in the corners, so that no light shines through the seams.
+    E = .015
     for side in 'snew':
         o, u, n, yaw, W = side_frame(b, side)
         holes = []
         for q in b['openings']:
             if (q['nx'], q['nz']) != (0, 0) and side_of(q) == side:
                 ss = sorted((along(b, side, q['x0'], q['z0']), along(b, side, q['x1'], q['z1'])))
-                holes.append((W - T - ss[1], q['y0'], W - T - ss[0], q['y1']))
-        c.panel(o + u * (W - T) - n * T, -u, UP, W - 2 * T, H, cells=cells, cuts=((), (1.2,)), holes=holes, blend=bl)
+                holes.append((W - T - ss[1] + E, q['y0'], W - T - ss[0] + E, q['y1']))
+        c.panel(o + u * (W - T + E) - n * T, -u, UP, W - 2 * T + 2 * E, H, cells=cells, cuts=((), (1.2,)), holes=holes, blend=bl)
     ix0, iz0, ix1, iz1 = x0 + T, z0 + T, x1 - T, z1 - T
     fl = 'tiles' if kind == 'open' and rng.random() < .65 else 'slab'
-    c.panel((ix0, .015, iz1), (1, 0, 0), (0, 0, -1), ix1 - ix0, iz1 - iz0, fl, (1, 1, 1), 'debris' if kind == 'shell' else 'dirt', lambda P, s, t: nz(P, .6) * 1.5 - .45 + dm * 1.5, step=1.2)
+    c.panel((ix0 - E, .015, iz1 + E), (1, 0, 0), (0, 0, -1), ix1 - ix0 + 2 * E, iz1 - iz0 + 2 * E, fl, (1, 1, 1), 'debris' if kind == 'shell' else 'dirt', lambda P, s, t: nz(P, .6) * 1.5 - .45 + dm * 1.5, step=1.2)
     # Thresholds under the doors.
     for q in b['openings']:
         if q['door']:
             c.g.quad((q['x0'], .016, q['z1']), (q['x1'], .016, q['z1']), (q['x1'], .016, q['z0']), (q['x0'], .016, q['z0']), 'slab')
     if kind == 'open':
-        c.panel((ix0, H, iz0), (1, 0, 0), (0, 0, 1), ix1 - ix0, iz1 - iz0, 'concrete', (1, 1, 1), 'plaster_stain', lambda P, s, t: nz(P, .5) * 1.4 - .3)
+        c.panel((ix0 - E, H - .002, iz0 - E), (1, 0, 0), (0, 0, 1), ix1 - ix0 + 2 * E, iz1 - iz0 + 2 * E, 'concrete', (1, 1, 1), 'plaster_stain', lambda P, s, t: nz(P, .5) * 1.4 - .3)
     # Partition: two faces and its doorway.
     inner = [q for q in b['openings'] if (q['nx'], q['nz']) == (0, 0)]
     for q in inner:
