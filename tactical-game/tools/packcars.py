@@ -106,7 +106,7 @@ def pack(name):
     W = meta['wheel']
     body = get('body', 0)
     solid = body['t'][body['m'][body['t'][:, 0]] != M['gap']]
-    parts = [(body['p'], solid)]
+    parts = [(body['p'], solid)] + [(q['p'], q['t']) for q in (get(g, 0) for g in ('door', 'cabin', 'dcabin'))]
     wh = get('wheel', 1)
     for y in (W['front'], W['rear']):
         for s in (1, -1):
@@ -123,10 +123,10 @@ def pack(name):
         tr = alone if g == 'wheel' else rays
         o, close = (v[inv] for v in tr.open(q['p'][i], q['n'][i], (56, 40, 40)[l], .5 if g == 'wheel' else 2.4))
         o = np.minimum(o, np.where(q['o'] < .999, q['o'], 1))
-        if g == 'body':
+        if g in ('body', 'door'):
             o = uncover(o, close, q['t'], q['m'])
         # Mirrors and glass balls of the lamps get their light through the clear cover, which the rays do not know.
-        o = np.where(np.isin(q['m'], [M[k] for k in ('bulb', 'chrome', 'led', 'amber', 'redin')]) & (g == 'body'), .45 + .55 * o, o)
+        o = np.where(np.isin(q['m'], [M[k] for k in ('bulb', 'chrome', 'led', 'amber', 'redin')]) & (g in ('body', 'door')), .45 + .55 * o, o)
         p = game(q['p'])
         n = game(q['n'])
         out[f'{key}_p'] = np.hstack([np.round(p / UNIT * 32767), np.round(np.clip(o, 0, 1) * 32767)[:, None]]).astype('<i2').ravel()
@@ -155,6 +155,8 @@ def pack(name):
     # Boxes in the axes of the game: x0, x1, y0, y1, z0, z1.
     box = lambda b: [b[0], b[1], b[4], b[5], -b[3], -b[2]]
     meta['engine'] = box(meta['engine'])
+    h = meta['door']['hinge']
+    meta['door']['hinge'] = [h[0], -h[1]]
     meta['solids'] = [box(b) for b in meta['solids']]
     meta['vent'] = [meta['vent'][0], meta['vent'][2], -meta['vent'][1]]
     meta['wheel']['front'], meta['wheel']['rear'] = -meta['wheel']['front'], -meta['wheel']['rear']

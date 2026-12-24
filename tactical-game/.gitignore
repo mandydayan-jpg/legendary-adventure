@@ -6,3 +6,4 @@ dist-single/
 tests/e2e/shots/
 tools/.cache
 __pycache__/
+tests/lab/shots/

@@ -217,6 +217,40 @@ def housing(m, fn, shape, depth, mat='trim', side=.006, mirror=True, inner='trim
     panel(m, fn, f, inner, step, None, mirror=mirror, lods=lods, drop=depth, line=False, occ=.4)
 
 
+def band(m, fn, shape, rows, mat, group='body', lods=(0, 1), mirror=True, step=(.05, .04), occ=1.0, hard=True):
+    """Strip along the outline of a shape on a surface, for the edges of a door and the frame it closes against.
+    rows: (offset to the inside, depth or function of the height, light). It faces away from the shape where the rows run into the depth,
+    and outwards where they run along the surface."""
+    out = []
+    for g in polys(shape):
+        g = shapely.geometry.polygon.orient(g, 1.0)
+        r = _ring_of(g, step)
+        P, n, o = lift(fn, r, _out(r))
+        z = P[:, 2]
+        k = len(r)
+        i = np.arange(k)
+        j = (i + 1) % k
+        R = [P - o * a - n * np.broadcast_to(d(z) if callable(d) else d, k)[:, None] for a, d, _ in rows]
+        for a in range(len(rows) - 1):
+            p = np.concatenate([R[a], R[a + 1]])
+            t = np.concatenate([np.stack([i, j, j + k], 1), np.stack([i, j + k, i + k], 1)])
+            along = R[a + 1] - R[a]
+            # Direction across the strip, turned to the side that can be seen.
+            e = np.roll(R[a], -1, 0) - np.roll(R[a], 1, 0)
+            nn = np.cross(e, along)
+            nn /= np.maximum(np.linalg.norm(nn, axis=1, keepdims=True), 1e-12)
+            deep = np.abs((along * n).sum(1)) > np.abs((along * o).sum(1))
+            want = np.where(deep[:, None], o if hard else -o, n)
+            nn *= np.sign((nn * want).sum(1, keepdims=True) + 1e-12)
+            N = np.concatenate([nn, nn])
+            f = np.cross(p[t[:, 1]] - p[t[:, 0]], p[t[:, 2]] - p[t[:, 0]])
+            bad = (f * N[t[:, 0]]).sum(1) < 0
+            t[bad] = t[bad][:, ::-1]
+            m.add(group, lods, p, N, t, mat, occ * np.concatenate([np.full(k, rows[a][2]), np.full(k, rows[a + 1][2])]), None, mirror)
+        out.append(R)
+    return out
+
+
 def _ring_of(q, step):
     from carkit import _densify
     return _densify(np.asarray(q.exterior.coords)[:-1], step)

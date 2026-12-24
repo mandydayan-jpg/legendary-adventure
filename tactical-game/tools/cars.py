@@ -120,6 +120,7 @@ class Cab:
         g = np.stack(np.meshgrid(np.linspace(0, 1, 15), rows), -1).reshape(-1, 2)
         sh = Polygon([(0, 0), (1, 0), (1, 1), (1, 2), (1, 3), (0, 3), (0, 2), (0, 1)])
         panel(m, fn_, sh, mat, (1 / 14, .125), RIM, pts=[g], mid=0.0, line=False, coarse=((1 / 6, .25), (.5, .5)), flip=True)
+        self.top = fn_
 
     def setup(self, xr, y):
         self.x_r, (self.y0, self.y1) = xr, y
@@ -168,6 +169,10 @@ def sided(sk, pts):
 
 def fronted(sk, pts):
     return [(float(sk.F(p[0])), *p[1:]) for p in pts]
+
+
+# What belongs to the front door on the left, which can be opened.
+DOOR = dict(body='door', glass='dglass', cabin='dcabin')
 
 
 # ================================================================ pickup
@@ -262,7 +267,9 @@ def pickup():
     belt = 1.160
     Sz = lambda g: shapely.transform(g, lambda q: np.stack([S(q[:, 0]), q[:, 1]], 1))
     front = Polygon(ring([(.808, belt), *[tuple(q) for q in df[1:-2]], (.853, .4525, .026), (-.100, .452, .016), (-.100, belt)]))
+    m.left = DOOR
     panel(m, sk, Sz(front), 'paint', (.085, .036), feats=ridge(.90, -.14), dense=dense[:1])
+    m.left = {}
     rear = Polygon(ring([(-.100, belt), (-.100, .452, .016), (-.945, .452, .075), (-.957, .62), (-.958, .80), (-.955, .92), (-.948, 1.04), (-.937, belt)]))
     panel(m, sk, Sz(rear), 'paint', (.085, .036), feats=ridge(-.06, -1.0), dense=dense[1:])
     # Sill and the narrow side of the cab behind the doors.
@@ -285,8 +292,10 @@ def pickup():
     cab = Cab(m, sk, screen, roof, back, (.772, .600), (1.196, 1.752), .585, (.285, -.917), (.800, .600), (1.10, 1.742), dl, br).setup(.585, (.285, -.917))
     ribs = lambda x, y: -.0065 * sum(smooth(.030, .016, np.abs(np.abs(x) - c)) for c in (0, .20, .40)) * smooth(-.88, -.81, y) * (1 - smooth(.08, .16, y))
     cab.body(m, ribs)
-    glass_and_frames(m, sk, cab, dl, dict(front=[(.690, 1.192), (.560, 1.317), (.262, 1.600), (.215, 1.634, .05), (-.047, 1.650, .012), (-.043, 1.192, .006)], rear=[(-.157, 1.192, .006), (-.153, 1.652, .012), (-.742, 1.640, .05), (-.787, 1.560), (-.837, 1.360), (-.880, 1.192, .012)]), split=-.100, zb=ZB)
-    screen_glass(m, cab, (1.206, 1.742), sill=.024)
+    panes = dict(front=[(.690, 1.192), (.560, 1.317), (.262, 1.600), (.215, 1.634, .05), (-.047, 1.650, .012), (-.043, 1.192, .006)], rear=[(-.157, 1.192, .006), (-.153, 1.652, .012), (-.742, 1.640, .05), (-.787, 1.560), (-.837, 1.360), (-.880, 1.192, .012)])
+    upper = glass_and_frames(m, sk, cab, dl, panes, split=-.100, zb=ZB)
+    door_way(m, sk, unary_union([Sz(front), upper]).buffer(.004).buffer(-.004), ZB)
+    pane, clear = screen_glass(m, cab, (1.206, 1.742), sill=.024)
     # Back of the cab with its window.
     zz = np.linspace(1.10, 1.742 - .046, 8)
     xx = np.linspace(.600, 0, 9)[1:]
@@ -368,12 +377,12 @@ def pickup():
     solid(m, P, T, 'plastic', 'body', (0, 1), 50, True)
     P, T = sweep(np.stack([p[:, 0] + .036, a, np.full(9, .3835)], 1), ring([(-.040, -.003), (.040, -.003), (.040, .0025), (-.040, .0025)]))
     solid(m, P, T, 'satin', 'body', (0,), 50, True)
-    door_mirror(m, (1.030, .735, 1.255), arm=(.845, .725, 1.178))
+    m.left = DOOR
+    door_mirror(m, (1.030, .610, 1.262), arm=(.845, .628, 1.185))
     handle(m, sk, .040, .955)
-    handle(m, sk, -.827, .968)
     lock_at(m, sk, .040 - .122, .955)
-    for y in (.02,):
-        pass
+    m.left = {}
+    handle(m, sk, -.827, .968)
     r = lambda y: np.array([.560, y, float(roof(np.array([.56]), np.array([y]))[0])])
     rail = np.array([r(.20) + [0, .03, .000], r(.16) + [0, 0, .022], r(.05) + [0, 0, .036], *[r(y) + [0, 0, .040] for y in np.linspace(-.1, -.66, 6)], r(-.79) + [0, 0, .034], r(-.85) + [0, 0, .016], r(-.88) + [0, -.01, -.004]])
     rail = path3(rail, 26)
@@ -386,10 +395,15 @@ def pickup():
     stripe(m, sk, np.vstack([q, q[:1]]), 'gap', .0035, .0006, mirror='L', occ=.15)
 
     # ---- below and inside
-    black_core(m, sk, 2.04, -2.60, [(ax, zw, .50), (-ax, zw, .50)], lambda y: np.where(y > .8, hood(.90, np.maximum(y, .9)) - .075, 1.145), (.40, 1.035), .625)
+    black_core(m, sk, 2.04, -2.60, [(ax, zw, .50), (-ax, zw, .50)], lambda y: np.where(y > .8, hood(.90, np.maximum(y, .9)) - .075, 1.145), (.40, 1.035), .625, way=Sz(front))
+    m.into = dict(body='cabin')
     cabin(m, floor=.50, dash_y=.86, wheel_x=-.37, seats=[(.08, (-.37, .37)), (-.49, (-.44, 0, .44))], roof=roof, belt=ZB)
-    inner_sides(m, sk, (-.95, .84), .50, ZB)
+    inner_sides(m, sk, (-.95, -.10), .50, ZB)
+    m.left = DOOR
+    inner_sides(m, sk, (-.10, .84), .50, ZB)
+    m.left = {}
     lining(m, cab)
+    m.into = {}
     for y in (ax, -ax):
         arch_liner(m, y, zw, Ra + .035, .52 if y > 0 else .575, .905)
     rails(m, -2.70, 2.25, .44, .47)
@@ -408,7 +422,12 @@ def pickup():
     meta = dict(name='pickup', length=5.34, width=1.90, height=1.83, wheelbase=2 * ax, wheel=dict(r=Rt, rim=.226, w=.262, x=x, z=zw, front=ax, rear=-ax), arch=Ra, wipe=[[-.655, .0, .05, .67], [.025, .0, .05, .58]],
                 # Solids for bullets and people: x0, x1, y0, y1, z0, z1. The first one is the engine cover.
                 engine=[-.80, .80, 1.05, 2.45, .62, 1.17], solids=[[-.93, .93, 1.05, 2.45, .30, .62], [-.93, .93, -1.08, 1.05, .36, 1.17], [-.72, .72, -1.06, .62, 1.17, 1.82], [-.93, .93, -2.79, -1.08, .42, 1.24]],
-                vent=[0, 1.95, 1.17])
+                vent=[0, 1.95, 1.17],
+                # The left front door turns about an upright line, forwards when it opens.
+                door=dict(hinge=[-.858, .830], open=64))
+    # What the inside is built on, see cockpit.py.
+    m.env = dict(sk=sk, cab=cab, roof=roof, belt=ZB, split=-.100, doors=(Sz(front), Sz(rear)), upper=upper, whole=dl, window=Polygon(win), screen=pane, clear=clear, yc=yc,
+                 panes=panes)
     return m, meta
 
 
@@ -437,19 +456,53 @@ def glass_and_frames(m, sk, cab, door_line, panes, split, zb):
     lo, hi = float(sk.S(9)), float(sk.S(split))
     front = whole.intersection(Polygon([(lo - 1, 0), (hi, 0), (hi, 3), (lo - 1, 3)]))
     rear = whole.intersection(Polygon([(hi, 0), (hi + 9, 0), (hi + 9, 3), (hi, 3)]))
-    for part, k in ((front, 'front'), (rear, 'rear')):
+    for part, k, left in ((front, 'front', DOOR), (rear, 'rear', {})):
         if part.is_empty:
             continue
         h = holes.get(k)
+        m.left = left
         panel(m, sk, part.difference(h) if h is not None else part, 'gloss', (.09, .07), RIM, line=False)
+        m.into = dict(body='cabin')
         panel(m, sk, part.difference(h) if h is not None else part, 'skin2', (.15, .12), None, lods=(0, 1), flip=True, drop=-.034, line=False, occ=.8)
+        m.into = {}
         if h is not None:
             panel(m, sk, h.buffer(.001).difference(h.buffer(-.009)), 'rubber', (.12, .05), None, lods=(0, 1), drop=.0035, line=False, occ=.7)
-            panel(m, sk, h.buffer(-.002), 'glass', (.16, .12), None, group='glass', drop=.006, line=False)
+            # The panes in front are hardly tinted, the driver looks through them.
+            panel(m, sk, h.buffer(-.002), 'pane' if k == 'front' else 'glass', (.16, .12), None, group='glass', drop=.006, line=False)
     # Strip along the lower edge of the windows.
-    y = np.linspace(door_line[0][0] - .01, door_line[-1][0] + .004, 14)
-    s = Polygon(np.concatenate([np.stack([sk.S(y), np.full(14, zb - .015)], 1), np.stack([sk.S(y[::-1]), np.full(14, zb + .018)], 1)]))
-    panel(m, sk, s, 'rubber', (.16, .02), FINE, drop=-.004, lods=(0, 1), line=False)
+    for a, b, left in ((door_line[0][0] - .01, split + .003, DOOR), (split - .003, door_line[-1][0] + .004, {})):
+        y = np.linspace(a, b, 8)
+        s = Polygon(np.concatenate([np.stack([sk.S(y), np.full(8, zb - .015)], 1), np.stack([sk.S(y[::-1]), np.full(8, zb + .018)], 1)]))
+        m.left = left
+        panel(m, sk, s, 'rubber', (.16, .02), FINE, drop=-.004, lods=(0, 1), line=False)
+    m.left = {}
+    return front
+
+
+def door_depth(zb):
+    """Thickness of a door: thin round the window, thick below it."""
+    return lambda z: .036 + .040 * smooth(zb + .030, zb - .045, z)
+
+
+def door_way(m, sk, outline, zb):
+    """Edges of the left front door and the frame in the body that it closes against. outline: the door in the drawing of the skin."""
+    d = door_depth(zb)
+    m.left = DOOR
+    band(m, sk, outline, [(.0020, .012, .5), (.0030, .030, .5), (.0045, d, .5)], 'paint', mirror='L')
+    m.left = {}
+    way = lambda e: lambda z: d(z) + e
+    band(m, sk, outline.buffer(.0045), [(.0, .012, .5), (.0, way(.008), .45), (.030, way(.010), .5)], 'paint', mirror='L', hard=False)
+    # Rubber seal on the flange.
+    for g in polys(outline.buffer(-.012)):
+        r = _ring_at(g, (.05, .04))
+        P, n, _ = lift(sk, r)
+        p, t = sweep(P - n * (d(P[:, 2]) + .006)[:, None], np.array([(-.007, 0), (-.005, .006), (0, .0085), (.005, .006), (.007, 0)]) * [1, 1], up=n, loop=True)
+        solid(m, p, t, 'rubber', 'body', (0,), 70, 'L', .6)
+
+
+def _ring_at(q, step):
+    from carkit import _densify
+    return _densify(np.asarray(shapely.geometry.polygon.orient(q, 1.0).exterior.coords)[:-1], step)
 
 
 def _dense(r, step):
@@ -474,8 +527,11 @@ def screen_glass(m, cab, zs, sill=.024, edge=.012, band=.042):
     # Rear mirror and the sensor box above it.
     p, n, _ = lift(cab.S, np.array([[.0, zs[1] - .115]]))
     n = n[0] * -1 if n[0][1] > 0 else n[0]
+    m.into = dict(body='cabin')
     box(m, (.255, .032, .070), .015, 'trim', lods=(0, 1), k=3, at=pose(p[0] + n * .085, rx=6, rz=8))
     box(m, (.12, .03, .10), .012, 'trim', lods=(0,), k=2, at=pose(p[0] + n * .022 + [0, -.03, .045], rx=48))
+    m.into = {}
+    return q, clear
 
 
 def cowling(m, cab, hood_edge, z):
@@ -655,12 +711,15 @@ def rear_bumper(m, sk, z0, z1, out, y_side, x_plate, mat='plastic'):
     box(m, (.07, .16, .05), .008, 'under', lods=(0, 1), k=1, at=pose((0, a[-1, 1] + .02, z0 - .030)))
 
 
-def black_core(m, sk, y0, y1, arches, top, front, rear, floor=.44):
-    """Dark sheet behind all gaps, so that nothing shines through. top: height over the length, front: heights at the front, rear: lower edge at the back."""
+def black_core(m, sk, y0, y1, arches, top, front, rear, floor=.44, way=None):
+    """Dark sheet behind all gaps, so that nothing shines through. top: height over the length, front: heights at the front, rear: lower edge at the back.
+    way: opening on the left side behind a door that can be opened."""
     y = np.linspace(y0, y1, 26)
     cut = [Polygon(np.stack([sk.S(c[:, 0]), c[:, 1]], 1)) for c in (circle(a, z, r, 24) for a, z, r in arches)]
     q = Polygon(np.concatenate([np.stack([sk.S(y), np.full(26, floor)], 1), np.stack([sk.S(y[::-1]), top(y[::-1])], 1)])).difference(unary_union(cut))
-    panel(m, sk, q, 'gap', (.14, .07), None, lods=(0,), drop=.026, line=False, occ=.05)
+    panel(m, sk, q, 'gap', (.14, .07), None, lods=(0,), drop=.026, line=False, occ=.05, mirror=way is None)
+    if way is not None:
+        panel(m, sk, q.difference(way.buffer(.02)).difference(Polygon([(way.bounds[0], 1.0), (way.bounds[2], 1.0), (way.bounds[2], 2), (way.bounds[0], 2)])), 'gap', (.14, .07), None, lods=(0,), drop=.026, line=False, occ=.05, mirror='L')
     s0 = float(sk.S(y0))
     f = Polygon([(0, front[0]), (s0, front[0]), (s0, front[1]), (0, front[1])])
     panel(m, sk, f, 'gap', (.12, .1), None, mid=0.0, drop=.095, line=False, occ=.05)
@@ -722,6 +781,7 @@ def lining(m, cab):
 def finish(name):
     t = time.time()
     m, meta = globals()[name]()
+    assert not m.into and not m.left
     print(name, 'shape', round(time.time() - t, 1), 's', flush=True)
     a = {}
     for (g, l) in sorted(m.parts):

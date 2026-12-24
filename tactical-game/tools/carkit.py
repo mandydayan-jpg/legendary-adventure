@@ -14,9 +14,9 @@ from mathutils.geometry import delaunay_2d_cdt
 
 # What a surface is made of. The numbers are the table in src/client/render/cars.ts.
 MATS = ('paint', 'plastic', 'gloss', 'rubber', 'chrome', 'satin', 'tyre', 'alloy', 'steel', 'disc', 'under', 'fabric', 'trim', 'mirror', 'plate', 'redin',
-        'amber', 'gap', 'led', 'liner', 'mesh', 'bulb', 'canvas', 'wood', 'cargo', 'glass', 'screen', 'lens', 'red', 'skin2')
+        'amber', 'gap', 'led', 'liner', 'mesh', 'bulb', 'canvas', 'wood', 'cargo', 'glass', 'screen', 'lens', 'red', 'skin2', 'pane')
 M = {k: i for i, k in enumerate(MATS)}
-GLASS = {M['glass'], M['screen'], M['lens'], M['red']}
+GLASS = {M['glass'], M['screen'], M['lens'], M['red'], M['pane']}
 
 # Edge of a panel next to a gap: distance to the middle of the gap, depth, tilt of the normal in degrees, light that gets there.
 RIM = ((.0050, 0, 0, 1.0), (.0034, .0003, 22, .97), (.0023, .0012, 56, .85), (.0018, .0028, 86, .45), (.0018, .015, 90, .03))
@@ -87,10 +87,11 @@ def polys(g):
 
 class Mesh:
     """Collects vertices with normal, material, detail coordinates and light, for three levels of detail and for named groups.
-    mirror: True = on both sides of the car, False = as drawn (right), 'L' = only on the left."""
+    mirror: True = on both sides of the car, False = as drawn (right), 'L' = only on the left.
+    into: other names for groups while a part of the car is drawn. left: groups for what lies on the left side, for a door that can be opened."""
 
-    def __init__(self):
-        self.parts = {}
+    def __init__(self, table=None):
+        self.parts, self.into, self.left, self.table = {}, {}, {}, table or M
 
     def add(self, group, lods, p, n, tri, mat, occ=1.0, uv=None, mirror=False):
         p, n, tri = np.asarray(p, float), np.asarray(n, float), np.asarray(tri, int).reshape(-1, 3)
@@ -98,15 +99,17 @@ class Mesh:
             return
         n = n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
         k = len(p)
+        group = self.into.get(group, group)
+        side = self.left.get(group, group)
         if mirror == 'L':
-            p, n, tri, mirror = p * [-1, 1, 1], n * [-1, 1, 1], tri[:, ::-1], False
-        c = dict(p=p, n=n, t=tri, m=np.broadcast_to(np.asarray(M[mat] if isinstance(mat, str) else mat), k).copy(), o=np.broadcast_to(np.asarray(occ, float), k).copy(), u=np.zeros((k, 2)) if uv is None else np.asarray(uv, float))
+            p, n, tri, mirror, group = p * [-1, 1, 1], n * [-1, 1, 1], tri[:, ::-1], False, side
+        c = dict(p=p, n=n, t=tri, m=np.broadcast_to(np.asarray(self.table[mat] if isinstance(mat, str) else mat), k).copy(), o=np.broadcast_to(np.asarray(occ, float), k).copy(), u=np.zeros((k, 2)) if uv is None else np.asarray(uv, float))
         for l in lods:
             self.parts.setdefault((group, l), []).append(c)
             if mirror:
                 f = np.array([-1, 1, 1.])
                 # The wipers clean both halves of the windscreen differently.
-                self.parts[(group, l)].append({**c, 'p': p * f, 'n': n * f, 't': tri[:, ::-1], 'u': c['u'] * [-1, 1] if mat == 'screen' else c['u']})
+                self.parts.setdefault((side if l < 2 else group, l), []).append({**c, 'p': p * f, 'n': n * f, 't': tri[:, ::-1], 'u': c['u'] * [-1, 1] if mat == 'screen' else c['u']})
 
     def get(self, group, lod):
         """One set of arrays with equal corners shared."""

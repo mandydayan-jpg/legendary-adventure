@@ -92,6 +92,8 @@ const TABLE: readonly (readonly [string, number, number, number, number, number,
   ['lens', 0.02, 0.02, 0.02, 0.94, 0, 0, 0.7, 2],
   ['red', 0.3, 0.012, 0.01, 0.42, 0, 0, 0.7, 3],
   ['skin2', 0.4, 0.38, 0.35, 0.92, 0, 0, 0.2, KIND.CLOTH],
+  // Front side windows, hardly tinted.
+  ['pane', 0.012, 0.018, 0.016, 0.74, 0, 0, 0.8, 0],
 ];
 const UNIT = 4;
 
@@ -572,10 +574,16 @@ export class Cars {
       });
     const lods = [0, 1, 2].map((l) => {
       const q = new THREE.Group();
-      q.add(new THREE.Mesh(part('body', l), m.body), ...wheels(l, m.wheel));
-      const glass = part('glass', l);
-      if (glass) {
-        const g = new THREE.Mesh(glass, m.glass);
+      // The left front door and the simple cabin are packed as parts of their own.
+      for (const n of ['body', 'door', 'cabin', 'dcabin']) {
+        const g = part(n, l);
+        if (g) q.add(new THREE.Mesh(g, m.body));
+      }
+      q.add(...wheels(l, m.wheel));
+      for (const n of ['glass', 'dglass']) {
+        const p = part(n, l);
+        if (!p) continue;
+        const g = new THREE.Mesh(p, m.glass);
         g.renderOrder = 20;
         q.add(g);
       }
@@ -588,7 +596,8 @@ export class Cars {
       x.layers.enable(LAYER.MIRROR);
     });
     for (const [l, layers] of [[1, [1, 3]], [2, [2]]] as const) {
-      const q = [new THREE.Mesh(part('body', l), this.depth), ...wheels(l, this.depth)];
+      const door = part('door', l);
+      const q = [new THREE.Mesh(part('body', l), this.depth), ...(door ? [new THREE.Mesh(door, this.depth)] : []), ...wheels(l, this.depth)];
       for (const x of q) {
         x.layers.disableAll();
         for (const n of layers) x.layers.enable(n);
