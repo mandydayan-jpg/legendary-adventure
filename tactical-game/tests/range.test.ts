@@ -12,8 +12,8 @@ describe('shooting range', () => {
     expect(range).toBe(TARGETS[i]![0]);
     g.resupply(f);
     const [ex, ey, ez] = g.eye(f);
-    // Up to 200 m the sight is right on. At 300 m the round falls by 0.83 m, so the shooter holds higher, as with a real rifle.
-    const y = t.y + (range === 300 ? 1.65 : 0.95);
+    // The mark on the middle of the plate at every distance.
+    const y = t.y + 0.95;
     const yaw = Math.atan2(-(t.x - ex), -(t.z - ez));
     const pitch = Math.atan2(y - ey, Math.hypot(t.x - ex, t.z - ez));
     const before = g.targets.map((q) => q.hits);

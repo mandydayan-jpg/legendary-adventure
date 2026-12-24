@@ -1,7 +1,9 @@
+import type { Gaze } from './aim.ts';
+import { BARREL_M, between, gaze, gazeOf, lay, muzzle, TUBE_M } from './aim.ts';
 import type { Kit, RoleId, Side, WeaponId } from './arsenal.ts';
-import { CHARGE, flight, G, GRENADES, kitOf, redKit, SHELL_V0, SHELLS, WEAPONS, zeroAngle } from './arsenal.ts';
+import { CHARGE, FRAGMENTS, G, GRENADES, kitOf, redKit, SHELL_V0, SHELLS, WEAPONS, ZERO_M } from './arsenal.ts';
 import { CollisionWorld } from './collision.ts';
-import type { Core, Input } from './core.ts';
+import type { Core, Input, Mods } from './core.ts';
 import { BTN, bodyHeight, CMD, DT, eyeHeight, idleInput, makeCore, OUT, spreadOf, stepCore, supplies } from './core.ts';
 import { angDiff, clamp, lerp, Rng } from './math.ts';
 import type { Weather } from './sky.ts';
@@ -24,6 +26,11 @@ export interface Fighter {
   /** Seconds of stun left, and how strong it was. */
   stun: number;
   stunMax: number;
+  /** Seconds left after fragments: a wound that does not heal by itself yet, shock with shaking hands (and how strong it was), slower steps. */
+  wound: number;
+  shock: number;
+  shockMax: number;
+  slow: number;
   /** Direction of the weapon including recoil. */
   yaw: number;
   pitch: number;
@@ -137,6 +144,8 @@ export type GameEvent =
   | { t: 'land'; id: number; hard: boolean }
   | { t: 'empty'; id: number }
   | { t: 'stunned'; id: number; k: number }
+  /** Fragments: how far away, whether deadly, and how strong the shock is (0-1). */
+  | { t: 'fragments'; id: number; by: number; kind: 'FRAG' | 'HE'; d: number; dmg: number; k: number }
   | { t: 'spawn'; id: number };
 
 /** What a player could do right now with the use key. */
@@ -150,10 +159,18 @@ export interface UseHint {
 export type GroundKind = 'ASPHALT' | 'DIRT' | 'SAND' | 'CONCRETE' | 'TILE' | 'GRAVEL';
 
 const HIT = { HEAD: 4.2, CHEST: 1, LEGS: 0.62 } as const;
-const BLAST = {
-  FRAG: { r: GRENADES[0]!.radiusM, max: 150, behind: 0.08 }, HE: { r: SHELLS[0]!.radiusM!, max: 140, behind: 0.3 }, ROCKET: { r: 6.5, max: 190, behind: 0.3 },
-  CHARGE: { r: CHARGE.radiusM, max: 130, behind: 0.1 }, STUN: { r: 0, max: 0, behind: 0 },
+/** Rockets and breaching charges: damage at the middle, radius, and the share that gets through cover. */
+const BLAST = { ROCKET: { r: 6.5, max: 190, behind: 0.3 }, CHARGE: { r: CHARGE.radiusM, max: 130, behind: 0.1 } } as const;
+/** How far a blast reaches: people, plates of the range, window panes, vehicles that catch fire. Metres. */
+const REACH = {
+  FRAG: { people: GRENADES[0]!.radiusM, plates: FRAGMENTS.lethalM, glass: 10.5, vehicle: 1.4 }, HE: { people: SHELLS[0]!.radiusM!, plates: FRAGMENTS.lethalM, glass: 9, vehicle: 2.2 },
+  ROCKET: { people: BLAST.ROCKET.r, plates: BLAST.ROCKET.r * 0.7, glass: BLAST.ROCKET.r * 1.5, vehicle: 2.2 }, CHARGE: { people: BLAST.CHARGE.r, plates: BLAST.CHARGE.r * 0.7, glass: BLAST.CHARGE.r * 1.5, vehicle: 2.2 },
 } as const;
+/** Heights of a body, as shares of it, and steps to the sides in metres, that a blast is checked against. One free line is enough to be hit. */
+const BODY_AT = [0.08, 0.2, 0.32, 0.44, 0.56, 0.68, 0.8, 0.9, 0.98] as const;
+const BODY_SIDE = [0, 0.2, -0.2] as const;
+/** Farthest point that a sight can be set to. */
+const FAR_M = 1200;
 const THROW_SPEED = 15.5;
 const RESPAWN_SEC = 4;
 
@@ -204,7 +221,7 @@ export class Game {
   }
 
   add(side: Side, name: string, kit: Kit, role: RoleId | null, x: number, z: number, yaw: number, y = this.floor(x, z)): Fighter {
-    const f: Fighter = { id: this.id(), side, name, role, kit, core: makeCore(kit, x, y, z), hp: 100, supp: 0, stun: 0, stunMax: 1, yaw, pitch: 0, alive: true, since: 0, hurtAt: -99, shotAt: -99, hitYaw: 0, seed: this.rng.next(), brainless: false };
+    const f: Fighter = { id: this.id(), side, name, role, kit, core: makeCore(kit, x, y, z), hp: 100, supp: 0, stun: 0, stunMax: 1, wound: 0, shock: 0, shockMax: 1, slow: 0, yaw, pitch: 0, alive: true, since: 0, hurtAt: -99, shotAt: -99, hitYaw: 0, seed: this.rng.next(), brainless: false };
     this.fighters.push(f);
     this.events.push({ t: 'spawn', id: f.id });
     return f;
@@ -241,7 +258,7 @@ export class Game {
     f.hp = 100;
   }
   place(f: Fighter, x: number, z: number, yaw: number, y = this.floor(x, z)): void {
-    Object.assign(f.core, { x, y, z, vx: 0, vy: 0, vz: 0, air: false, kp: 0, ky: 0, reloadT: 0, throwT: 0, placeT: 0 });
+    Object.assign(f.core, { x, y, z, vx: 0, vy: 0, vz: 0, air: false, tall: eyeHeight(f.core.crouch), sink: 0, kp: 0, ky: 0, wp: 0, wy: 0, reloadT: 0, throwT: 0, placeT: 0 });
     f.yaw = yaw;
     f.pitch = 0;
   }
@@ -264,28 +281,38 @@ export class Game {
       this.place(f, this.home.x, this.home.z, this.home.yaw);
       this.resupply(f);
       f.alive = true;
-      f.since = f.supp = f.stun = 0;
+      f.since = f.supp = f.stun = f.wound = f.shock = f.slow = 0;
       this.events.push({ t: 'spawn', id: f.id });
     }
     f.stun = Math.max(0, f.stun - DT);
     f.supp = Math.max(0, f.supp - (this.time - f.hurtAt > 1 ? 22 : 9) * DT);
-    if (f.alive && f.hp < 100 && this.time - f.hurtAt > 5) f.hp = Math.min(100, f.hp + 16 * DT);
-    const mods = { able: f.alive, suppression: f.supp, stun: clamp(f.stun / f.stunMax, 0, 1) };
+    f.wound = Math.max(0, f.wound - DT);
+    f.shock = Math.max(0, f.shock - DT);
+    f.slow = Math.max(0, f.slow - DT);
+    // A wound keeps bleeding: nothing heals before it is closed.
+    if (f.alive && f.hp < 100 && f.wound <= 0 && this.time - f.hurtAt > 5) f.hp = Math.min(100, f.hp + 16 * DT);
+    const mods = Game.mods(f);
     if (f.alive && this.tick % 4 === f.id % 4) c.rest = this.rests(f, i) ? 1 : 0;
-    const aimed = i.pitch;
+    gazeOf(c, BEFORE);
     const out = stepCore(c, i, f.kit, mods, this.coll);
-    f.yaw = i.yaw + c.ky;
-    f.pitch = clamp(aimed + c.kp, -1.5, 1.5);
+    gazeOf(c, AFTER);
+    f.yaw = i.yaw + AFTER.yaw;
+    f.pitch = clamp(i.pitch + AFTER.pitch, -1.5, 1.5);
     if (!f.alive) return;
     if (i.cmd === CMD.DETONATE) this.detonate(f);
-    // Rounds leave in the direction the weapon had before their own recoil.
-    const sy = i.yaw + c.sy;
-    const sp = clamp(aimed + c.sp, -1.5, 1.5);
-    if (out & OUT.FIRED) this.fire(f, mods, sy, sp);
-    if (out & OUT.SHELL) {
-      const k = (['HE', 'SHELL_SMOKE', 'ILLUM'] as const)[c.shell]!;
-      c.shell = -1;
-      this.launch(f, k, SHELL_V0, 0, sy, sp);
+    if (out & (OUT.FIRED | OUT.SHELL)) {
+      // Rounds leave from the eye and in the direction of the picture that is drawn after this step, before their own recoil.
+      AFTER.yaw = c.sy + c.wy;
+      AFTER.pitch = c.sp + c.wp;
+      const from = between(BEFORE, AFTER, clamp(i.share ?? 1, 0, 1), gaze());
+      from.yaw += i.yaw;
+      from.pitch = clamp(i.pitch + from.pitch, -1.5, 1.5);
+      if (out & OUT.FIRED) this.fire(f, mods, from);
+      else {
+        const k = (['HE', 'SHELL_SMOKE', 'ILLUM'] as const)[c.shell]!;
+        c.shell = -1;
+        this.launch(f, k, SHELL_V0, 0, from);
+      }
     }
     if (out & OUT.THROW) this.throwNade(f);
     if (out & OUT.PIN) this.events.push({ t: 'pin', id: f.id });
@@ -298,9 +325,15 @@ export class Game {
     this.placeCharge(f, i);
   }
 
+  /** State of a fighter as it acts on moving and aiming. */
+  static mods(f: Fighter): Mods {
+    // The steps get faster again during the last second and a half.
+    return { able: f.alive, suppression: f.supp, stun: clamp(f.stun / f.stunMax, 0, 1), shock: clamp(f.shock / f.shockMax, 0, 1), slow: FRAGMENTS.slow * clamp(f.slow / 1.5, 0, 1) };
+  }
+
   eye(f: Fighter): [number, number, number] {
     const c = f.core;
-    return [c.x, c.y + eyeHeight(c.crouch), c.z];
+    return [c.x, c.y + c.tall + c.sink, c.z];
   }
 
   /** The weapon can lie on something in front that the eyes look over. */
@@ -313,25 +346,72 @@ export class Game {
     return this.coll.raycast(c.x, c.y + e - 0.38, c.z, dx, 0, dz, 1.15) < 1.15 && this.coll.raycast(c.x, c.y + e, c.z, dx, 0, dz, 1.6) >= 1.6;
   }
 
-  private fire(f: Fighter, mods: Parameters<typeof spreadOf>[2], aimYaw: number, aimPitch: number): void {
+  /** Distance to the first thing on a line of sight, Infinity when there is only sky. */
+  private seen(f: Fighter, x: number, y: number, z: number, dx: number, dy: number, dz: number): number {
+    let d = this.coll.raycast(x, y, z, dx, dy, dz, FAR_M);
+    for (const o of this.fighters) if (o.alive && o.side !== f.side) d = Math.min(d, hitBody(o, x, y, z, dx, dy, dz, d).t);
+    if (f.side === 'BLUE') this.plateAt(x, y, z, dx, dy, dz, d, (_, t) => (d = t));
+    return d < FAR_M ? d : Number.POSITIVE_INFINITY;
+  }
+  /** Standing plates of the range on a line, 0.5 x 1.8 m across the lane. */
+  private plateAt(x: number, y: number, z: number, dx: number, dy: number, dz: number, max: number, hit: (i: number, d: number) => void): void {
+    if (Math.abs(dx) < 1e-6) return;
+    this.targets.forEach((t, i) => {
+      if (t.down > 0.4) return;
+      const k = (t.x - x) / dx;
+      if (k < 0 || k > max) return;
+      const py = y + dy * k - t.y;
+      const pz = z + dz * k - t.z;
+      if (Math.abs(pz) >= 0.26 || py <= 0.02 || py >= 1.82 || (py >= 1.42 && Math.abs(pz) >= 0.13)) return;
+      max = k;
+      hit(i, k);
+    });
+  }
+
+  /**
+   * The barrel lies below and beside the eye. Where something close stands in its way although the eye looks past it, this is the place where a round would end:
+   * start of the line, its direction and the distance. Null when the barrel is free.
+   */
+  barrel(f: Fighter, from: Gaze, far = this.along(f, from)): { x: number; y: number; z: number; dx: number; dy: number; dz: number; d: number } | null {
+    const m = muzzle(f.kit, f.core.ads);
+    if (!m) return null;
+    const p = offset(from, m[0], m[1], 0);
+    const l = look(from.yaw, from.pitch);
+    const reach = Number.isFinite(far) ? far : ZERO_M;
+    const tx = from.x + l[0] * reach - p[0];
+    const ty = from.y + l[1] * reach - p[1];
+    const tz = from.z + l[2] * reach - p[2];
+    const len = Math.sqrt(tx * tx + ty * ty + tz * tz);
+    const max = Math.min(len - 0.04, BARREL_M);
+    if (max <= 0) return null;
+    const [dx, dy, dz] = [tx / len, ty / len, tz / len];
+    const d = this.coll.raycast(p[0], p[1], p[2], dx, dy, dz, max);
+    return d < max ? { x: p[0], y: p[1], z: p[2], dx, dy, dz, d } : null;
+  }
+  private along(f: Fighter, from: Gaze): number {
+    return this.seen(f, from.x, from.y, from.z, ...look(from.yaw, from.pitch));
+  }
+
+  private fire(f: Fighter, mods: Mods, from: Gaze): void {
     const w = WEAPONS[f.kit.weapon];
     f.shotAt = this.time;
+    const s = spreadOf(f.core, f.kit, mods, f.core.sb);
     if (w.id === 'RPG') {
-      this.launch(f, 'ROCKET', w.v0, spreadOf(f.core, f.kit, mods), aimYaw, aimPitch);
+      this.launch(f, 'ROCKET', w.v0, s, from);
       return;
     }
-    const s = spreadOf(f.core, f.kit, mods);
-    const [ex, ey, ez] = this.eye(f);
-    const yaw = aimYaw + this.rng.gauss() * s;
-    const pitch = aimPitch + zeroAngle(w.id) + this.rng.gauss() * s;
-    const cp = Math.cos(pitch);
-    const dx = -Math.sin(yaw) * cp;
-    const dy = Math.sin(pitch);
-    const dz = -Math.cos(yaw) * cp;
+    from.yaw += this.rng.gauss() * s;
+    from.pitch += this.rng.gauss() * s;
+    const far = this.along(f, from);
+    // The sight is always set to the distance of what lies behind its mark: the round crosses the line of sight exactly there.
+    const up = lay(w.v0, w.drag, from.pitch, Number.isFinite(far) ? far : ZERO_M, LIFE_TICKS);
+    const stuck = this.barrel(f, from, far);
+    const [dx, dy, dz] = stuck ? [stuck.dx, stuck.dy, stuck.dz] : look(from.yaw, Number.isNaN(up) ? from.pitch : up);
+    const { x, y, z } = stuck ?? from;
     const n = w.rounds - f.core.ammo;
     const tracer = w.tracer > 0 && n % w.tracer === 0;
-    this.bullets.push({ id: this.id(), by: f.id, side: f.side, weapon: w.id, x: ex, y: ey, z: ez, vx: dx * w.v0, vy: dy * w.v0, vz: dz * w.v0, life: 2.4, flown: 0, tracer, whiz: 0 });
-    this.events.push({ t: 'shot', id: f.id, weapon: w.id, x: ex, y: ey, z: ez, dx, dy, dz, tracer });
+    this.bullets.push({ id: this.id(), by: f.id, side: f.side, weapon: w.id, x, y, z, vx: dx * w.v0, vy: dy * w.v0, vz: dz * w.v0, life: LIFE_TICKS * DT, flown: 0, tracer, whiz: 0 });
+    this.events.push({ t: 'shot', id: f.id, weapon: w.id, x, y, z, dx, dy, dz, tracer });
   }
 
   private stepBullets(): void {
@@ -378,20 +458,12 @@ export class Game {
       }
     }
     let plate = -1;
-    for (let i = 0; i < this.targets.length; i++) {
-      const t = this.targets[i]!;
-      if (t.down > 0.4 || b.side !== 'BLUE') continue;
-      // Plates of 0.5 x 1.8 m across the lane.
-      if (Math.abs(dx) < 1e-6) continue;
-      const k = (t.x - b.x) / dx;
-      if (k < 0 || k > hit) continue;
-      const py = b.y + dy * k - t.y;
-      const pz = b.z + dz * k - t.z;
-      if (Math.abs(pz) < 0.26 && py > 0.02 && py < 1.82 && (py < 1.42 || Math.abs(pz) < 0.13)) {
+    if (b.side === 'BLUE') {
+      this.plateAt(b.x, b.y, b.z, dx, dy, dz, hit, (i, k) => {
         hit = k;
         plate = i;
         who = null;
-      }
+      });
     }
     b.flown += hit;
     b.x += dx * hit;
@@ -480,19 +552,33 @@ export class Game {
     return n;
   }
 
-  private launch(f: Fighter, kind: FlyKind, v0: number, spread: number, aimYaw: number, aimPitch: number): void {
-    const [ex, ey, ez] = this.eye(f);
-    const yaw = aimYaw + this.rng.gauss() * spread;
-    // The leaf sight is set so that rounds land where it points at 100 m.
-    const lift = kind === 'ROCKET' ? 0.012 : kind === 'ILLUM' ? 0 : flight(SHELL_V0, 0, ZERO_SHELL).drop / ZERO_SHELL;
-    const pitch = aimPitch + lift + this.rng.gauss() * spread;
-    const cp = Math.cos(pitch);
-    const dx = -Math.sin(yaw) * cp;
-    const dy = Math.sin(pitch);
-    const dz = -Math.cos(yaw) * cp;
+  private launch(f: Fighter, kind: FlyKind, v0: number, spread: number, from: Gaze): void {
+    const yaw = from.yaw + this.rng.gauss() * spread;
+    let pitch = from.pitch + this.rng.gauss() * spread;
     f.shotAt = this.time;
-    this.flyers.push({ id: this.id(), kind, by: f.id, side: f.side, x: ex + dx * 0.3, y: ey + dy * 0.3 - 0.05, z: ez + dz * 0.3, vx: dx * v0, vy: dy * v0, vz: dz * v0, t: 0, rest: false });
-    this.events.push({ t: 'launch', id: f.id, kind, x: ex + dx * 0.8, y: ey + dy * 0.8 - 0.05, z: ez + dz * 0.8 });
+    let [x, y, z] = [from.x, from.y - 0.05, from.z];
+    let dir = look(yaw, kind === 'ROCKET' ? pitch + 0.012 : pitch);
+    const m = kind === 'ROCKET' || kind === 'ILLUM' ? null : muzzle(f.kit, f.core.ads);
+    if (m) {
+      // From the tube below the barrel, in an arc to the point behind the mark. Without one, or out of reach, as far as the leaf sight is set.
+      const seen = this.along(f, from);
+      [x, y, z] = offset(from, m[0], m[1] - TUBE_M, 0);
+      for (const far of [seen, ZERO_M]) {
+        if (far < 1 || !Number.isFinite(far)) continue;
+        const l = look(from.yaw, from.pitch);
+        const tx = from.x + l[0] * far - x;
+        const ty = from.y + l[1] * far - y;
+        const tz = from.z + l[2] * far - z;
+        const flat = Math.hypot(tx, tz);
+        pitch = lay(v0, 0, Math.atan2(ty, flat), Math.hypot(flat, ty), 9 / DT);
+        if (Number.isNaN(pitch)) continue;
+        dir = look(Math.atan2(-tx, -tz), pitch);
+        break;
+      }
+    }
+    const [dx, dy, dz] = dir;
+    this.flyers.push({ id: this.id(), kind, by: f.id, side: f.side, x, y, z, vx: dx * v0, vy: dy * v0, vz: dz * v0, t: 0, rest: false });
+    this.events.push({ t: 'launch', id: f.id, kind, x: x + dx * 0.8, y: y + dy * 0.8, z: z + dz * 0.8 });
   }
 
   /** One tick of flight with bounces. Returns the speed of an impact, 0 when nothing was hit. */
@@ -608,23 +694,50 @@ export class Game {
     return n / 3;
   }
 
-  blast(kind: 'FRAG' | 'HE' | 'ROCKET' | 'CHARGE', x: number, y: number, z: number, by: number): void {
-    const b = BLAST[kind];
-    this.events.push({ t: 'boom', kind, x, y, z, r: b.r });
-    const from = this.fighter(by);
+  /** True when at least one part of the body can be reached by fragments in a straight line. Only cover that hides all of it helps. */
+  private open(f: Fighter, x: number, y: number, z: number): boolean {
+    const c = f.core;
+    const h = bodyHeight(c.crouch);
+    const flat = Math.hypot(c.x - x, c.z - z) || 1;
+    const sx = -(c.z - z) / flat;
+    const sz = (c.x - x) / flat;
+    for (const s of BODY_SIDE) for (const k of BODY_AT) if (this.coll.clear(x, y, z, c.x + sx * s, c.y + h * k, c.z + sz * s)) return true;
+    return false;
+  }
+  /** Hand grenade or explosive 40 mm round: friend, enemy and thrower alike. */
+  private fragments(kind: 'FRAG' | 'HE', x: number, y: number, z: number, by: number): void {
+    const { lethalM, damage, curve, woundSec, shockSec, slowSec } = FRAGMENTS;
+    const rim = REACH[kind].people;
     for (const f of this.fighters) {
-      if (!f.alive || (from && from !== f && from.side === f.side)) continue;
+      if (!f.alive) continue;
       const c = f.core;
-      const d = Math.hypot(c.x - x, c.y + 0.9 - y, c.z - z);
-      if (d < b.r * 2.6) f.supp = Math.min(100, f.supp + 70 * (1 - d / (b.r * 2.6)) + 12);
-      if (d >= b.r) continue;
-      const open = this.exposed(f, x, y, z);
-      const k = Math.pow(1 - d / b.r, 1.25);
-      this.hurt(f, b.max * k * Math.max(open, b.behind), by, kind === 'CHARGE' ? 'CHARGE' : kind, false, Math.atan2(-(c.x - x), -(c.z - z)));
+      // To the nearest point of the body, so on level ground this is the distance along the ground.
+      const d = Math.hypot(c.x - x, clamp(y, c.y, c.y + bodyHeight(c.crouch)) - y, c.z - z);
+      if (d > rim) continue;
+      f.supp = Math.min(100, f.supp + 70 * (1 - d / rim) + 12);
+      if (!this.open(f, x, y + 0.05, z)) continue;
+      const k = clamp((rim - d) / (rim - lethalM), 0, 1);
+      const dead = d <= lethalM;
+      const dmg = dead ? Math.max(100, f.hp) : lerp(damage[0], damage[1], k ** curve);
+      if (!dead) {
+        f.wound = Math.max(f.wound, lerp(woundSec[0], woundSec[1], k));
+        f.shock = Math.max(f.shock, lerp(shockSec[0], shockSec[1], k));
+        f.shockMax = Math.max(shockSec[1] * 0.6, f.shock);
+        f.slow = Math.max(f.slow, lerp(slowSec[0], slowSec[1], k));
+      }
+      this.events.push({ t: 'fragments', id: f.id, by, kind, d, dmg, k: dead ? 1 : k });
+      this.hurt(f, dmg, by, kind, false, Math.atan2(-(c.x - x), -(c.z - z)));
     }
+  }
+
+  blast(kind: 'FRAG' | 'HE' | 'ROCKET' | 'CHARGE', x: number, y: number, z: number, by: number): void {
+    const reach = REACH[kind];
+    this.events.push({ t: 'boom', kind, x, y, z, r: reach.people });
+    if (kind === 'FRAG' || kind === 'HE') this.fragments(kind, x, y, z, by);
+    else this.pressure(kind, x, y, z, by);
     for (let i = 0; i < this.targets.length; i++) {
       const t = this.targets[i]!;
-      if (t.down < 0.4 && Math.hypot(t.x - x, t.z - z) < b.r * 0.7) {
+      if (t.down < 0.4 && Math.hypot(t.x - x, t.z - z) <= reach.plates) {
         t.down = 1;
         t.back = 2.6;
         t.hits++;
@@ -637,12 +750,27 @@ export class Game {
       const px = (q.x0 + q.x1) / 2;
       const py = (q.y0 + q.y1) / 2;
       const pz = (q.z0 + q.z1) / 2;
-      if (!this.glass.gone[p.id] && Math.hypot(px - x, py - y, pz - z) < b.r * 1.5) this.breakGlass(p.id, px, py, pz);
+      if (!this.glass.gone[p.id] && Math.hypot(px - x, py - y, pz - z) < reach.glass) this.breakGlass(p.id, px, py, pz);
     }
     // Vehicles: only a blast on or right next to them counts.
     for (const q of this.v.vehicles) {
       const d = Math.min(...[q.engine, ...q.body].map((s) => boxDistance(this.v.boxes[s]!, x, y, z)));
-      if (d < (kind === 'FRAG' ? 1.4 : 2.2)) this.vehicles[q.id]!.blasted = true;
+      if (d < reach.vehicle) this.vehicles[q.id]!.blasted = true;
+    }
+  }
+  /** Rockets of the opponents and breaching charges. The side that set them off is spared, except for the one who did it. */
+  private pressure(kind: 'ROCKET' | 'CHARGE', x: number, y: number, z: number, by: number): void {
+    const b = BLAST[kind];
+    const from = this.fighter(by);
+    for (const f of this.fighters) {
+      if (!f.alive || (from && from !== f && from.side === f.side)) continue;
+      const c = f.core;
+      const d = Math.hypot(c.x - x, c.y + 0.9 - y, c.z - z);
+      if (d < b.r * 2.6) f.supp = Math.min(100, f.supp + 70 * (1 - d / (b.r * 2.6)) + 12);
+      if (d >= b.r) continue;
+      const open = this.exposed(f, x, y, z);
+      const k = Math.pow(1 - d / b.r, 1.25);
+      this.hurt(f, b.max * k * Math.max(open, b.behind), by, kind, false, Math.atan2(-(c.x - x), -(c.z - z)));
     }
   }
 
@@ -807,7 +935,21 @@ export class Game {
     return 'GRAVEL';
   }
 }
-const ZERO_SHELL = 100;
+const BEFORE = gaze();
+const AFTER = gaze();
+/** Bullets are followed for this long. */
+const LIFE_TICKS = 72;
+
+/** Unit vector of a direction. */
+export function look(yaw: number, pitch: number): [number, number, number] {
+  const c = Math.cos(pitch);
+  return [-Math.sin(yaw) * c, Math.sin(pitch), -Math.cos(yaw) * c];
+}
+/** Point beside the line of sight: to the right, up and forward of the eye. */
+function offset(g: Gaze, right: number, up: number, forward: number): [number, number, number] {
+  const [sy, cy, sp, cp] = [Math.sin(g.yaw), Math.cos(g.yaw), Math.sin(g.pitch), Math.cos(g.pitch)];
+  return [g.x + cy * right + sy * sp * up - sy * cp * forward, g.y + cp * up + sp * forward, g.z - sy * right + cy * sp * up - cy * cp * forward];
+}
 
 function boxDistance(b: { x0: number; y0: number; z0: number; x1: number; y1: number; z1: number }, x: number, y: number, z: number): number {
   return Math.hypot(Math.max(b.x0 - x, 0, x - b.x1), Math.max(b.y0 - y, 0, y - b.y1), Math.max(b.z0 - z, 0, z - b.z1));

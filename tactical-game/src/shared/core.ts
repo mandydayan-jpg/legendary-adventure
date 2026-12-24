@@ -21,6 +21,8 @@ export interface Input {
   pitch: number;
   b: number;
   cmd: number;
+  /** How much of this step the picture shows that is drawn right after it, 0-1. A round leaves from the place of the eye in that picture. */
+  share?: number;
 }
 export const idleInput = (yaw = 0): Input => ({ seq: 0, mx: 0, mz: 0, yaw, pitch: 0, b: 0, cmd: 0 });
 
@@ -47,12 +49,20 @@ export interface Core {
   reloadT: number;
   fireT: number;
   bloom: number;
+  /** Height of the eye above the feet, eased between the postures, and how far it stays behind the feet on steps. */
+  tall: number;
+  sink: number;
   /** Turn of the view by recoil. */
   kp: number;
   ky: number;
-  /** The same at the moment the last round left, before its own recoil. */
+  /** Recoil and growth of the spread at the moment the last round left, before its own. */
   sp: number;
   sy: number;
+  sb: number;
+  /** Turn of the view by hands that shake under pressure or in shock, and the clock of it. */
+  wp: number;
+  wy: number;
+  shakeT: number;
   burst: number;
   /** Launcher: loaded round (-1 = empty), wanted round, rounds left. */
   shell: number;
@@ -69,7 +79,7 @@ export interface Core {
   prevB: number;
 }
 export const makeCore = (k: Kit, x: number, y: number, z: number): Core => ({
-  x, y, z, vx: 0, vy: 0, vz: 0, air: false, crouch: 0, sprint: 0, ads: 0, stamina: 100, rest: 0, mode: 0, reloadT: 0, fireT: 0, bloom: 0, kp: 0, ky: 0, sp: 0, sy: 0, burst: 0, throwT: 0, placeT: 0, walked: 0, prevB: 0, trigger: 0, nade: 0, shellSel: 0,
+  x, y, z, vx: 0, vy: 0, vz: 0, air: false, crouch: 0, sprint: 0, ads: 0, stamina: 100, rest: 0, mode: 0, reloadT: 0, fireT: 0, bloom: 0, tall: eyeHeight(0), sink: 0, kp: 0, ky: 0, sp: 0, sy: 0, sb: 0, wp: 0, wy: 0, shakeT: 0, burst: 0, throwT: 0, placeT: 0, walked: 0, prevB: 0, trigger: 0, nade: 0, shellSel: 0,
   ...supplies(k),
 });
 /** Full load for a kit. */
@@ -84,7 +94,12 @@ export interface Mods {
   suppression: number;
   /** 0 = fine, 1 = fully stunned. */
   stun: number;
+  /** 0 = fine, 1 = the first moment after a blast close by. */
+  shock: number;
+  /** Lost share of the speed. */
+  slow: number;
 }
+export const CALM: Mods = { able: true, suppression: 0, stun: 0, shock: 0, slow: 0 };
 export const OUT = { FIRED: 1, RELOAD: 2, LOADED: 4, LANDED: 8, HARD_LANDING: 16, JUMPED: 32, STEP: 64, SHELL: 128, PIN: 256, THROW: 512, EMPTY: 1024, MODE: 2048 } as const;
 
 const P = CONFIG.people;
@@ -94,17 +109,25 @@ export const eyeHeight = (crouch: number): number => (crouch ? P.crouchedEyeM : 
 export const PIN_SEC = 0.38;
 const AFTER_THROW = 0.55;
 const FALL = 15;
+/** Height of the eye of someone who lies on the ground. */
+const DOWN_EYE = 0.34;
+/** Turn of the view in radians when the hands shake most: under fire, after a stun grenade, after a blast. */
+const SHAKE = { suppression: 0.0045, stun: 0.016, shock: 0.022 } as const;
 
 export function stepCore(c: Core, i: Input, k: Kit, m: Mods, coll: CollisionWorld): number {
   const w = WEAPONS[k.weapon];
   const pressed = i.b & ~c.prevB;
   c.prevB = i.b;
+  const feet = c.y;
   if (!m.able) {
     c.vx = c.vz = 0;
     c.sprint = 0;
     c.ads = Math.max(0, c.ads - DT * 6);
     c.reloadT = c.throwT = c.placeT = 0;
-    return settle(c, coll);
+    c.wp = c.wy = 0;
+    const fell = settle(c, coll);
+    follow(c, feet, DOWN_EYE, 6);
+    return fell;
   }
   let out = 0;
   command(c, i.cmd, k);
@@ -121,10 +144,10 @@ export function stepCore(c: Core, i: Input, k: Kit, m: Mods, coll: CollisionWorl
   else if (c.crouch && !coll.blocked(c.x, c.y, c.z, RADIUS - 0.04, P.soldierHeightM)) c.crouch = 0;
   const busy = c.throwT !== 0 || c.placeT > 0;
   const aim = (i.b & BTN.ADS) !== 0 && c.reloadT <= 0 && !busy && !c.air;
-  c.sprint = (i.b & BTN.SPRINT) !== 0 && mz > 0.5 && !c.crouch && !aim && !busy && !(i.b & BTN.FIRE) && c.stamina > (c.sprint ? 0 : 18) && m.stun < 0.3 ? 1 : 0;
+  c.sprint = (i.b & BTN.SPRINT) !== 0 && mz > 0.5 && !c.crouch && !aim && !busy && !(i.b & BTN.FIRE) && c.stamina > (c.sprint ? 0 : 18) && m.stun < 0.3 && m.shock < 0.3 && m.slow < 0.12 ? 1 : 0;
   c.stamina = clamp(c.stamina + (c.sprint ? -(5.5 + w.weightKg * 0.35) : len > 0.1 ? 9 : 15) * DT, 0, 100);
   c.ads = clamp(c.ads + (aim && !c.sprint ? DT : -DT * 1.25) / (w.raise * SIGHTS[k.sight].raise), 0, 1);
-  let speed = w.speed * (c.sprint ? 1.46 : c.crouch ? 0.48 : lerp(1, 0.52, c.ads)) * (1 - 0.3 * (m.suppression / 100)) * (1 - 0.6 * m.stun) * (c.placeT > 0 ? 0.1 : 1);
+  let speed = w.speed * (c.sprint ? 1.46 : c.crouch ? 0.48 : lerp(1, 0.52, c.ads)) * (1 - 0.3 * (m.suppression / 100)) * (1 - 0.6 * m.stun) * (1 - m.slow) * (c.placeT > 0 ? 0.1 : 1);
   if (mz < 0) speed *= 0.82;
   const s = Math.sin(i.yaw);
   const q = Math.cos(i.yaw);
@@ -155,6 +178,13 @@ export function stepCore(c: Core, i: Input, k: Kit, m: Mods, coll: CollisionWorl
     }
   }
   out |= settle(c, coll);
+  follow(c, feet, eyeHeight(c.crouch), 11);
+
+  // The hands shake and the view with them, so the sight always shows where the round will go.
+  const shaky = SHAKE.suppression * (m.suppression / 100) ** 1.5 + SHAKE.stun * m.stun + SHAKE.shock * m.shock;
+  c.shakeT = (c.shakeT + DT) % 600;
+  c.wy = shaky * (Math.sin(c.shakeT * 5.1) * 0.6 + Math.sin(c.shakeT * 8.7 + 1.3) * 0.4);
+  c.wp = shaky * (Math.sin(c.shakeT * 6.3 + 0.7) * 0.5 + Math.sin(c.shakeT * 9.9) * 0.35);
 
   // Recoil settles back, the spread shrinks.
   const calm = Math.exp(-(c.fireT > -0.06 ? 3.2 : 8.5) * DT);
@@ -218,6 +248,7 @@ export function stepCore(c: Core, i: Input, k: Kit, m: Mods, coll: CollisionWorl
   if (i.b & BTN.FIRE && c.fireT <= 0 && c.reloadT <= 0 && !busy && !c.sprint) {
     c.sp = c.kp;
     c.sy = c.ky;
+    c.sb = c.bloom;
     if (c.mode) {
       if (pressed & BTN.FIRE && c.shell >= 0) {
         c.fireT = 0.5;
@@ -279,12 +310,24 @@ function settle(c: Core, coll: CollisionWorld): number {
   return 0;
 }
 
-/** One-sigma angular dispersion of the next shot. */
-export function spreadOf(c: Core, k: Kit, m: Mods): number {
+/** The eye goes along with the feet over steps and slopes and with the posture, without jumps. */
+function follow(c: Core, feet: number, height: number, rate: number): void {
+  c.sink = (c.sink + feet - c.y) * Math.exp(-(c.air ? 60 : 20) * DT);
+  c.tall += (height - c.tall) * (1 - Math.exp(-rate * DT));
+}
+
+/** One-sigma angular dispersion of the next round. bloom: growth by the rounds before it. */
+export function spreadOf(c: Core, k: Kit, m: Mods, bloom = c.bloom): number {
   const w = WEAPONS[k.weapon];
   const v = Math.min(1, Math.sqrt(c.vx * c.vx + c.vz * c.vz) / 4.4);
+  const t = c.ads * c.ads * (3 - 2 * c.ads);
+  if (w.steady) {
+    // From the hip the first round of a calm shooter goes to the middle of the cross. Steps, bursts, jumps and pressure open it evenly around the middle.
+    const wide = (0.9 * v + (2.2 * bloom) / w.bloomMax) * (c.crouch ? 0.72 : 1) * (c.rest ? 0.6 : 1) + (c.air ? 1.2 : 0) + (0.35 * m.suppression) / 100 + 1.2 * Math.max(m.stun, m.shock);
+    // Through the sight no round leaves the mark. What is not exact there is seen: recoil and shaking hands move the view.
+    return w.hip * Math.min(1.7, wide) * (1 - t);
+  }
   const hip = w.hip * (1 + v * 0.8) * (c.crouch ? 0.72 : 1) * (c.rest ? 0.6 : 1);
   const ads = w.ads * (1 + v * 4) * (c.crouch ? 0.8 : 1);
-  const t = c.ads * c.ads * (3 - 2 * c.ads);
-  return lerp(hip, ads, t) * (c.air ? 2.6 : 1) * (1 + (m.suppression / 100) * lerp(0.5, 2.4, t) + m.stun * 4) + c.bloom * lerp(1, 0.32, t);
+  return lerp(hip, ads, t) * (c.air ? 2.6 : 1) * (1 + (m.suppression / 100) * lerp(0.5, 2.4, t) + Math.max(m.stun, m.shock) * 4) + bloom * lerp(1, 0.32, t);
 }

@@ -17,7 +17,7 @@ interface Pose {
   p: V3;
   r: V3;
 }
-interface Hold {
+export interface Hold {
   set: SetName;
   parts: readonly string[];
   /** Height of the own sights above the bore and place of the eye behind the trigger. */
@@ -28,7 +28,7 @@ interface Hold {
   /** Weight as felt: slower and wider movement. */
   heavy: number;
 }
-const HOLD: Partial<Record<WeaponId, Hold>> = {
+export const HOLD: Partial<Record<WeaponId, Hold>> = {
   M4: { set: 'm4', parts: ['body', 'mag', 'charge', 'bolt'], line: 0.068, eye: 0.09, hip: { p: [0.1, -0.118, -0.37], r: [0.8, 3.2, -3.5] }, sprint: { p: [0.045, -0.17, -0.34], r: [-14, 38, 16] }, heavy: 1 },
   M4_LAUNCHER: { set: 'm4', parts: ['body', 'mag', 'charge', 'bolt'], line: 0.068, eye: 0.09, hip: { p: [0.102, -0.122, -0.37], r: [0.8, 3.2, -3.5] }, sprint: { p: [0.045, -0.175, -0.34], r: [-14, 38, 16] }, heavy: 1.2 },
   NEGEV: { set: 'negev', parts: ['body', 'cover', 'mag', 'belt'], line: 0.075, eye: 0.205, hip: { p: [0.108, -0.14, -0.38], r: [0.8, 3.2, -3.5] }, sprint: { p: [0.045, -0.2, -0.34], r: [-13, 32, 14] }, heavy: 1.6 },
@@ -38,9 +38,9 @@ const HOLD: Partial<Record<WeaponId, Hold>> = {
 const SHOULDER: Record<'aim' | 'hip', Record<Side, V3>> = { aim: { R: [0.12, -0.09, 0.37], L: [-0.2, -0.15, 0.28] }, hip: { R: [0.085, -0.09, 0.38], L: [-0.255, -0.1, 0.28] } };
 const PREFER: Record<Side, number> = { R: 20, L: 0 };
 /** Optics stand on the rail, their axis lies this far above it. */
-const AXIS = 0.0415;
-const SCOPE_EYE = 0.043;
-const OPTIC_EYE = 0.19;
+export const AXIS = 0.0415;
+export const SCOPE_EYE = 0.043;
+export const OPTIC_EYE = 0.19;
 /** View angle for the weapon behind an optic. Together with the longer way of the eye the window keeps its size, but the housing looks flatter. */
 const OPTIC_FOV = 29;
 /** Vertical angles of view in degrees: weapon from the hip, weapon and world through a sight without magnification. */
@@ -69,6 +69,49 @@ class Spring {
     }
     return this.x;
   }
+}
+
+/** Movement of the weapon against the view: steps, breath, turns, shots. Metres and degrees. */
+export interface Drift {
+  x: number;
+  y: number;
+  z: number;
+  up: number;
+  left: number;
+  roll: number;
+}
+/** How the weapon is held: a = 0 from the hip to 1 at the eye, and the shares of running, crouching and being put away. */
+export interface Carry {
+  a: number;
+  run: number;
+  crouch: number;
+  stow: number;
+  /** Height of the line of sight above the bore, place of the eye, and whether the sight has a window with a mark at infinity. */
+  line: number;
+  eye: number;
+  window: boolean;
+}
+/**
+ * Place of the weapon in front of the eye. Rounds go to the middle of the picture, so at the eye the weapon does not turn against the view any more:
+ * it only comes back along the line of sight, rolls round it, and with a window moves a little behind the mark. Iron sights do not even move sideways.
+ */
+export function holdAt(m: THREE.Matrix4, h: Hold, c: Carry, d: Drift): THREE.Matrix4 {
+  const { a, line, eye } = c;
+  const sp = c.run * (1 - a);
+  const mix = (hip: number, aim: number, run: number): number => (hip + (aim - hip) * a) * (1 - sp) + run * sp;
+  const free = 1 - a;
+  const loose = c.window ? 1 - 0.9 * a : free;
+  // The way up to the eye is a small arc.
+  const arc = Math.sin(a * Math.PI);
+  const st = c.stow;
+  const x = mix(h.hip.p[0], 0, h.sprint.p[0]) + d.x * loose;
+  const y = mix(h.hip.p[1], -line, h.sprint.p[1]) - 0.012 * arc - 0.008 * c.crouch * free - 0.36 * st + d.y * loose + (c.window ? THREE.MathUtils.clamp(d.up * 0.0026, -0.003, 0.003) * a : 0);
+  const z = mix(h.hip.p[2], -eye, h.sprint.p[2]) + 0.08 * st + d.z;
+  const up = mix(h.hip.r[0], 0, h.sprint.r[0]) - 34 * st + d.up * free;
+  const left = mix(h.hip.r[1], 0, h.sprint.r[1]) + 16 * st + d.left * free;
+  const roll = mix(h.hip.r[2], 0, h.sprint.r[2]) + 5 * arc - 3 * c.crouch * free + d.roll;
+  // Turns go round the place where the stock lies at the shoulder; through the sight round the eye.
+  return place(m, [x, y, z], [up, left, roll], [0, line * a, 0.3 * free + eye * a]);
 }
 
 /** What the weapon in the hands needs to know every frame. */
@@ -134,6 +177,7 @@ export class ViewModel {
   private time = 0;
   private shots = 0;
   private lit = false;
+  private readonly drift: Drift = { x: 0, y: 0, z: 0, up: 0, left: 0, roll: 0 };
 
   constructor(e: Engine, store: Armoury) {
     this.e = e;
@@ -265,8 +309,8 @@ export class ViewModel {
     const a = 1 - 0.72 * ads;
     const w = (Math.sin(n * 7.13) + Math.sin(n * 3.1)) * 0.5;
     s.back.v += 0.55 * strength;
-    s.up.v += 26 * strength * a;
-    s.side.v += w * 16 * strength * a;
+    s.up.v += 26 * strength;
+    s.side.v += w * 16 * strength;
     s.roll.v += (w * 0.6 + 0.4) * 46 * strength * a;
   }
 
@@ -285,62 +329,27 @@ export class ViewModel {
     this.crouch = toward(this.crouch, i.crouch ? 1 : 0, 8, dt);
     this.pace = toward(this.pace, i.air ? 0 : Math.min(1.5, i.speed / 4.2), 8, dt);
     this.walk += dt * (i.sprint ? 9.6 : 5.2 + i.speed * 0.95);
-    const sp = ease(this.sprint) * (1 - a);
-
-    // Between the hip, the eye and running.
-    const [hx, hy, hz] = h.hip.p;
-    const mix = (hip: number, aim: number, run: number): number => (hip + (aim - hip) * a) * (1 - sp) + run * sp;
-    let x = mix(hx, 0, h.sprint.p[0]);
-    let y = mix(hy, -this.line, h.sprint.p[1]);
-    let z = mix(hz, -this.eye, h.sprint.p[2]);
-    let up = mix(h.hip.r[0], 0, h.sprint.r[0]);
-    let left = mix(h.hip.r[1], 0, h.sprint.r[1]);
-    let roll = mix(h.hip.r[2], 0, h.sprint.r[2]);
-    // The way up to the eye is a small arc.
-    const arc = Math.sin(a * Math.PI);
-    y -= 0.012 * arc;
-    roll += 5 * arc;
-    y -= 0.008 * this.crouch * (1 - a);
-    roll -= 3 * this.crouch * (1 - a);
-
-    const st = ease(i.stow ?? 0);
-    y -= 0.36 * st;
-    z += 0.08 * st;
-    up -= 34 * st;
-    left += 16 * st;
-
-    if (!this.still) {
-      const calm = 1 - 0.9 * a;
-      // Steps, breath and the weapon that comes behind the view.
+    const run = ease(this.sprint);
+    const d = this.drift;
+    if (this.still) d.x = d.y = d.z = d.up = d.left = d.roll = 0;
+    else {
+      // Steps, breath and the weapon that comes behind the view. holdAt decides how much of it is left at the eye.
+      const sp = run * (1 - a);
       const w = this.walk;
-      const p = this.pace * calm * (1 + 0.9 * sp);
-      x += Math.sin(w) * 0.0085 * p;
-      y += (Math.abs(Math.cos(w)) - 0.6) * 0.0105 * p;
-      roll += Math.sin(w) * 1.5 * p;
-      left += Math.sin(w + 0.6) * 1.1 * p * (1 + sp * 2.2);
-      up += Math.cos(w * 2) * 0.55 * p;
+      const p = this.pace * (1 + 0.9 * sp);
       const t = this.time;
-      const b = (0.55 + i.suppression * 0.012) * (1 - 0.8 * a);
-      y += Math.sin(t * 1.7) * 0.0016 * b;
-      up += Math.sin(t * 1.7 + 0.9) * 0.28 * b + Math.sin(t * 0.63) * 0.16 * b;
-      left += Math.sin(t * 1.13) * 0.24 * b;
-      const lag = (1 - 0.86 * a) / Math.sqrt(h.heavy);
+      const b = 0.55 + i.suppression * 0.012;
+      const lag = 1 / Math.sqrt(h.heavy);
       const lx = s.lagX.step(dt, THREE.MathUtils.clamp(-i.turnX * 0.9, -4.5, 4.5) * lag);
       const ly = s.lagY.step(dt, THREE.MathUtils.clamp(-i.turnY * 0.9, -3.5, 3.5) * lag);
-      left += lx;
-      up += ly;
-      x += lx * 0.0013;
-      y -= ly * 0.0011;
-      roll += lx * 0.7;
-      z += s.back.step(dt);
-      up += s.up.step(dt);
-      left += s.side.step(dt);
-      roll += s.roll.step(dt);
-      y += s.drop.step(dt) * (1 - 0.5 * a);
+      d.x = Math.sin(w) * 0.0085 * p + lx * 0.0013;
+      d.y = (Math.abs(Math.cos(w)) - 0.6) * 0.0105 * p + Math.sin(t * 1.7) * 0.0016 * b - ly * 0.0011 + s.drop.step(dt);
+      d.z = s.back.step(dt);
+      d.up = Math.cos(w * 2) * 0.55 * p + Math.sin(t * 1.7 + 0.9) * 0.28 * b + Math.sin(t * 0.63) * 0.16 * b + ly + s.up.step(dt);
+      d.left = Math.sin(w + 0.6) * 1.1 * p * (1 + sp * 2.2) + Math.sin(t * 1.13) * 0.24 * b + lx + s.side.step(dt);
+      d.roll = (Math.sin(w) * 1.5 * p + lx * 0.7) * (1 - 0.88 * a) + s.roll.step(dt);
     }
-
-    // Turns go round the place where the stock lies at the shoulder; through the sight round the eye.
-    place(this.m, [x, y, z], [up, left, roll], [0, this.line * a, 0.3 * (1 - a) + this.eye * a]);
+    holdAt(this.m, h, { a, run, crouch: this.crouch, stow: ease(i.stow ?? 0), line: this.line, eye: this.eye, window: this.lens !== null }, d);
     this.gun.matrix.copy(this.m);
     const cam = e.camera;
     cam.updateMatrixWorld();

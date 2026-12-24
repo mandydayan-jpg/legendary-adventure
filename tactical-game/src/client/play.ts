@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { between, gaze, gazeOf } from '../shared/aim.ts';
 import type { Kit, RoleId, WeaponId } from '../shared/arsenal.ts';
 import { CHARGE, GRENADES, kitOf, ROLES, SHELLS, SIGHTS } from '../shared/arsenal.ts';
 import type { Input } from '../shared/core.ts';
@@ -91,13 +92,17 @@ export class Play {
 
   private last = 0;
   private spare = 0;
-  /** State of the player one step ago, for smooth movement between two steps. */
-  private readonly before = { x: 0, y: 0, z: 0, kp: 0, ky: 0, ads: 0 };
-  private feet = 0;
-  private tall = eyeHeight(0);
+  /** Eye of the player one step ago, for smooth movement between two steps. */
+  private readonly before = gaze();
+  private adsBefore = 0;
+  /** What the picture shows right now: eye, direction with recoil and all, and how far the sight is up. */
+  private readonly view = gaze();
+  private shownAds = 0;
   private stride = 0;
   private pace = 0;
+  /** Shock wave of a blast on the view: strength, and the angles in this picture. */
   private shake = 0;
+  private readonly jolt = { yaw: 0, pitch: 0, roll: 0 };
   private fallen = 0;
   private clock = 0;
   private lastYaw = 0;
@@ -276,16 +281,15 @@ export class Play {
   }
   /** The player stands somewhere new at once: nothing may slide there. */
   private arrive(yaw: number): void {
-    const { core } = this.me;
     this.keep();
-    this.feet = core.y;
     this.c.yaw = this.lastYaw = yaw;
     this.c.pitch = this.lastPitch = 0;
     this.fallen = this.shake = 0;
   }
   private keep(): void {
-    const { x, y, z, kp, ky, ads } = this.me.core;
-    Object.assign(this.before, { x, y, z, kp, ky, ads });
+    const { core } = this.me;
+    gazeOf(core, this.before);
+    this.adsBefore = core.ads;
   }
 
   // ---------------------------------------------------------------- one picture
@@ -297,14 +301,16 @@ export class Play {
     const running = this.playing && !this.menu.open;
     this.c.enabled = running;
     this.c.update(dt);
+    this.clock += dt;
+    this.quake(dt);
     if (running) {
       this.spare = Math.min(this.spare + dt, DT * 5);
       while (this.spare >= DT) {
         this.spare -= DT;
-        this.tick();
+        // The picture that follows shows this share of the last step. A round of that step leaves from the eye as it is seen there.
+        this.tick(this.spare < DT ? this.spare / DT : 1);
       }
     }
-    this.clock += dt;
     this.wetness(dt);
     this.weapon(dt);
     if (this.seat.phase === 'seat') Seat.limit(this.c);
@@ -324,10 +330,25 @@ export class Play {
     this.display(dt);
   }
 
-  private tick(): void {
-    const { game: g, me, seat, c } = this;
+  /** A blast shakes the view. Set once for the picture and for the steps before it, so rounds go where the sight is even then. */
+  private quake(dt: number): void {
+    this.shake = toward(this.shake, 0, 5, dt);
+    const t = this.clock;
+    const j = this.shake * 0.03;
+    this.jolt.yaw = Math.sin(t * 39 + 1) * j;
+    this.jolt.pitch = Math.sin(t * 47) * j;
+    this.jolt.roll = Math.sin(t * 31) * j * 0.7;
+  }
+
+  private tick(share: number): void {
+    const { game: g, me, seat, c, jolt } = this;
     this.keep();
     let i: Input = c.sample();
+    i.yaw += jolt.yaw;
+    i.pitch += jolt.pitch;
+    i.share = share;
+    // Nothing is fired or aimed while the hands change the weapon or the sight.
+    if (this.stow > 0.1) i.b &= ~(BTN.FIRE | BTN.ADS);
     const use = (i.b & BTN.USE) !== 0;
     const pressed = use && !this.used;
     this.used = use;
@@ -383,10 +404,10 @@ export class Play {
   private out(): void {
     const q = this.landing;
     if (q) {
+      this.c.crouch = false;
+      this.me.core.crouch = 0;
       this.game.place(this.me, q.x, q.z, q.yaw, q.y);
       this.arrive(q.yaw);
-      this.tall = eyeHeight(0);
-      this.c.crouch = false;
     }
     this.landing = null;
     this.sitting(false);
@@ -407,35 +428,31 @@ export class Play {
     return aspect >= 1 ? this.s.fov : Math.min(84, Math.max(this.s.fov, (2 * Math.atan(Math.tan(23 * RAD) / aspect)) / RAD));
   }
   private walk(dt: number): void {
-    const { me, e, c, before: b } = this;
+    const { me, e, c, view, jolt } = this;
     const q = me.core;
     const k = this.spare / DT;
-    const y = lerp(b.y, q.y, k);
-    this.feet = toward(this.feet, y, q.air ? 60 : 20, dt);
-    this.tall = toward(this.tall, me.alive ? eyeHeight(q.crouch) : 0.34, me.alive ? 11 : 6, dt);
+    // The same eye that the rules use, at the moment between two steps that this picture shows.
+    between(this.before, gazeOf(q, NOW), k, view);
+    view.yaw += c.yaw + jolt.yaw;
+    view.pitch = clamp(c.pitch + jolt.pitch + view.pitch, -1.5, 1.5);
     this.fallen = toward(this.fallen, me.alive ? 0 : 1, 6, dt);
-    const ads = this.menu.open ? this.aimed : lerp(b.ads, q.ads, k);
+    const ads = this.menu.open ? this.aimed : lerp(this.adsBefore, q.ads, k);
     const speed = Math.hypot(q.vx, q.vz);
     this.pace = toward(this.pace, q.air || !this.playing ? 0 : Math.min(1.5, speed / 4.2), 8, dt);
     this.stride += dt * (q.sprint ? 9.6 : 5.2 + speed * 0.95);
     const w = this.stride;
-    const sway = (this.s.sway ? 1 : 0) * this.pace * (1 - 0.92 * ads);
-    this.shake = toward(this.shake, 0, 5, dt);
-    const t = this.clock;
-    const j = this.shake * 0.03;
-    const yaw = c.yaw + lerp(b.ky, q.ky, k);
-    const pitch = clamp(c.pitch + lerp(b.kp, q.kp, k), -1.5, 1.5);
-    const cam = e.camera;
+    // Steps are felt from the hip only. Through the sight the camera is exactly the eye of the rules.
+    const sway = (this.s.sway ? 1 : 0) * this.pace * (1 - ads);
     const side = Math.sin(w) * 0.013 * sway;
-    cam.position.set(lerp(b.x, q.x, k) + Math.cos(yaw) * side, this.feet + this.tall - (1 - Math.abs(Math.cos(w))) * 0.02 * sway, lerp(b.z, q.z, k) - Math.sin(yaw) * side);
+    const cam = e.camera;
+    cam.position.set(view.x + Math.cos(view.yaw) * side, view.y - (1 - Math.abs(Math.cos(w))) * 0.02 * sway, view.z - Math.sin(view.yaw) * side);
     cam.rotation.order = 'YXZ';
-    cam.rotation.set(pitch + Math.sin(t * 47) * j, yaw + Math.sin(t * 39 + 1) * j, Math.sin(w) * 0.0035 * sway + Math.sin(t * 31) * j * 0.7 + this.fallen * 0.9);
+    cam.rotation.set(view.pitch, view.yaw, Math.sin(w) * 0.0035 * sway + jolt.roll + this.fallen * 0.9);
     const hip = this.hipFov();
     cam.fov = this.p.view.fov(hip, ads);
     c.zoom = Math.tan((cam.fov * RAD) / 2) / Math.tan((hip * RAD) / 2);
     this.shownAds = ads;
   }
-  private shownAds = 0;
 
   private sit(dt: number): void {
     this.sat += dt;
@@ -561,7 +578,7 @@ export class Play {
     const cam = e.camera;
     const seated = this.seat.phase !== 'walk';
     const hint = seated ? null : g.useHint(me);
-    const spread = spreadOf(me.core, me.kit, { able: me.alive, suppression: me.supp, stun: clamp(me.stun / me.stunMax, 0, 1) });
+    const spread = spreadOf(me.core, me.kit, Game.mods(me));
     const v: HudView = { fov: cam.fov, height: this.p.root.clientHeight, spread, hint, touch: c.touch, tip: this.tip() };
     cam.getWorldDirection(AT);
     hud.update(dt, g, me, v, Math.atan2(-AT.x, -AT.z));
@@ -639,3 +656,4 @@ export class Play {
 /** Muzzles in the space of the weapon, metres. */
 const GUN_MUZZLE: Partial<Record<WeaponId, readonly [number, number, number]>> = { M4: [0, 0, -0.56], M4_LAUNCHER: [0, 0, -0.56], NEGEV: [0, 0, -0.62], MAG: [0, 0, -0.78] };
 const AT = new THREE.Vector3();
+const NOW = gaze();

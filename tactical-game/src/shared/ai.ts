@@ -325,7 +325,7 @@ export class Brain {
     const engaged = this.lead && (this.state === 'FIGHT' || this.state === 'HIDE' || this.state === 'AVOID' || this.state === 'SEARCH');
     if (engaged) {
       const l = this.lead!;
-      const dy = l.y - (c.y + eyeHeight(c.crouch));
+      const dy = l.y - g.eye(f)[1];
       const d = Math.max(0.5, dist(c.x, c.z, l.x, l.z));
       yaw = yawTo(l.x - c.x, l.z - c.z);
       pitch = Math.atan2(dy, d);

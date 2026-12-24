@@ -2,12 +2,12 @@
   "schema": "explosives/1",
   "note": "רימונים, תחמושת מטול ופריצה. כל הטווחים, הזמנים והעוצמות הם ערכי משחק בלבד ואינם מתארים אמצעי אמיתי.",
   "handGrenades": [
-    { "id": "FRAG", "name": "רימון רסס", "count": 2, "fuseSec": 3.2, "radiusM": 7, "effect": "הדף, רסיסים ודיכוי" },
+    { "id": "FRAG", "name": "רימון רסס", "count": 2, "fuseSec": 3.2, "radiusM": 15, "effect": "הדף, רסיסים ודיכוי" },
     { "id": "SMOKE", "name": "רימון עשן", "count": 2, "fuseSec": 1.6, "radiusM": 5.5, "durationSec": 18, "effect": "מיסוך קו ראייה" },
     { "id": "STUN", "name": "רימון הלם", "count": 2, "fuseSec": 1.6, "radiusM": 8, "durationSec": 4.5, "effect": "סינוור, עיכוב ודיכוי קצר" }
   ],
   "launcherAmmo": [
-    { "id": "HE", "name": "נפיץ/רסס", "count": 6, "radiusM": 6, "effect": "פגיעה בכוח ובמחסות" },
+    { "id": "HE", "name": "נפיץ/רסס", "count": 6, "radiusM": 15, "effect": "פגיעה בכוח ובמחסות" },
     { "id": "SMOKE", "name": "עשן", "count": 4, "radiusM": 6.5, "durationSec": 20, "effect": "חסימת קווי ראייה" },
     { "id": "ILLUM", "name": "תאורה", "count": 4, "openHeightM": 45, "durationSec": 26, "effect": "הארת שטח חשוך עם צללים נעים" }
   ],
