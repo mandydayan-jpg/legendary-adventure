@@ -49,7 +49,7 @@ export const QUALITY: Readonly<Record<Tier, Quality>> = {
     shadows: [{ half: D.phone.shadowNearM, size: 1536, every: 1 }, { half: D.phone.shadowFarM, size: 2048, every: 1 }],
   },
   2: {
-    tier: 2, rich: true, textureSize: 1024, propTexture: true, lightmap: true, aniso: 8, shadowTaps: 9, envSize: 128, envEvery: 2, mirror: 0.5, ao: true, samples: 4, maxPixelRatio: 2, minScale: 0.6, particles: 1000, casings: 128, tiles: 200, ...view(D.desktop),
+    tier: 2, rich: true, textureSize: 1024, propTexture: true, lightmap: true, aniso: 8, shadowTaps: 9, envSize: 256, envEvery: 2, mirror: 0.5, ao: true, samples: 4, maxPixelRatio: 2, minScale: 0.6, particles: 1000, casings: 128, tiles: 200, ...view(D.desktop),
     shadows: [{ half: D.desktop.shadowNearM, size: 2048, every: 1 }, { half: 52, size: 2048, every: 2 }, { half: D.desktop.shadowFarM, size: 4096, every: 1 }],
   },
 };

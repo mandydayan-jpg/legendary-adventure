@@ -1,7 +1,10 @@
 // Viewer for the level, used for screenshots: ?cam=x,y,z,yaw,pitch&hour=15.5&wx=CLEAR&wet=0&tier=2&fov=65
+// Vehicles: &car=pickup:x,z,degrees,PAINT,dust,steer;... and &old=1 for those of the first village
 // With a weapon in the hands: &gun=M4&sight=EOTECH&ads=0..1&walk=0..1
 import { Armoury } from '../../src/client/render/armoury.ts';
 import { Loader } from '../../src/client/render/assets.ts';
+import type { PaintName } from '../../src/client/render/cars.ts';
+import { Cars, OLD_VEHICLES } from '../../src/client/render/cars.ts';
 import { Engine } from '../../src/client/render/engine.ts';
 import type { Tier } from '../../src/client/render/quality.ts';
 import { QUALITY } from '../../src/client/render/quality.ts';
@@ -26,9 +29,15 @@ const w = window as unknown as { ready: boolean; info: unknown };
 const t0 = performance.now();
 const village = generateVillage();
 e.camera.position.y = y + village.terrain.at(x, z);
-e.load('/assets/level/', () => {}, village.outside).then(async () => {
+e.load('/assets/level/', () => {}, village.outside, q.has('old') ? [] : OLD_VEHICLES).then(async () => {
   e.resize(innerWidth, innerHeight, devicePixelRatio);
   e.warm(x, z);
+  const cars = new Cars(e, new Loader('/assets/cars/'), (a, b) => village.terrain.at(a, b));
+  for (const t of (q.get('car') ?? '').split(';').filter(Boolean)) {
+    const [model, rest] = t.split(':') as [string, string];
+    const [cx, cz, deg, paint, dust, steer] = rest.split(',');
+    await cars.add({ model, x: Number(cx), z: Number(cz), yaw: (Number(deg) * Math.PI) / 180, paint: (paint || 'WHITE') as PaintName, dust: Number(dust || 1), steer: Number(steer || 0) });
+  }
   let view: ViewModel | null = null;
   const gun = q.get('gun') as WeaponId | null;
   if (gun) {
@@ -53,6 +62,7 @@ e.load('/assets/level/', () => {}, village.outside).then(async () => {
       e.post.fx.ads = ads;
       view.update(i < 3 ? 0.5 : 0.016, { ads, sprint: num('sprint', 0) > 0, crouch: false, air: false, speed: walk * 4.2, turnX: 0, turnY: 0, suppression: 0 });
     }
+    cars.update();
     e.render(0.5);
   }
   Object.assign(window, { engine: e, view });

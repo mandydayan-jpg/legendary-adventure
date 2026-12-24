@@ -14,8 +14,8 @@ import { Scatter } from './scatter.ts';
 import { ShadowMaps } from './shadows.ts';
 import { Sky } from './sky.ts';
 
-/** Layers: 0 = always, 1 = near detail and moving things, 2 = far detail. Mirror and environment views draw 0 and 2. */
-export const LAYER = { ALL: 0, NEAR: 1, FAR: 2 } as const;
+/** Layers: 0 = always, 1 = near detail and moving things, 2 = far detail. Mirror and environment views draw 0 and 2, the mirror also 4. */
+export const LAYER = { ALL: 0, NEAR: 1, FAR: 2, MIRROR: 4 } as const;
 
 interface Chunk {
   x: number;
@@ -110,12 +110,13 @@ export class Engine {
     this.mirrorU.value = this.mirror?.texture ?? null;
     this.mirrorCam.layers.set(LAYER.ALL);
     this.mirrorCam.layers.enable(LAYER.FAR);
+    this.mirrorCam.layers.enable(LAYER.MIRROR);
     this.camera.layers.enable(LAYER.NEAR);
     this.camera.layers.enable(LAYER.FAR);
     this.camera.far = q.viewM * 1.25;
   }
 
-  async load(base: string, onProgress: (share: number, bytes: number) => void, outside: Outskirts): Promise<void> {
+  async load(base: string, onProgress: (share: number, bytes: number) => void, outside: Outskirts, hidden: readonly string[] = []): Promise<void> {
     const { r, q } = this;
     const L = new Loader(base, onProgress);
     L.expect(q.textureSize > 512 ? 26e6 : 11.5e6);
@@ -133,6 +134,7 @@ export class Engine {
       L.image('mask.avif'), L.image('splat.avif'), L.image('drift.avif'), L.image(`props_c${p}.avif`), L.image(`props_n${p}.avif`), L.image('foliage.avif'),
     ]);
     this.city = new City(geo, light);
+    for (const n of hidden) this.city.skip.add(n);
     const n = tex.meta.count!;
     const size = q.textureSize;
     const color = layeredTexture(r, size, n, true, aniso);

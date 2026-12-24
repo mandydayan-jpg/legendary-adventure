@@ -64,6 +64,8 @@ export class City {
   private readonly tmp = new Float64Array(CHANNELS);
   private readonly cube = new Float64Array(CHANNELS * 6);
   private readonly dyn: ReadonlySet<number>;
+  /** Library parts that are not drawn, because something that moves stands in their place. */
+  readonly skip = new Set<string>();
 
   constructor(geo: Pack<CityMeta>, light: Pack<LightMeta>) {
     this.meta = geo.meta;
@@ -166,7 +168,7 @@ export class City {
     };
     for (let i = i0; i < i1; i++) {
       const p = list[a.i_part![i]!]!;
-      if ((far && (p.fine || size(p, i) < 0.75)) || (!alone && this.dyn.has(i))) continue;
+      if ((far && (p.fine || size(p, i) < 0.75)) || (!alone && this.dyn.has(i)) || this.skip.has(p.n)) continue;
       const lod = far && p.lod[1]!.length ? p.lod[1]! : p.lod[0]!;
       use.push(i);
       for (const [k, , v, , t] of lod) {
