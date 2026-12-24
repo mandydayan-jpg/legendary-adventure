@@ -4,6 +4,8 @@ box: region of the distance field, solid: hollows that count as filled. anchor: 
 the hand axis, towards the thumb, out of the palm). axis: from the wrist to the knuckles. thumb: where the thumb side of the hand points.
 thumb_to: where the thumb itself points, thumb_at: where its pad lies. shoulders: shoulder joint when aiming and when the weapon is held lower."""
 
+import math
+
 # With the stock in the shoulder. Both are seen from the weapon.
 RIGHT = [(-.12, -.09, .37), (-.085, -.09, .38)]
 LEFT = [(-.20, -.15, .28), (-.255, -.10, .28)]
@@ -23,8 +25,30 @@ def fore_end(y, z, half, axis=(.80, .10, -.58), thumb=(-.5, .40, -.72), shoulder
 
 
 M4 = pistol_grip((-.048, .070), (0, -.066, -.0045), .011)
+# Steering wheel in its own axes, solved for a hand on its left side. Angle of the anchor on the rim, 180 = straight to the left.
+RIM, TUBE, LEAN, ANCHOR = .186, .0155, 25.0, 167.0
+
+
+def rim(deg, inwards=0.0, front=0.0):
+    """Point next to the middle line of the rim."""
+    a = math.radians(deg)
+    return math.cos(a) * (RIM - inwards), math.sin(a) * (RIM - inwards), front
+
+
+# Upper arm of a man of 1.80 m from joint to joint. The arm of the body model is 27 mm shorter, which made it look stretched on the wheel.
+UPPER = .291
+# The elbow never gets straighter than this, degrees. Before that the shoulder comes forward.
+BEND = 48
+SHOULDER = (-.185, .165, .475)
+POLE = (-.385, -.585, .425)
+
+WHEEL = dict(box=((-.31, -.11, -.13), (-.05, .20, .15)), anchor=rim(ANCHOR, -.0140, .0062), touch=(.066, .008, .014), axis=(.12, .58, -.80), thumb=(-.10, .80, .58), thumb_to=(.22, .88, -.10), thumb_at=rim(146, .012, .0165),
+             # The driver sits behind it. Shoulder and pole target of the elbow from the middle of the wheel in the axes of the car (x right, y up, z back).
+             lean=LEAN, turns=(0, 30, -30, 60, -60), shoulders=[SHOULDER], pole=POLE, upper=UPPER, bend=BEND)
 
 SPEC = {
+    # The wheel is the same on both sides, so one hand is solved and the other one is its mirror image.
+    'WHEEL': dict(parts=['wheel:pickup'], L=WHEEL, mirror=True),
     'M4': dict(parts=['m4:body', 'm4:mag', 'm4:iron'], R=M4, L=fore_end(-.033, -.200, .031, solid=[('tube', 0, 0, .0235, -.327, -.128)])),
     'M4_LAUNCHER': dict(parts=['m4:body', 'm4:mag', 'm4:iron', 'launcher:frame', 'launcher:tube'], R=M4, L=fore_end(-.093, -.262, .0275, solid=[('tube', 0, -.0655, .027, -.482, -.176), ('tube', 0, 0, .0235, -.327, -.128)])),
     'NEGEV': dict(parts=['negev:body', 'negev:mag', 'negev:cover'], R=pistol_grip((-.053, .054), (0, -.063, -.018), .015), L=fore_end(-.075, -.300, .029, solid=[('box', (-.024, -.074, -.395), (.024, -.01, -.205))])),

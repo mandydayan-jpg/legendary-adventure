@@ -94,6 +94,9 @@ float sunAt(vec3 P, vec3 N) {
     if (inBox(p, .01) >= 1.) a *= shTap(uOwnS, p, 2.1 * uOwnP.y, ign(gl_FragCoord.xy) * 6.2832);
   }
 #endif
+#ifdef SUN_SHARE
+  a *= SUN_SHARE;
+#endif
   return a;
 }
 #else

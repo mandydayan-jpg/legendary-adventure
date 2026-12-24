@@ -47,7 +47,8 @@ export interface ArmSet {
 /** Loads weapons, equipment and arms when they are needed and keeps them. */
 export class Armoury {
   private readonly sets = new Map<SetName, Promise<GunSet>>();
-  private armSet: Promise<ArmSet> | null = null;
+  private readonly armSets = new Map<number, Promise<ArmSet>>();
+  private armFiles: Promise<{ p: Pack<ArmsMeta>; tex: GearTextures; weave: THREE.IUniform }> | null = null;
   private readonly r: THREE.WebGLRenderer;
   private readonly load: Loader;
   private readonly small: boolean;
@@ -82,14 +83,23 @@ export class Armoury {
     return p;
   }
 
-  arms(): Promise<ArmSet> {
-    this.armSet ??= Promise.all([this.load.pack<ArmsMeta>('arms.bin'), this.textures('arms')]).then(([p, tex]) => {
-      const lod = this.small ? 1 : 0;
+  /** upper: length of the upper arm in metres, 0 = that of the body model. */
+  arms(upper = 0): Promise<ArmSet> {
+    this.armFiles ??= Promise.all([this.load.pack<ArmsMeta>('arms.bin'), this.textures('arms')]).then(([p, tex]) => {
       const weave = weaveTexture();
       this.r.initTexture(weave);
-      return { rigs: { L: new ArmRig(p.meta.rig, 'L'), R: new ArmRig(p.meta.rig, 'R') }, geometry: { L: armGeometry(p, lod, 'L'), R: armGeometry(p, lod, 'R') }, tex, weave: { value: weave }, meta: p.meta };
+      return { p, tex, weave: { value: weave } };
     });
-    return this.armSet;
+    let set = this.armSets.get(upper);
+    if (!set) {
+      set = this.armFiles.then(({ p, tex, weave }) => {
+        const lod = this.small ? 1 : 0;
+        const long = upper || p.meta.rig.upper;
+        return { rigs: { L: new ArmRig(p.meta.rig, 'L', long), R: new ArmRig(p.meta.rig, 'R', long) }, geometry: { L: armGeometry(p, lod, 'L', long), R: armGeometry(p, lod, 'R', long) }, tex, weave, meta: p.meta };
+      });
+      this.armSets.set(upper, set);
+    }
+    return set;
   }
 }
 

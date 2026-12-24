@@ -1,0 +1,389 @@
+import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
+import * as THREE from 'three';
+import { afterAll, describe, expect, it } from 'vitest';
+import type { ArmsMeta, Side } from '../src/client/render/arms.ts';
+import { ArmRig, armGeometry } from '../src/client/render/arms.ts';
+import type { Pack } from '../src/client/render/assets.ts';
+import { LIMITS } from '../src/client/render/ik.ts';
+import type { WheelMeta } from '../src/client/render/steering.ts';
+import { FULL_LOCK, UPPER_ARM, WheelArms, WheelAxes } from '../src/client/render/steering.ts';
+
+// The arms of the driver on the turning steering wheel, checked on the meshes that the game draws, from full lock to full lock.
+const RAD = Math.PI / 180;
+const KINDS = { i1: Int8Array, u1: Uint8Array, i2: Int16Array, u2: Uint16Array, u4: Uint32Array, f4: Float32Array } as const;
+function read<M>(file: string): Pack<M> {
+  const raw = readFileSync(new URL(`../public/assets/${file}`, import.meta.url));
+  const b = raw[0] === 0x1f ? gunzipSync(raw) : raw;
+  const buf = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+  const hl = new DataView(buf).getUint32(4, true);
+  const { meta, ...list } = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, hl))) as { meta: M };
+  const a: Pack<M>['a'] = {};
+  for (const [k, [kind, at, n]] of Object.entries(list as Record<string, [keyof typeof KINDS, number, number]>)) a[k] = new KINDS[kind](buf, 8 + hl + at, n);
+  return { meta, a };
+}
+const cabin = read<WheelMeta>('cars/pickup_in.bin');
+const pack = read<ArmsMeta & { lods: Record<string, { glove: number; rings: number; ring: number }> }>('guns/arms.bin');
+const axes = new WheelAxes(cabin.meta);
+const rigs = { L: new ArmRig(pack.meta.rig, 'L', UPPER_ARM), R: new ArmRig(pack.meta.rig, 'R', UPPER_ARM) };
+const arms = new WheelArms(axes, cabin.meta, rigs);
+const SIDES = ['L', 'R'] as const;
+const full = Math.round(FULL_LOCK / RAD);
+const said: Record<string, string> = {};
+afterAll(() => console.info(Object.entries(said).map(([k, v]) => `  ${k}: ${v}`).join('\n')));
+
+function turned(deg: number): void {
+  axes.wheel.rotation.z = deg * RAD;
+  arms.solve();
+  axes.column.updateMatrixWorld(true);
+}
+/** Every degree for the bones, every fifth for the meshes. */
+function each(step: number, f: (deg: number, side: Side) => void): void {
+  for (let d = -full; d <= full; d += step) {
+    turned(d);
+    for (const s of SIDES) f(d, s);
+  }
+}
+
+describe('hands on the steering wheel', () => {
+  it('stay on their anchors', () => {
+    // Points of the hand seen from the anchor, with the turn about the rim taken out: they may not move at all.
+    const first: Record<string, THREE.Vector3[]> = {};
+    let worst = 0;
+    let slide = 0;
+    const m = new THREE.Matrix4();
+    each(1, (_, side) => {
+      const { pose } = arms.arms[side];
+      const rig = pose.rig;
+      m.copy(axes.grips[side].matrixWorld).invert();
+      const at = rig.head.map((h, i) => h.clone().applyQuaternion(pose.q[i]!).add(pose.t[i]!).applyMatrix4(m));
+      const points = [3, ...Array.from({ length: 19 }, (_, i) => i + 4)].map((i) => at[i]!);
+      const ref = (first[side] ??= points.map((p) => p.clone()));
+      points.forEach((p, i) => {
+        // The rim runs along y of the anchor: places along it and distance to the middle of the tube stay.
+        slide = Math.max(slide, Math.abs(p.y - ref[i]!.y));
+        worst = Math.max(worst, Math.abs(Math.hypot(p.x, p.z) - Math.hypot(ref[i]!.x, ref[i]!.z)));
+      });
+    });
+    said['hand on its anchor, largest slip along / off the rim'] = `${(slide * 1000).toFixed(4)} / ${(worst * 1000).toFixed(4)} mm`;
+    expect(slide).toBeLessThan(1e-5);
+    expect(worst).toBeLessThan(1e-5);
+  });
+
+  it('keep every joint inside its limits', () => {
+    const seen: Record<string, [number, number]> = {};
+    each(1, (_, side) => {
+      const { ik } = arms.arms[side].pose;
+      for (const k of ['elbow', 'flex', 'side', 'roll'] as const) {
+        const r = (seen[`${side} ${k}`] ??= [999, -999]);
+        r[0] = Math.min(r[0], ik[k]);
+        r[1] = Math.max(r[1], ik[k]);
+        expect(ik[k]).toBeGreaterThanOrEqual(LIMITS[k][0]);
+        expect(ik[k]).toBeLessThanOrEqual(LIMITS[k][1]);
+      }
+    });
+    said['joints, degrees'] = Object.entries(seen).map(([k, r]) => `${k} ${r[0].toFixed(0)}..${r[1].toFixed(0)}`).join(', ');
+  });
+
+  it('never stretch the arm, the shoulder comes along a little instead', () => {
+    let lean = 0;
+    let off = 0;
+    each(1, (_, side) => {
+      const { pose, now } = arms.arms[side];
+      const { ik, rig } = pose;
+      off = Math.max(off, Math.abs(Math.hypot(ik.ex - ik.sx, ik.ey - ik.sy, ik.ez - ik.sz) - rig.upper), Math.abs(Math.hypot(ik.ex - now.wrist.x, ik.ey - now.wrist.y, ik.ez - now.wrist.z) - rig.fore));
+      lean = Math.max(lean, ik.miss);
+    });
+    said['length of upper arm and forearm, largest change'] = `${(off * 1000).toFixed(4)} mm, shoulder forward up to ${(lean * 1000).toFixed(0)} mm`;
+    expect(off).toBeLessThan(1e-5);
+    expect(lean).toBeLessThan(0.05);
+  });
+
+  it('has bones without scale and without mirroring', () => {
+    let worst = 0;
+    const m = new THREE.Matrix3();
+    each(1, (_, side) => {
+      const { pose } = arms.arms[side];
+      for (let b = 0; b < pose.rig.bones; b++) {
+        const r = pose.rows.subarray(b * 12, b * 12 + 12);
+        m.set(r[0]!, r[1]!, r[2]!, r[4]!, r[5]!, r[6]!, r[8]!, r[9]!, r[10]!);
+        // 1 = keeps its size and is not turned inside out.
+        worst = Math.max(worst, Math.abs(m.determinant() - 1));
+        for (let i = 0; i < 3; i++) worst = Math.max(worst, Math.abs(Math.hypot(r[i * 4]!, r[i * 4 + 1]!, r[i * 4 + 2]!) - 1));
+      }
+    });
+    said['scale and determinant of all bones, largest distance from 1'] = worst.toExponential(1);
+    expect(worst).toBeLessThan(1e-5);
+  });
+
+  it('glide without jumps', () => {
+    let far = 0;
+    const last: Partial<Record<Side, THREE.Vector3>> = {};
+    each(1, (_, side) => {
+      const { ik } = arms.arms[side].pose;
+      const e = new THREE.Vector3(ik.ex, ik.ey, ik.ez);
+      if (last[side]) far = Math.max(far, last[side].distanceTo(e));
+      last[side] = e;
+    });
+    said['elbow, largest step per degree of the wheel'] = `${(far * 1000).toFixed(1)} mm`;
+    expect(far).toBeLessThan(0.008);
+  });
+});
+
+// ------------------------------------------------------------------ the meshes
+const { glove, rings, ring } = pack.meta.lods[0 as unknown as string]!;
+const geo = { L: armGeometry(pack, 0, 'L', UPPER_ARM), R: armGeometry(pack, 0, 'R', UPPER_ARM) };
+/** The same as `bend` in the shader. */
+function skin(side: Side): { p: Float32Array; n: Float32Array } {
+  const g = geo[side];
+  const { rows } = arms.arms[side].pose;
+  const [pos, nor, joint, weight] = ['position', 'normal', 'aJoint', 'aWeight'].map((k) => g.getAttribute(k) as THREE.BufferAttribute) as [THREE.BufferAttribute, THREE.BufferAttribute, THREE.BufferAttribute, THREE.BufferAttribute];
+  const p = new Float32Array(pos.count * 3);
+  const n = new Float32Array(pos.count * 3);
+  const jo = joint.array;
+  const we = weight.array;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const a = nor.getX(i);
+    const b = nor.getY(i);
+    const c = nor.getZ(i);
+    for (let r = 0; r < 3; r++) {
+      let m0 = 0;
+      let m1 = 0;
+      let m2 = 0;
+      let m3 = 0;
+      for (let k = 0; k < 4; k++) {
+        const w = we[i * 4 + k]! / 255;
+        const o = jo[i * 4 + k]! * 12 + r * 4;
+        m0 += rows[o]! * w;
+        m1 += rows[o + 1]! * w;
+        m2 += rows[o + 2]! * w;
+        m3 += rows[o + 3]! * w;
+      }
+      p[i * 3 + r] = m0 * x + m1 * y + m2 * z + m3;
+      n[i * 3 + r] = m0 * a + m1 * b + m2 * c;
+    }
+  }
+  return { p, n };
+}
+
+/** Points on surfaces in small boxes, for the distance of anything to them. */
+class Near {
+  private readonly box = new Map<number, number[]>();
+  private readonly size: number;
+  constructor(size: number) {
+    this.size = size;
+  }
+  private key(x: number, y: number, z: number): number {
+    return ((x + 512) * 1024 + (y + 512)) * 1024 + (z + 512);
+  }
+  add(g: string, step: number, keep: (x: number, y: number, z: number) => boolean): this {
+    const p = cabin.a[`${g}_p`]!;
+    const idx = cabin.a[`${g}_i`]!;
+    const U = 4 / 32767;
+    const v = [0, 0, 0].map(() => new THREE.Vector3());
+    const e1 = new THREE.Vector3();
+    const e2 = new THREE.Vector3();
+    for (let t = 0; t < idx.length; t += 3) {
+      v.forEach((q, k) => q.set(p[idx[t + k]! * 4]! * U, p[idx[t + k]! * 4 + 1]! * U, p[idx[t + k]! * 4 + 2]! * U));
+      const [a, b, c] = v as [THREE.Vector3, THREE.Vector3, THREE.Vector3];
+      if (!keep(a.x, a.y, a.z) && !keep(b.x, b.y, b.z) && !keep(c.x, c.y, c.z)) continue;
+      e1.subVectors(b, a);
+      e2.subVectors(c, a);
+      const n = Math.max(1, Math.ceil(Math.max(e1.length(), e2.length(), b.distanceTo(c)) / step));
+      for (let i = 0; i <= n; i++) for (let j = 0; j <= n - i; j++) this.put(a.x + (e1.x * i + e2.x * j) / n, a.y + (e1.y * i + e2.y * j) / n, a.z + (e1.z * i + e2.z * j) / n);
+    }
+    return this;
+  }
+  private put(x: number, y: number, z: number): void {
+    const k = this.key(Math.floor(x / this.size), Math.floor(y / this.size), Math.floor(z / this.size));
+    const l = this.box.get(k);
+    if (l) l.push(x, y, z);
+    else this.box.set(k, [x, y, z]);
+  }
+  /** Distance to the nearest point, at most the size of one box. */
+  to(x: number, y: number, z: number): number {
+    const { size } = this;
+    let best = size * size;
+    const [cx, cy, cz] = [Math.floor(x / size), Math.floor(y / size), Math.floor(z / size)];
+    for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (let k = -1; k < 2; k++) {
+      const l = this.box.get(this.key(cx + i, cy + j, cz + k));
+      if (l) for (let q = 0; q < l.length; q += 3) best = Math.min(best, (l[q]! - x) ** 2 + (l[q + 1]! - y) ** 2 + (l[q + 2]! - z) ** 2);
+    }
+    return Math.sqrt(best);
+  }
+}
+
+describe('gloves and sleeves on the steering wheel', () => {
+  it('sleeves keep their width', () => {
+    // Mean distance of every ring of cloth from the bone inside it, against the resting arm.
+    const width = (p: ArrayLike<number>, S: THREE.Vector3, E: THREE.Vector3, W: THREE.Vector3): { r: number; at: number }[] => {
+      const line = [new THREE.Line3(E, W), new THREE.Line3(S, E)] as const;
+      const c = new THREE.Vector3();
+      const q = new THREE.Vector3();
+      return Array.from({ length: rings }, (_, i) => {
+        c.set(0, 0, 0);
+        const o = (glove + i * ring) * 3;
+        for (let k = 0; k < ring - 1; k++) c.add(q.set(p[o + k * 3]!, p[o + k * 3 + 1]!, p[o + k * 3 + 2]!));
+        c.divideScalar(ring - 1);
+        let r = 0;
+        for (let k = 0; k < ring - 1; k++) r += q.set(p[o + k * 3]!, p[o + k * 3 + 1]!, p[o + k * 3 + 2]!).distanceTo(c);
+        const f = line[0].closestPointToPointParameter(c, false);
+        return { r: r / (ring - 1), at: f > 0 ? (1 - f) * W.distanceTo(E) : W.distanceTo(E) + (1 - line[1].closestPointToPointParameter(c, false)) * S.distanceTo(E) };
+      });
+    };
+    let wide = 0;
+    let slim = 9;
+    let cuff = 0;
+    each(5, (_, side) => {
+      const { pose, now } = arms.arms[side];
+      const { rig, ik } = pose;
+      const rest = width(geo[side].getAttribute('position').array, rig.head[0]!, rig.head[1]!, rig.head[3]!);
+      const { p } = skin(side);
+      const is = width(p, new THREE.Vector3(ik.sx, ik.sy, ik.sz), new THREE.Vector3(ik.ex, ik.ey, ik.ez), now.wrist);
+      is.forEach((x, i) => {
+        const k = x.r / rest[i]!.r;
+        // The bend of the elbow squeezes the rings on its inner side, everything else is a tube.
+        if (rest[i]!.at < 0.2) {
+          cuff = Math.max(cuff, k);
+          slim = Math.min(slim, k);
+        }
+        wide = Math.max(wide, k);
+      });
+    });
+    said['width of the sleeve against the resting arm'] = `cuff and forearm ${(slim * 100).toFixed(1)}..${(cuff * 100).toFixed(1)} %, widest anywhere ${(wide * 100).toFixed(1)} %`;
+    expect(cuff).toBeLessThan(1.03);
+    expect(slim).toBeGreaterThan(0.88);
+    expect(wide).toBeLessThan(1.08);
+  });
+
+  it('no surface shows its inner side', () => {
+    // What the driver sees of the arms, drawn into a small picture: the nearest surface in every point has to face the eye.
+    const [w, h] = [600, 400];
+    const depth = new Float32Array(w * h);
+    const back = new Uint8Array(w * h);
+    const eye = new THREE.Vector3(...cabin.meta.eye);
+    const cam = new THREE.PerspectiveCamera(74, w / h, 0.03, 3);
+    let seen = 0;
+    let bad = 0;
+    let most = 0;
+    for (const pitch of [-20, -38]) {
+      cam.position.copy(eye);
+      cam.rotation.set(pitch * RAD, 0, 0);
+      cam.updateMatrixWorld(true);
+      const m = new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+      for (let d = -full; d <= full; d += 15) {
+        turned(d);
+        depth.fill(1e9);
+        back.fill(0);
+        for (const side of SIDES) {
+          const { p } = skin(side);
+          const idx = geo[side].index!.array;
+          const q = new Float32Array((p.length / 3) * 3);
+          const v = new THREE.Vector4();
+          for (let i = 0; i < p.length / 3; i++) {
+            v.set(p[i * 3]!, p[i * 3 + 1]!, p[i * 3 + 2]!, 1).applyMatrix4(m);
+            q.set([((v.x / v.w) * 0.5 + 0.5) * w, ((v.y / v.w) * 0.5 + 0.5) * h, v.w], i * 3);
+          }
+          for (let t = 0; t < idx.length; t += 3) {
+            const [a, b, c] = [idx[t]! * 3, idx[t + 1]! * 3, idx[t + 2]! * 3];
+            const [ax, ay, az, bx, by, bz, cx, cy, cz] = [q[a]!, q[a + 1]!, q[a + 2]!, q[b]!, q[b + 1]!, q[b + 2]!, q[c]!, q[c + 1]!, q[c + 2]!];
+            if (az < 0.03 || bz < 0.03 || cz < 0.03) continue;
+            const area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+            if (Math.abs(area) < 1e-9) continue;
+            const x0 = Math.max(0, Math.ceil(Math.min(ax, bx, cx) - 0.5));
+            const x1 = Math.min(w - 1, Math.floor(Math.max(ax, bx, cx) - 0.5));
+            const y0 = Math.max(0, Math.ceil(Math.min(ay, by, cy) - 0.5));
+            const y1 = Math.min(h - 1, Math.floor(Math.max(ay, by, cy) - 0.5));
+            for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+              const [px, py] = [x + 0.5, y + 0.5];
+              const u = ((bx - px) * (cy - py) - (by - py) * (cx - px)) / area;
+              const k = ((cx - px) * (ay - py) - (cy - py) * (ax - px)) / area;
+              if (u < 0 || k < 0 || u + k > 1) continue;
+              const z = 1 / (u / az + k / bz + (1 - u - k) / cz);
+              if (z < depth[y * w + x]!) {
+                depth[y * w + x] = z;
+                back[y * w + x] = area < 0 ? 1 : 0;
+              }
+            }
+          }
+        }
+        let n = 0;
+        let o = 0;
+        for (let i = 0; i < w * h; i++) {
+          if (depth[i]! > 1e8) continue;
+          o++;
+          n += back[i]!;
+        }
+        seen += o;
+        bad += n;
+        most = Math.max(most, n / Math.max(o, 1));
+      }
+    }
+    said['points of the arms that show an inner side to the driver'] = `${bad} of ${seen}, worst picture ${(most * 100).toFixed(3)} %`;
+    expect(most).toBeLessThan(0.001);
+  });
+
+  it('nothing goes through the dashboard, the door, the stalks or the gear lever', () => {
+    const [hx, hy, hz] = cabin.meta.hub;
+    const keep = (x: number, y: number, z: number): boolean => Math.abs(x - hx) < 0.62 && Math.abs(y - hy) < 0.6 && z - hz > -0.4 && z - hz < 0.65;
+    const cell = 0.03;
+    const still = new Near(cell).add('body0', 0.006, keep).add('door0', 0.006, keep).add('lever0', 0.006, keep);
+    let hand = 1;
+    let cloth = 1;
+    // Steps of 5 degrees move a hand by 17 mm at most, so nothing can jump over a surface unseen while the free space is larger than that.
+    each(5, (_, side) => {
+      const { p } = skin(side);
+      for (let i = 0; i < p.length / 3; i++) {
+        const [x, y, z] = [p[i * 3]!, p[i * 3 + 1]!, p[i * 3 + 2]!];
+        if (!keep(x, y, z)) continue;
+        const d = still.to(x, y, z);
+        if (i < glove) hand = Math.min(hand, d);
+        else cloth = Math.min(cloth, d);
+      }
+    });
+    const say = (d: number): string => (d >= cell ? `more than ${cell * 1000}` : (d * 1000).toFixed(1));
+    said['free space to dashboard, door, stalks and lever'] = `gloves ${say(hand)} mm, sleeves ${say(cloth)} mm`;
+    expect(hand).toBeGreaterThan(0.017);
+    expect(cloth).toBeGreaterThan(0.017);
+  });
+
+  it('the hands close round the rim without going into it', () => {
+    const m = new THREE.Matrix4();
+    const v = new THREE.Vector3();
+    const { rim, tube } = cabin.meta;
+    let deep = 0;
+    let deeper = 0;
+    let sleeve = 1;
+    let least = 1e9;
+    each(5, (_, side) => {
+      const { p } = skin(side);
+      m.copy(axes.wheel.matrixWorld).invert();
+      let touching = 0;
+      let around = 0;
+      for (let i = 0; i < p.length / 3; i++) {
+        v.fromArray(p, i * 3).applyMatrix4(m);
+        const d = Math.hypot(Math.hypot(v.x, v.y) - rim, v.z) - tube;
+        if (i >= glove) {
+          sleeve = Math.min(sleeve, d);
+          continue;
+        }
+        deep = Math.min(deep, d);
+        if (d < -0.002) deeper++;
+        if (d < 0.002) {
+          touching++;
+          around |= 1 << Math.floor(((Math.atan2(v.z, Math.hypot(v.x, v.y) - rim) + Math.PI) / (2 * Math.PI)) * 7.999);
+        }
+      }
+      least = Math.min(least, touching);
+      // Fingers on one side, palm on the other: at least six eighths of the way round the tube are covered.
+      expect(around.toString(2).replaceAll('0', '').length).toBeGreaterThanOrEqual(6);
+    });
+    said['gloves on the rim'] = `at least ${least} points touch, pressed in by ${(-deep * 1000).toFixed(1)} mm at most (${deeper} points deeper than 2 mm in ${2 * (2 * full / 5 + 1)} poses), sleeves ${(sleeve * 1000).toFixed(0)} mm away from it`;
+    expect(least).toBeGreaterThan(150);
+    expect(-deep).toBeLessThan(0.0045);
+    expect(sleeve).toBeGreaterThan(0.01);
+  });
+});

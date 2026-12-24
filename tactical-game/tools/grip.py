@@ -8,7 +8,7 @@ from scipy.optimize import minimize
 from scipy.spatial.transform import Rotation
 import human as H
 import ik
-from grips import SPEC
+from grips import ANCHOR, RIM, SPEC
 from rig import IX, NAMES, Arm, skin
 from sdf import Field, weapon
 
@@ -145,6 +145,10 @@ class Problem:
         self.palm = np.nonzero(self.h.palm)[0][::3]
         self.back = np.nonzero(self.h.solid & np.isin(self.h.link, range(3, 9)) & ~self.h.palm)[0][::6]
         self.shoulders = [np.array(x, float) for x in self.q['shoulders']]
+        # A steering wheel leans, and its hands are carried round by it.
+        self.body = H.rot(X, math.radians(-self.q.get('lean', 0)))
+        self.turns = self.q.get('turns')
+        self.lengths = (self.q.get('upper', self.h.arm[0]), self.h.arm[1])
         self.table = None
 
     def start(self, p):
@@ -152,8 +156,24 @@ class Problem:
         R = self.R0 @ Rotation.from_rotvec(np.radians(p[:3])).as_matrix()
         return R, self.anchor + p[3:] * .001 - R @ self.touch
 
+    def pivot(self, R, t, deg):
+        """The hand turned about the tube of the rim. The rim is round there, so its touch stays the same."""
+        a = math.radians(ANCHOR)
+        c = np.array([math.cos(a), math.sin(a), 0]) * RIM
+        Q = H.rot(np.array([-math.sin(a), math.cos(a), 0]), math.radians(deg))
+        return Q @ R, c + Q @ (t - c)
+
+    def driver(self, R, t, turn, pivot):
+        """Arm with the wheel turned, degrees against the clock. The other arm is the mirror image with the wheel turned the other way."""
+        R, t = self.pivot(R, t, pivot)
+        Q = self.body @ H.rot(np.array([0, 0, 1.0]), math.radians(turn))
+        return ik.aimed(self.shoulders[0], Q @ t, Q @ R, *self.lengths, True, self.q['pole'], self.q['bend'])
+
     def arms(self, R, t):
-        return [ik.solve(s, t, R, *self.h.arm, True, self.q.get('elbow', 20), ik.SWING[self.side]) for s in self.shoulders]
+        if self.turns:
+            worst = lambda x: min(x['strain'], 5) * .10 + ik.over(x['angles']) * .06 + x['miss'] * 8
+            return [min((self.driver(R, t, g, p) for p in ((0,) if g == 0 else (-8, 8, 24))), key=worst) for g in self.turns]
+        return [ik.solve(s, t, R, *self.lengths, True, self.q.get('elbow', 20), ik.SWING[self.side]) for s in self.shoulders]
 
     def digit(self, T, R, t, over=None):
         """Score of every pose of one finger."""
@@ -368,7 +388,7 @@ def solve(name, side, sec=22, procs=4):
     b = max(rs, key=lambda r: r[0][0])[0]
     R, t, ang = P.polish(b[1], dict(b[2]))
     info, v, d = P.report(R, t, ang)
-    info['joints'] = {k: {j: round(x) for j, x in a['angles'].items()} | dict(swivel=round(a['swivel']), over=round(ik.over(a['angles']), 1), out_of_reach_mm=round(a['miss'] * 1000)) for k, a in zip(('aim', 'hip'), P.arms(R, t))}
+    info['joints'] = {k: {j: round(x) for j, x in a['angles'].items()} | dict(swivel=round(a['swivel']), over=round(ik.over(a['angles']), 1), out_of_reach_mm=round(a['miss'] * 1000)) for k, a in zip([f'turn{g}' for g in P.turns] if P.turns else ('aim', 'hip'), P.arms(R, t))}
     info['tried'] = sum(r[1] for r in rs)
     info['score'] = [round(r[0][0], 3) for r in rs]
     info['shift'] = np.round(b[1], 1).tolist()
@@ -378,7 +398,8 @@ def solve(name, side, sec=22, procs=4):
 if __name__ == '__main__':
     import pickle
     name = sys.argv[1]
-    sides = [a for a in sys.argv[2:] if a in 'RL'] or ['R', 'L']
+    both = SPEC[name].get('mirror')
+    sides = ['L'] if both else [a for a in sys.argv[2:] if a in 'RL'] or ['R', 'L']
     nums = [float(a) for a in sys.argv[2:] if a not in 'RL'] + [22, 4]
     sec, procs = nums[0], int(nums[1] if len(nums) > 3 else 4)
     for side in sides:
@@ -392,4 +413,7 @@ if __name__ == '__main__':
             fcntl.flock(lock, fcntl.LOCK_EX)
             data = json.load(open(OUT)) if os.path.exists(OUT) else {}
             data.setdefault(name, {})[side] = record(P, R, t, ang, info)
+            if both:
+                P.side = 'R'
+                data[name]['R'] = record(P, R, t, ang, info)
             json.dump(data, open(OUT, 'w'), indent=1)

@@ -100,13 +100,35 @@ class Field:
         return g / np.maximum(np.linalg.norm(g, axis=-1, keepdims=True), 1e-9)
 
 
+def closed_only(p, f):
+    """Leaves out plates and signs that have no inside, the count of crossings would go wrong behind them."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    _, w = np.unique(np.round(p / 2e-5).astype(np.int64), axis=0, return_inverse=True)
+    t = w.ravel()[f]
+    t, f = t[(t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 2] != t[:, 0])], f[(t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 2] != t[:, 0])]
+    e = np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]])
+    n = int(t.max()) + 1
+    _, c = connected_components(coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), (n, n)), False)
+    k, m = np.unique(np.sort(e, 1), axis=0, return_counts=True)
+    bad = np.unique(c[k[m != 2, 0]])
+    return f[~np.isin(c[t[:, 0]], bad)]
+
+
 def weapon(parts, mirror=False):
     """parts: 'file:part'. Everything is already in the space of the weapon."""
     files, V, F, o = {}, [], [], 0
+    out = f'{os.path.dirname(os.path.abspath(__file__))}/.cache/out'
     for q in parts:
         name, k = q.split(':')
-        a = files.setdefault(name, np.load(f'{os.path.dirname(os.path.abspath(__file__))}/.cache/out/guns/{name}.npz'))
-        p, i = a[f'{k}_pos'].astype(float), a[f'{k}_idx'].reshape(-1, 3).astype(int)
+        if name == 'wheel':
+            # Steering wheel in its own axes: x right, y up in the plane of the rim, z towards the driver.
+            a = np.load(f'{out}/cars/{k}_in_raw.npz')
+            p, i = a['sw0_p'][:, [0, 2, 1]].astype(float) * [1, 1, -1], a['sw0_t'].reshape(-1, 3).astype(int)
+            i = closed_only(p, i)
+        else:
+            a = files.setdefault(name, np.load(f'{out}/guns/{name}.npz'))
+            p, i = a[f'{k}_pos'].astype(float), a[f'{k}_idx'].reshape(-1, 3).astype(int)
         V.append(p)
         F.append(i + o)
         o += len(p)

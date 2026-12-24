@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import type { Side } from './arms.ts';
 import type { Loader, Num } from './assets.ts';
 import { layeredTexture } from './assets.ts';
 import type { Car } from './cars.ts';
@@ -9,20 +8,15 @@ import type { Engine } from './engine.ts';
 import { LAYER } from './engine.ts';
 import type { CabinUniforms } from './materials.ts';
 import { OwnShadow } from './shadows.ts';
+import type { WheelMeta } from './steering.ts';
+import { WheelAxes } from './steering.ts';
 
 /** Inside of a vehicle: dashboard, seats, linings, a steering wheel on its column with two fixed places for the hands. */
 
 type V3 = [number, number, number];
 type V4 = [number, number, number, number];
-interface InMeta {
+interface InMeta extends WheelMeta {
   name: string;
-  /** Eye of the driver, middle of the steering wheel, in the axes of the vehicle: x right, y up, z back. */
-  eye: V3;
-  hub: V3;
-  /** Degrees that the top of the wheel leans away from the driver. */
-  lean: number;
-  rim: number;
-  tube: number;
   /** Frames of the instruments, the display, the plate around the gear lever and the inner mirror, column by column. */
   cluster: number[];
   display: number[];
@@ -576,11 +570,8 @@ export class Cockpit {
   readonly meta: InMeta;
   /** In the axes of the vehicle. */
   readonly group = new THREE.Group();
-  /** Fixed end of the steering column in the middle of the wheel, leaning with it. */
-  readonly column = new THREE.Object3D();
-  /** Turns about its own z axis with the steering. The hands hold on to its two children. */
-  readonly wheel = new THREE.Object3D();
-  readonly grips: Readonly<Record<Side, THREE.Object3D>> = { L: new THREE.Object3D(), R: new THREE.Object3D() };
+  /** Steering column, wheel and the anchors for the hands on it. */
+  readonly axes: WheelAxes;
   /** Shadow map of the cabin for everything inside, null on weak devices. */
   readonly shade: CabinUniforms | null;
   readings: Readings = { ...RESTING };
@@ -643,12 +634,9 @@ export class Cockpit {
     const thin = material(true, false);
     const bent = material(false, true);
     const lod = tier === 2 ? 0 : 1;
-    const { group, column, wheel } = this;
-    column.position.set(...meta.hub);
-    column.rotation.x = -meta.lean * RAD;
-    column.name = 'SteeringColumn';
-    wheel.name = 'SteeringWheel';
-    column.add(wheel);
+    this.axes = new WheelAxes(meta);
+    const { group } = this;
+    const { column, wheel } = this.axes;
     const hinge = car.model.meta.door.hinge;
     const door = new THREE.Object3D();
     door.position.set(hinge[0], 0, hinge[1]);
@@ -673,14 +661,6 @@ export class Cockpit {
         to.add(s);
       }
     }
-    // Steering wheel seen by the driver: 0 degrees = right, 90 = top.
-    for (const [side, deg] of [['L', 167], ['R', 13]] as const) {
-      const a = this.grips[side];
-      a.name = `SteeringWheel_Grip_${side}`;
-      a.position.set(Math.cos(deg * RAD) * meta.rim, Math.sin(deg * RAD) * meta.rim, 0);
-      a.rotation.z = deg * RAD;
-      wheel.add(a);
-    }
     if (this.own) {
       // Roof, pillars and doors of the vehicle keep the sun out.
       const shell = car.shell(1, depth);
@@ -700,8 +680,9 @@ export class Cockpit {
 
   /** Radians, positive = to the left, against the clock for the driver. */
   steer(angle: number): void {
-    if (this.wheel.rotation.z === angle) return;
-    this.wheel.rotation.z = angle;
+    const { rotation } = this.axes.wheel;
+    if (rotation.z === angle) return;
+    rotation.z = angle;
     this.stale = true;
   }
 

@@ -15,9 +15,11 @@ import type { Cockpit } from '../../src/client/render/cockpit.ts';
 import { Cabins } from '../../src/client/render/cockpit.ts';
 import type { Gear } from '../../src/client/render/dials.ts';
 import { plan } from '../../src/client/render/dials.ts';
+import { DriverArms } from '../../src/client/render/driver.ts';
 import { Engine } from '../../src/client/render/engine.ts';
 import type { Tier } from '../../src/client/render/quality.ts';
 import { QUALITY } from '../../src/client/render/quality.ts';
+import { UPPER_ARM } from '../../src/client/render/steering.ts';
 import { ViewModel } from '../../src/client/render/viewmodel.ts';
 import type { SightId, WeaponId } from '../../src/shared/arsenal.ts';
 import type { Weather } from '../../src/shared/sky.ts';
@@ -49,6 +51,7 @@ e.load('/assets/level/', () => {}, village.outside, q.has('old') ? [] : OLD_VEHI
     await cars.add({ model, x: Number(cx), z: Number(cz), yaw: (Number(deg) * Math.PI) / 180, paint: (paint || 'WHITE') as PaintName, dust: Number(dust || 1), steer: Number(steer || 0) });
   }
   let cab: Cockpit | null = null;
+  let hands: DriverArms | null = null;
   const drive = q.get('drive')?.split(',').map(Number);
   if (drive || q.has('cab')) {
     const car = cars.list[0]!;
@@ -57,6 +60,7 @@ e.load('/assets/level/', () => {}, village.outside, q.has('old') ? [] : OLD_VEHI
     car.open = (num('door', 0) * Math.PI) / 180;
     cab.openDoor(car.open);
     cab.steer((num('wheel', 0) * Math.PI) / 180);
+    if (num('hands', 1)) hands = new DriverArms(e, cab, await new Armoury(e.r, new Loader('/assets/guns/'), e.q.tier < 2, 8).arms(UPPER_ARM));
     cab.dome = num('dome', 0);
     const heading = (-car.o.yaw * 180) / Math.PI;
     cab.readings = { ...cab.readings, hour: e.hour, heading, speed: num('speed', 0), rpm: num('rpm', 780), gear: (q.get('gear') ?? 'P') as Gear, lamps: Object.fromEntries((q.get('lamps') ?? 'brake').split(',').map((n) => [n, true])) };
@@ -97,6 +101,7 @@ e.load('/assets/level/', () => {}, village.outside, q.has('old') ? [] : OLD_VEHI
     }
     cars.update();
     cab?.update(0.5);
+    hands?.update();
     e.render(0.5);
   }
   // Read at once, the browser takes ten seconds for a picture of the page when it draws in software.

@@ -286,8 +286,9 @@ def column(m):
     P, T = loft(rows, True, (True, False))
     solid(m, P, facing(P, T, (HUB[0], .45, 1.6)) if False else outside(P, T), 'hard', 'body', (0, 1), 50)
     for s, names in ((-1, ('low', 'left')), (1, ('fan', 'back'))):
-        a = HUB + [s * .046, .068, -.024]
-        path = np.array([a, a + [s * .030, -.001, .004], a + [s * .075, -.006, .013], a + [s * .108, -.012, .021], a + [s * .122, -.015, .024]])
+        # Far enough behind the rim for the fingers that go round it.
+        a = HUB + [s * .046, .082, -.026]
+        path = np.array([a, a + [s * .030, -.001, .003], a + [s * .070, -.004, .011], a + [s * .098, -.008, .018], a + [s * .110, -.010, .021]])
         P, T = tapered(path, [.0080, .0062, .0072, .0088, .0066], 14)
         solid(m, P, T, 'hard', 'body', (0, 1), 50)
         F = frame(path[3] + [0, -.0085, .002], (0, -1, .2), (0, 0, 1))

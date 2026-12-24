@@ -567,7 +567,11 @@ void main() {
    */
   gear(t: GearTextures, o: { view?: ViewUniforms; cabin?: CabinUniforms; bones?: number; mode?: LightMode }, own: Record<string, THREE.IUniform> = {}): THREE.ShaderMaterial {
     const defines: Record<string, string> = { ...modeDef(o.mode ?? 'PROBE') };
-    if (o.cabin) defines.CABIN = defines.OWN_SHADOW = '1';
+    if (o.cabin) {
+      defines.CABIN = defines.OWN_SHADOW = '1';
+      // Light of the sun that the windscreen lets through.
+      defines.SUN_SHARE = '.80';
+    }
     if (o.view) defines.VIEW = '1';
     if (o.view?.uOwnS.value) defines.OWN_SHADOW = '1';
     if (o.bones) defines.BONES = String(o.bones);

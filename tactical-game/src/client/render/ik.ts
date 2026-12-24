@@ -1,13 +1,31 @@
 /** Two bone arm with limited joints. Same solution as tools/ik.py, which places the hands on the weapons; tests/ik.test.ts compares both. */
 import type { Vector3 } from 'three';
 
-type Range = readonly [number, number];
+export type Range = readonly [number, number];
 /** Usual range of motion in degrees. elbow: 0 = straight. flex: + towards the palm. side: + towards the thumb. roll: + palm up, - palm down, 0 = thumb up. */
 export const LIMITS: Readonly<Record<'elbow' | 'flex' | 'side' | 'roll', Range>> = { elbow: [5, 140], flex: [-60, 65], side: [-40, 25], roll: [-80, 85] };
 export const REACH = 0.985;
 /** How far the elbow may swing out from hanging straight down. The arm in front of the chest can also go inwards, under the weapon. */
 export const SWING: Readonly<Record<'R' | 'L', Range>> = { R: [-5, 95], L: [-35, 80] };
 const DEG = 180 / Math.PI;
+/** Share of its length up to which an arm reaches that stays bent by at least so many degrees at the elbow. */
+export const reachOf = (up: number, fore: number, bend: number): number => Math.sqrt(up * up + fore * fore + 2 * up * fore * Math.cos(bend / DEG)) / (up + fore);
+
+/** Swing of the elbow in degrees, 0 = straight down, + = outwards, that points it at a fixed place in space, its pole target. */
+export function swingTo(S: Vector3, W: Vector3, pole: Vector3, left: boolean): number {
+  const dx = W.x - S.x;
+  const dy = W.y - S.y;
+  const dz = W.z - S.z;
+  const l = 1 / Math.max(Math.hypot(dx, dy, dz), 1e-9);
+  const [ux, uy, uz] = [dx * l, dy * l, dz * l];
+  // The same two directions across the line from the shoulder to the wrist as in ArmIk.solve.
+  const m = 1 / Math.max(Math.hypot(ux * uy, uy * uy - 1, uz * uy), 1e-9);
+  const [ax, ay, az] = [ux * uy * m, (uy * uy - 1) * m, uz * uy * m];
+  let [bx, by, bz] = [uy * az - uz * ay, uz * ax - ux * az, ux * ay - uy * ax];
+  if (bx * (left ? -1 : 1) < 0) [bx, by, bz] = [-bx, -by, -bz];
+  const [px, py, pz] = [pole.x - S.x, pole.y - S.y, pole.z - S.z];
+  return Math.atan2(px * bx + py * by + pz * bz, px * ax + py * ay + pz * az) * DEG;
+}
 const load = (v: number, [lo, hi]: Range): number => (v / (v > 0 ? hi : -lo)) ** 4;
 
 /** Result of one solution, reused from frame to frame. Lengths in metres, angles in degrees. */
@@ -34,14 +52,17 @@ export class ArmIk {
     return w;
   }
 
-  /** S, W: shoulder and wrist. d, s, n: hand axis from the wrist to the knuckles, thumb side and palm. prefer: wanted swing of the elbow, 0 = straight down. */
-  solve(S: Vector3, W: Vector3, d: Vector3, s: Vector3, n: Vector3, up: number, fore: number, left: boolean, prefer: number, swing: Range = SWING[left ? 'L' : 'R']): this {
+  /**
+   * S, W: shoulder and wrist. d, s, n: hand axis from the wrist to the knuckles, thumb side and palm. prefer: wanted swing of the elbow, 0 = straight down.
+   * reach: share of its length up to which the arm stretches before the shoulder comes forward.
+   */
+  solve(S: Vector3, W: Vector3, d: Vector3, s: Vector3, n: Vector3, up: number, fore: number, left: boolean, prefer: number, swing: Range = SWING[left ? 'L' : 'R'], reach = REACH): this {
     let { x: sx, y: sy, z: sz } = S;
     let dx = W.x - sx;
     let dy = W.y - sy;
     let dz = W.z - sz;
     let r = Math.hypot(dx, dy, dz);
-    this.miss = Math.max(0, r - (up + fore) * REACH);
+    this.miss = Math.max(0, r - (up + fore) * reach);
     if (this.miss > 0) {
       const k = this.miss / r;
       sx += dx * k;

@@ -87,6 +87,27 @@ def solve(S, W, R, up, fore, left, prefer=0.0, swing=SWING['R']):
     return dict(elbow=E, shoulder=S, angles=q, swivel=g, miss=miss, strain=c)
 
 
+def aimed(S, W, R, up, fore, left, pole, bend):
+    """The elbow lies on the side of a fixed point, its pole target, and is always bent by at least so many degrees: before the arm gets straighter,
+    the shoulder comes forward."""
+    S, W, pole = (np.asarray(x, float) for x in (S, W, pole))
+    D = W - S
+    r = np.linalg.norm(D)
+    miss = max(0.0, r - math.sqrt(up * up + fore * fore + 2 * up * fore * math.cos(math.radians(bend))))
+    S = S + D / r * miss
+    r -= miss
+    u = unit(D)
+    a = (up * up - fore * fore + r * r) / (2 * r)
+    k = pole - S
+    E = S + u * a + unit(k - u * (k @ u)) * math.sqrt(max(0.0, up * up - a * a))
+    q = angles(S, E, W, R, left)
+    e1 = unit(u * u[1] - [0, 1.0, 0])
+    e2 = np.cross(u, e1)
+    if e2[0] * (-1 if left else 1) < 0:
+        e2 = -e2
+    return dict(elbow=E, shoulder=S, angles=q, swivel=math.degrees(math.atan2((E - S) @ e2, (E - S) @ e1)), miss=miss, strain=strain(q))
+
+
 if __name__ == '__main__':
     # Random hands around a weapon, solved here. tests/ik.test.ts must get the same.
     import json, os
