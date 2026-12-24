@@ -1,0 +1,102 @@
+import * as THREE from 'three';
+import type { Shared } from './materials.ts';
+
+interface Map3 {
+  rt: THREE.WebGLRenderTarget;
+  cam: THREE.OrthographicCamera;
+  half: number;
+  size: number;
+  /** Shadow maps are redrawn at most every n-th frame. */
+  every: number;
+  last: number;
+  key: string;
+}
+
+const BIAS = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
+
+/**
+ * Up to three nested shadow maps around the camera. The widest one holds only things that do not move. It follows the player in
+ * long steps and is drawn again only after such a step or when the sun has moved on.
+ */
+export class ShadowMaps {
+  readonly scene = new THREE.Scene();
+  private readonly maps: Map3[];
+  private readonly off = new THREE.Vector3();
+  private readonly bx = new THREE.Vector3();
+  private readonly by = new THREE.Vector3();
+  private readonly farDir = new THREE.Vector3();
+  private readonly farAt = new THREE.Vector3(1e9, 0, 0);
+  farDirty = true;
+  /** Layers: 1 = near detail and things that move, 2 = far detail. */
+  private readonly shared: Shared;
+  constructor(shared: Shared, sizes: readonly { half: number; size: number; every: number }[]) {
+    this.shared = shared;
+    this.maps = sizes.map((s) => {
+      const depth = new THREE.DepthTexture(s.size, s.size, THREE.UnsignedIntType);
+      depth.format = THREE.DepthFormat;
+      depth.compareFunction = THREE.LessEqualCompare;
+      depth.minFilter = depth.magFilter = THREE.LinearFilter;
+      const rt = new THREE.WebGLRenderTarget(s.size, s.size, { depthTexture: depth, generateMipmaps: false, format: THREE.RedFormat, type: THREE.UnsignedByteType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+      return { rt, cam: new THREE.OrthographicCamera(-s.half, s.half, s.half, -s.half, 0, 1), half: s.half, size: s.size, every: s.every, last: -999, key: '' };
+    });
+    const n = this.maps.length;
+    // The last map is always the wide one and is bound to uSh2.
+    this.maps.forEach((m, i) => {
+      const slot = i === n - 1 ? 2 : i;
+      shared[`uSh${slot}`]!.value = m.rt.depthTexture;
+      (shared.uShT!.value as THREE.Vector4).setComponent(slot, (2 * m.half) / m.size);
+      (shared.uShN!.value as THREE.Vector4).setComponent(slot, 1 / m.size);
+    });
+    for (let s = 0; s < 3; s++) if (!shared[`uSh${s}`]!.value) shared[`uSh${s}`]!.value = this.maps[n - 1]!.rt.depthTexture;
+  }
+
+  /** Follows the camera in whole texels so that shadow edges do not crawl. */
+  update(r: THREE.WebGLRenderer, eye: THREE.Vector3, look: THREE.Vector3, sun: THREE.Vector3, frame: number): void {
+    const up = Math.abs(sun.y) > 0.98 ? this.by.set(1, 0, 0) : this.by.set(0, 1, 0);
+    this.bx.crossVectors(up, sun).normalize();
+    this.by.crossVectors(sun, this.bx).normalize();
+    const n = this.maps.length;
+    const target = r.getRenderTarget();
+    this.maps.forEach((m, i) => {
+      const wide = i === n - 1;
+      if (wide) {
+        if (!this.farDirty && this.farDir.dot(sun) > 0.99997 && Math.hypot(eye.x - this.farAt.x, eye.z - this.farAt.z) < m.half * 0.16) return;
+        this.farDirty = false;
+        this.farAt.set(eye.x, 0, eye.z);
+        this.farDir.copy(sun);
+      } else if (frame - m.last < m.every) return;
+      m.last = frame;
+      const c = this.off.copy(wide ? this.farAt : eye);
+      if (!wide) c.addScaledVector(look, m.half * 0.62);
+      const step = (2 * m.half) / m.size;
+      const u = Math.round(c.dot(this.bx) / step) * step;
+      const v = Math.round(c.dot(this.by) / step) * step;
+      const w = c.dot(sun);
+      const back = wide ? m.half + 90 : 90;
+      m.cam.near = 0;
+      m.cam.far = back + (wide ? m.half + 90 : 60);
+      m.cam.updateProjectionMatrix();
+      m.cam.position.set(0, 0, 0).addScaledVector(this.bx, u).addScaledVector(this.by, v).addScaledVector(sun, w + back);
+      m.cam.matrixAutoUpdate = false;
+      m.cam.matrix.makeBasis(this.bx, this.by, sun).setPosition(m.cam.position);
+      m.cam.matrixWorld.copy(m.cam.matrix);
+      m.cam.matrixWorldInverse.copy(m.cam.matrix).invert();
+      m.cam.matrixWorldAutoUpdate = false;
+      m.cam.layers.set(wide || i > 0 ? 2 : 1);
+      if (!wide && i > 0) m.cam.layers.enable(3);
+      const slot = wide ? 2 : i;
+      (this.shared[`uShM${slot}`]!.value as THREE.Matrix4).copy(BIAS).multiply(m.cam.projectionMatrix).multiply(m.cam.matrixWorldInverse);
+      r.setRenderTarget(m.rt);
+      r.clear();
+      r.render(this.scene, m.cam);
+    });
+    r.setRenderTarget(target);
+  }
+
+  dispose(): void {
+    for (const m of this.maps) {
+      m.rt.depthTexture?.dispose();
+      m.rt.dispose();
+    }
+  }
+}

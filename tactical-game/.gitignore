@@ -1,0 +1,8 @@
+node_modules/
+dist/
+dist-server/
+dist-single/
+*.log
+tests/e2e/shots/
+tools/.cache
+__pycache__/

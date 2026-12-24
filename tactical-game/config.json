@@ -1,0 +1,16 @@
+{
+  "schema": "world-config/1",
+  "note": "יחידה אחת בעולם = מטר אחד. שינוי ב-map, dunes, access, people ו-devices נכנס לתוקף בטעינה הבאה. שינוי ב-village מחייב בנייה מחדש של הכפר והתאורה האפויה: npm run level",
+  "metersPerUnit": 1,
+  "seed": 20,
+  "map": { "sizeM": 1000, "sizeStepM": 250, "minSizeM": 500, "maxSizeM": 1500 },
+  "village": { "sizeM": 250, "floorHeightM": 3.1, "mainStreetM": 10, "crossStreetM": 8, "sideStreetM": 6.5, "alleyMinM": 2.6, "alleyMaxM": 3.9, "enterableHouses": 24 },
+  "dunes": { "maxHeightM": 7, "ridgeSpacingM": 58, "blendM": 48, "windFromDeg": 290 },
+  "access": { "roadWidthM": 8, "ringRoadFromCenterM": 178, "outerRoadFromCenterM": 462, "landingZoneRadiusM": 26, "landingZones": [[-268, 236], [272, -232]], "rangeLengthM": 300 },
+  "people": { "soldierHeightM": 1.8, "enemyHeightM": 1.77, "standingEyeM": 1.66, "crouchedHeightM": 1.2, "crouchedEyeM": 1.05 },
+  "devices": {
+    "weakPhone": { "viewM": 380, "villageDetailM": 9, "propsM": 95, "plantsM": 60, "shadowNearM": 11, "shadowFarM": 90, "shadowMaps": 2 },
+    "phone": { "viewM": 620, "villageDetailM": 20, "propsM": 140, "plantsM": 110, "shadowNearM": 15, "shadowFarM": 130, "shadowMaps": 2 },
+    "desktop": { "viewM": 1500, "villageDetailM": 44, "propsM": 260, "plantsM": 260, "shadowNearM": 13, "shadowFarM": 210, "shadowMaps": 3 }
+  }
+}

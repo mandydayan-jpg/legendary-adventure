@@ -1,0 +1,21 @@
+{
+  "id": "sector-01",
+  "name": "טיהור גזרה",
+  "briefing": "כיתת חי\"ר נכנסת מדרום לשכונה בנויה. יש לתפוס את הצומת המרכזי, להשמיד את עמדת השיגור ולאטום שלושה פירי מנהרות לפני שהזמן נגמר. המרפאה במערב היא אזור אש אסורה.",
+  "disclaimer": "תרחיש בדיוני. המפה, המספרים וההתנהגויות הומצאו לצורך משחק ואינם מייצגים מקום, אירוע, נוהל או מערכת אמיתיים.",
+  "timeLimitSec": 720,
+  "tickets": { "blue": 8, "red": 14 },
+  "objectives": { "captureSec": 18, "launcherHp": 300, "shaftsToSeal": 3 },
+  "noFirePenaltySec": 45,
+  "roster": {
+    "blue": [
+      { "profile": "blu-inf-01", "count": 1 }, { "profile": "blu-inf-02", "count": 1 }, { "profile": "blu-inf-03", "count": 1 },
+      { "profile": "blu-inf-04", "count": 1 }, { "profile": "blu-inf-05", "count": 1 }, { "profile": "blu-inf-06", "count": 1 },
+      { "profile": "blu-inf-07", "count": 1 }, { "profile": "blu-inf-08", "count": 1 }
+    ],
+    "red": [
+      { "profile": "red-op-01", "count": 2 }, { "profile": "red-op-02", "count": 2 }, { "profile": "red-op-03", "count": 2 },
+      { "profile": "red-op-04", "count": 4 }, { "profile": "red-op-05", "count": 2 }
+    ]
+  }
+}

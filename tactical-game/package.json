@@ -1,0 +1,35 @@
+{
+  "name": "kav-maga-tactical-prototype",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Responsive 3D tactical scenario prototype with an authoritative multiplayer server",
+  "type": "module",
+  "engines": { "node": ">=22.18.0" },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "vite build && vite build --ssr src/server/index.ts --outDir dist-server",
+    "build:single": "vite build --config vite.single.config.ts",
+    "start": "node dist-server/index.js",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "lint:rules": "node scripts/lint-rules.mjs",
+    "emblems": "node scripts/build-emblems.mjs",
+    "progress": "node scripts/progress.mjs",
+    "check": "npm run lint:rules && npm run typecheck && npm run test",
+    "e2e": "node tests/e2e/run.mjs"
+  },
+  "dependencies": {
+    "ws": "8.23.4"
+  },
+  "devDependencies": {
+    "@fontsource/ibm-plex-sans-hebrew": "5.3.1",
+    "@types/node": "22.20.8",
+    "@types/three": "0.187.0",
+    "@types/ws": "8.18.2",
+    "milsymbol": "3.0.6",
+    "three": "0.187.0",
+    "typescript": "7.0.2",
+    "vite": "8.4.2",
+    "vitest": "5.1.2"
+  }
+}

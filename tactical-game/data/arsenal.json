@@ -1,0 +1,53 @@
+{
+  "schema": "arsenal/1",
+  "note": "רשימת הנשקים והכוונות של שני הצדדים בלבד, בדיוק לפי הגדרת שלב הבסיס. נתוני איזון של המשחק נמצאים ב-src/shared/arsenal.ts.",
+  "blue": {
+    "roles": [
+      { "id": "NEGEVIST", "name": "נגביסט", "weapon": "NEGEV", "sights": ["BUILT_IN"] },
+      { "id": "MAGIST", "name": "מאגיסט", "weapon": "MAG", "sights": ["BUILT_IN"] },
+      { "id": "GRENADIER", "name": "מטוליסט", "weapon": "M4_LAUNCHER", "sights": ["IRON"] },
+      { "id": "MARKSMAN", "name": "קלע", "weapon": "M4", "sights": ["TRIJICON"] },
+      { "id": "RIFLEMAN", "name": "לוחם חוד / רובאי", "weapon": "M4", "sights": ["M5", "MEPRO_MOR", "IRON", "ROMEO", "AIMPOINT", "EOTECH"] },
+      { "id": "BREACHER", "name": "חבלן", "weapon": "M4", "sights": ["M5", "MEPRO_MOR", "IRON", "ROMEO", "AIMPOINT", "EOTECH"], "assumption": "הנשק של החבלן לא הוגדר בבקשה, ולכן הוא נושא את ה-M4 המאושר עם אותן כוונות" }
+    ],
+    "weapons": [
+      { "id": "NEGEV", "name": "מקלע נגב", "caliber": "5.56x45", "feed": "שרשיר", "rounds": 150, "rpm": 850, "weightKg": 7.65, "sources": ["negev"] },
+      { "id": "MAG", "name": "מקלע מאג", "caliber": "7.62x51", "feed": "שרשיר", "rounds": 100, "rpm": 750, "weightKg": 11.8, "sources": ["mag"], "unverified": ["rounds"] },
+      { "id": "M4", "name": "M4", "caliber": "5.56x45", "feed": "מחסנית", "rounds": 30, "rpm": 800, "weightKg": 2.88, "sources": ["m4"] },
+      { "id": "M4_LAUNCHER", "name": "M4 עם מטול רימונים", "caliber": "5.56x45", "feed": "מחסנית", "rounds": 30, "rpm": 800, "weightKg": 4.24, "launcherCaliber": "40x46", "sources": ["m4", "m203"] }
+    ],
+    "sights": [
+      { "id": "M5", "name": "M5", "type": "REFLEX", "magnification": 1, "reticle": { "dotMoa": 2 }, "sources": ["m5"] },
+      { "id": "MEPRO_MOR", "name": "מפרומור (Mepro MOR)", "type": "REFLEX", "magnification": 1, "reticle": { "dotMoa": 4.3 }, "sources": ["mor"] },
+      { "id": "IRON", "name": "כוונת ברזל", "type": "IRON", "magnification": 1, "reticle": null, "sources": [] },
+      { "id": "ROMEO", "name": "רומאו (Sig Sauer Romeo)", "type": "TUBE", "magnification": 1, "reticle": { "dotMoa": 2, "ringMoa": 65 }, "sources": ["romeo"] },
+      { "id": "AIMPOINT", "name": "אם פוינט (Aimpoint)", "type": "TUBE", "magnification": 1, "reticle": { "dotMoa": 2 }, "sources": ["aimpoint"] },
+      { "id": "EOTECH", "name": "היוטק (EOTech)", "type": "HOLOGRAPHIC", "magnification": 1, "reticle": { "dotMoa": 1, "ringMoa": 68, "ticks": 4 }, "sources": ["eotech"] },
+      { "id": "TRIJICON", "name": "טריג'יקון (Trijicon)", "type": "SCOPE", "magnification": 4, "reticle": { "chevron": true, "holdovers": true }, "fieldOfViewDeg": 7, "sources": ["acog"] },
+      { "id": "BUILT_IN", "name": "כוונות הברזל של הנשק", "type": "IRON", "magnification": 1, "reticle": null, "sources": [] }
+    ]
+  },
+  "red": {
+    "weapons": [
+      { "id": "AK47", "name": "קלצ' (AK-47)", "caliber": "7.62x39", "feed": "מחסנית", "rounds": 30, "rpm": 600, "weightKg": 3.47, "sights": ["BUILT_IN"], "sources": ["ak"] },
+      { "id": "PISTOL", "name": "אקדח", "caliber": "9x19", "feed": "מחסנית", "rounds": 15, "rpm": 350, "weightKg": 0.9, "sights": ["BUILT_IN"], "sources": [], "unverified": ["caliber", "rounds", "rpm", "weightKg"], "assumption": "לא הוגדר דגם, ולכן זה אקדח גנרי" },
+      { "id": "RPG", "name": "טיל כתף (RPG)", "caliber": "40 mm", "feed": "טיל בודד", "rounds": 1, "rpm": 6, "weightKg": 6.3, "sights": ["BUILT_IN"], "sources": ["rpg"], "unverified": ["rpm"] },
+      { "id": "CARLO", "name": "קרלו (תת-מקלע מאולתר)", "caliber": "9x19", "feed": "מחסנית", "rounds": 36, "rpm": 550, "weightKg": 3.3, "sights": ["BUILT_IN"], "sources": ["carlo"], "unverified": ["rpm"] }
+    ]
+  },
+  "sources": {
+    "negev": ["https://en.wikipedia.org/wiki/IWI_Negev", "https://modernfirearms.net/machine/isr/negev-e.html"],
+    "mag": ["https://old.weaponsystems.net/weaponsystem/AA06%20-%20MAG.html", "https://afm.gov.mt/fn-mag-gpmg/"],
+    "m4": ["https://fnamerica.com/?p=2687", "https://www.colt.com/wp-content/uploads/2026/04/25-COLT-2043-COLLATERAL-MLE-Smart_Sheet-RND8-Web-1.pdf"],
+    "m203": ["https://en.wikipedia.org/wiki/M203_grenade_launcher", "https://www.pbs.org/wgbh/pages/frontline/shows/ambush/weapons/m203.html"],
+    "m5": ["https://www.kurt24.eu/media/pdf/1e/35/dd/MEPRO-M5.pdf"],
+    "mor": ["https://www.americanrifleman.org/articles/2014/2/12/mepro-mor-reflex-sight-laser", "https://www.opticsplanet.com/meprolight-mor-pro-4-3-moa-red-dot-sight.html"],
+    "romeo": ["https://www.sigsauer.com/romeo4t-pro-1x20mm.html", "https://www.sigsauer.com/romeo5xdr-1x20-mm.html"],
+    "aimpoint": ["https://www.aimpoint.com/products/compm4-2-moa-red-dot-reflex-sight-without-mount/"],
+    "eotech": ["https://www.bhphotovideo.com/c/product/1179443-REG/eotech_512_a65_512_holographic_sight_2015.html"],
+    "acog": ["https://www.bhphotovideo.com/c/product/549048-REG/Trijicon_TA31F_4x32_ACOG_Riflescope.html"],
+    "ak": ["https://www.globalsecurity.org/military/world//russia/ak-47-tech.htm"],
+    "rpg": ["https://en.wikipedia.org/wiki/RPG-7"],
+    "carlo": ["https://armamentresearch.com/improvised-carlo-submachine-guns-used-in-jerusalem-attack/", "https://jpost.com/Arab-Israeli-Conflict/Carl-Gustav-the-terrorist-weapon-of-choice-456409"]
+  }
+}

@@ -1,0 +1,661 @@
+{
+  "schemaVersion": "1.1.0",
+  "rules": {
+    "allowEmojis": false,
+    "emblemFormat": "SVG",
+    "fallbackPolicy": "Use NATO APP-6 style generic SVG when official emblem is unverified or restricted."
+  },
+  "notes": {
+    "dataOrigin": "USER_SPEC = ערכים שסופקו באפיון ונשמרו ללא שינוי. GAME_BALANCE = ערכי איזון משחקיים שהומצאו לצורך המשחק ואינם נתונים אמיתיים.",
+    "emblems": "כל הסמלים הופקו מקוד SIDC (שדה sidc) בהקשר Simulation באמצעות הספרייה milsymbol. אין שימוש בסמלי יחידות רשמיים."
+  },
+  "units": [
+    {
+      "id": "blu-inf-01",
+      "faction": "BLUE_IDF",
+      "branch": "INFANTRY",
+      "callsign": "KODKOD-1",
+      "role": "SQUAD_COMMANDER",
+      "displayName": "מפקד כיתה",
+      "emblem": {
+        "svgPath": "assets/emblems/blu_commander.svg",
+        "svgInline": null,
+        "sourceType": "NATO_APP6_GENERIC",
+        "verificationStatus": "GENERIC_TACTICAL_SVG",
+        "licenseNote": "סימבול טקטי גנרי מוסדר",
+        "sidc": "142327000011022000000000000000"
+      },
+      "stats": {
+        "weightKg": 24,
+        "effectiveRangeM": 300,
+        "fireRateRpm": 650,
+        "suppressionPower": 2,
+        "moveSpeedMps": 4.2
+      },
+      "tacticalBehavior": "LEAD_AND_COORDINATE",
+      "state": {
+        "health": 100,
+        "suppression": 0,
+        "status": "ACTIVE",
+        "activeOrder": "ADVANCE_COVER"
+      },
+      "loadout": {
+        "primary": "CARBINE",
+        "magazine": 30,
+        "reserveMags": 6,
+        "ability": "SMOKE",
+        "abilityCount": 3,
+        "gear": "נשק אישי, ציוד קשר אישי, מפה, רימוני עשן"
+      },
+      "dataOrigin": "USER_SPEC"
+    },
+    {
+      "id": "blu-inf-02",
+      "faction": "BLUE_IDF",
+      "branch": "INFANTRY",
+      "callsign": "NEGEV-1",
+      "role": "LMG_GUNNER",
+      "displayName": "נגביסט",
+      "emblem": {
+        "svgPath": "assets/emblems/blu_lmg.svg",
+        "svgInline": null,
+        "sourceType": "NATO_APP6_GENERIC",
+        "verificationStatus": "GENERIC_TACTICAL_SVG",
+        "licenseNote": "סימבול מקלע קל גנרי",
+        "sidc": "142327000011030600000000000000"
+      },
+      "stats": {
+        "weightKg": 31,
+        "effectiveRangeM": 500,
+        "fireRateRpm": 850,
+        "suppressionPower": 5,
+        "moveSpeedMps": 3.5
+      },
+      "tacticalBehavior": "SUPPRESSIVE_FIRE",
+      "state": {
+        "health": 100,
+        "suppression": 0,
+        "status": "ACTIVE",
+        "activeOrder": "HOLD_AND_SUPPRESS"
+      },
+      "loadout": {
+        "primary": "LMG",
+        "magazine": 150,
+        "reserveMags": 3,
+        "ability": "DEPLOY",
+        "abilityCount": null,
+        "gear": "מקלע קל, תופי תחמושת, דו-רגל"
+      },
+      "dataOrigin": "USER_SPEC"
+    },
+    {
+      "id": "blu-inf-03",
+      "faction": "BLUE_IDF",
+      "branch": "INFANTRY",
+      "callsign": "KALA-1",
+      "role": "MARKSMAN",
+      "displayName": "קלע",
+      "emblem": {
+        "svgPath": "assets/emblems/blu_marksman.svg",
+        "svgInline": null,
+        "sourceType": "NATO_APP6_GENERIC",
+        "verificationStatus": "GENERIC_TACTICAL_SVG",
+        "licenseNote": "סימבול צלף/קלע גנרי",
+        "sidc": "142327000011021100000000000000"
+      },
+      "stats": {
+        "weightKg": 26,
+        "effectiveRangeM": 600,
+        "fireRateRpm": 120,
+        "suppressionPower": 3,
+        "moveSpeedMps": 4
+      },
+      "tacticalBehavior": "OVERWATCH_PRECISION",
+      "state": {
+        "health": 100,
+        "suppression": 0,
+        "status": "ACTIVE",
+        "activeOrder": "OVERWATCH"
+      },
+      "loadout": {
+        "primary": "DMR",
+        "magazine": 20,
+        "reserveMags": 6,
+        "ability": "MARK",
+        "abilityCount": null,
+        "gear": "רובה קלעים, כוונת מגדילה, אמצעי סימון"
+      },
+      "dataOrigin": "USER_SPEC"
+    },
+    {
+      "id": "blu-inf-04",
+      "faction": "BLUE_IDF",
+      "branch": "INFANTRY",
+      "callsign": "MED-1",
+      "role": "MEDIC",
+      "displayName": "חובש",
+      "emblem": {
+        "svgPath": "assets/emblems/blu_medic.svg",
+        "svgInline": null,
+        "sourceType": "NATO_APP6_GENERIC",
+        "verificationStatus": "GENERIC_TACTICAL_SVG",
+        "licenseNote": "סימבול רפואה טקטי גנרי",
+        "sidc": "142327000011021200000000000000"
+      },
+      "stats": {
+        "weightKg": 27,
+        "effectiveRangeM": 200,
+        "fireRateRpm": 500,
+        "suppressionPower": 1,
+        "moveSpeedMps": 4.1
+      },
+      "tacticalBehavior": "TREAT_AND_EVAC",
+      "state": {
+        "health": 100,
+        "suppression": 0,
+        "status": "ACTIVE",
+        "activeOrder": "FOLLOW_SQUAD"
+      },
+      "loadout": {
+        "primary": "CARBINE",
+        "magazine": 30,
+        "reserveMags": 5,
+        "ability": "HEAL",
+        "abilityCount": 4,
+        "gear": "נשק אישי, תיק רפואה, חסמי עורקים"
+      },
+      "dataOrigin": "USER_SPEC"
+    },
+    {
+      "id": "blu-inf-05",
+      "faction": "BLUE_IDF",
+      "branch": "INFANTRY",
+      "callsign": "MATOL-1",
+      "role": "GRENADIER",
+      "displayName": "מטוליסט / רקטות",
+      "emblem": {
+        "svgPath": "assets/emblems/blu_grenadier.svg",
+        "svgInline": null,
+        "sourceType": "NATO_APP6_GENERIC",
+        "verificationStatus": "GENERIC_TACTICAL_SVG",
+        "licenseNote": "סימבול מטול רימונים קל גנרי",
+        "sidc": "142327000011031000000000000000"
+      },
+      "stats": {
+        "weightKg": 29,
+        "effectiveRangeM": 300,
+        "fireRateRpm": 600,
+        "suppressionPower": 2,
+        "moveSpeedMps": 3.8
+      },
+      "tacticalBehavior": "INDIRECT_SUPPORT",
+      "state": {
+        "health": 100,
+        "suppression": 0,
+        "status": "ACTIVE",
+        "activeOrder": "FOLLOW_SQUAD"
+      },
+      "loadout": {
+        "primary": "CARBINE",
+        "magazine": 30,
+        "reserveMags": 5,
+        "ability": "GL40",
+        "abilityCount": 8,
+        "gear": "נשק אישי עם מטול, רימוני מטול"
+      },
+      "dataOrigin": "GAME_BALANCE"
+    },
+    {
+      "id": "blu-inf-06",
+      "faction": "BLUE_IDF",
+      "branch": "INFANTRY",
+      "callsign": "KESHER-1",
+      "role": "RADIO_OPERATOR",
+      "displayName": "קשר",
+      "emblem": {
+        "svgPath": "assets/emblems/blu_signaller.svg",
+        "svgInline": null,
+        "sourceType": "NATO_APP6_GENERIC",
+        "verificationStatus": "GENERIC_TACTICAL_SVG",
+        "licenseNote": "סימבול קשר גנרי",
+        "sidc": "142327000011021300000000000000"
+      },
+      "stats": {
+        "weightKg": 28,
+        "effectiveRangeM": 250,
+        "fireRateRpm": 600,
+        "suppressionPower": 1,
+        "moveSpeedMps": 3.9
+      },
+      "tacticalBehavior": "RELAY_AND_DESIGNATE",
+      "state": {
+        "health": 100,
+        "suppression": 0,
+        "status": "ACTIVE",
+        "activeOrder": "FOLLOW_SQUAD"
+      },
+      "loadout": {
+        "primary": "CARBINE",
+        "magazine": 30,
+        "reserveMags": 5,
+        "ability": "MARK",
+        "abilityCount": null,
+        "gear": "נשק אישי, מכשיר קשר נישא, אמצעי סימון"
+      },
+      "dataOrigin": "GAME_BALANCE"
+    },
+    {
+      "id": "blu-inf-07",
+      "faction": "BLUE_IDF",
+      "branch": "INFANTRY",
+      "callsign": "HOD-1",
+      "role": "POINT_FIGHTER",
+      "displayName": "לוחם חוד 1",
+      "emblem": {
+        "svgPath": "assets/emblems/blu_point.svg",
+        "svgInline": null,
+        "sourceType": "NATO_APP6_GENERIC",
+        "verificationStatus": "GENERIC_TACTICAL_SVG",
+        "licenseNote": "סימבול חי\"ר גנרי",
+        "sidc": "142327000011021500000000000000"
+      },
+      "stats": {
+        "weightKg": 22,
+        "effectiveRangeM": 250,
+        "fireRateRpm": 700,
+        "suppressionPower": 2,
+        "moveSpeedMps": 4.6
+      },
+      "tacticalBehavior": "POINT_AND_CLEAR",
+      "state": {
+        "health": 100,
+        "suppression": 0,
+        "status": "ACTIVE",
+        "activeOrder": "ADVANCE_COVER"
+      },
+      "loadout": {
+        "primary": "CARBINE",
+        "magazine": 30,
+        "reserveMags": 6,
+        "ability": "FRAG",
+        "abilityCount": 3,
+        "gear": "נשק אישי, רימוני רסס, ציוד פריצה"
+      },
+      "dataOrigin": "GAME_BALANCE"
+    },
+    {
+      "id": "blu-inf-08",
+      "faction": "BLUE_IDF",
+      "branch": "INFANTRY",
+      "callsign": "HOD-2",
+      "role": "POINT_FIGHTER",
+      "displayName": "לוחם חוד 2",
+      "emblem": {
+        "svgPath": "assets/emblems/blu_point.svg",
+        "svgInline": null,
+        "sourceType": "NATO_APP6_GENERIC",
+        "verificationStatus": "GENERIC_TACTICAL_SVG",
+        "licenseNote": "סימבול חי\"ר גנרי",
+        "sidc": "142327000011021500000000000000"
+      },
+      "stats": {
+        "weightKg": 22,
+        "effectiveRangeM": 250,
+        "fireRateRpm": 700,
+        "suppressionPower": 2,
+        "moveSpeedMps": 4.6
+      },
+      "tacticalBehavior": "POINT_AND_CLEAR",
+      "state": {
+        "health": 100,
+        "suppression": 0,
+        "status": "ACTIVE",
+        "activeOrder": "ADVANCE_COVER"
+      },
+      "loadout": {
+        "primary": "CARBINE",
+        "magazine": 30,
+        "reserveMags": 6,
+        "ability": "FRAG",
+        "abilityCount": 3,
+        "gear": "נשק אישי, רימוני רסס, ציוד פריצה"
+      },
+      "dataOrigin": "GAME_BALANCE"
+    },
+    {
+      "id": "blu-air-01",
+      "faction": "BLUE_IDF",
+      "branch": "AIR_FORCE",
+      "callsign": "ZIK-1",
+      "role": "RECON_STRIKE_UAV",
+      "displayName": "כטב\"ם תצפית וחימוש (גנרי)",
+      "emblem": {
+        "svgPath": "assets/emblems/blu_iaf_uav.svg",
+        "svgInline": null,
+        "sourceType": "PUBLIC_GENERAL_SYMBOL",
+        "verificationStatus": "UNVERIFIED_GENERIC_SVG",
+        "licenseNote": "ייצוג סכמטי של כלי טיס בלתי מאויש",
+        "sidc": "142301000011030000000000000000"
+      },
+      "stats": {
+        "weightKg": null,
+        "effectiveRangeM": 4000,
+        "responseTimeSec": 20,
+        "cooldownSec": 60,
+        "ammoCount": 2
+      },
+      "tacticalBehavior": "LOITER_RECON_CAS",
+      "state": {
+        "health": 100,
+        "fuelPct": 100,
+        "status": "STANDBY",
+        "activeOrder": "ORBIT_BASE"
+      },
+      "loadout": {
+        "payload": "שני חימושים קלים (גנרי)",
+        "gear": "מטען תצפית, תקשורת נתונים"
+      },
+      "dataOrigin": "USER_SPEC"
+    },
+    {
+      "id": "blu-air-02",
+      "faction": "BLUE_IDF",
+      "branch": "AIR_FORCE",
+      "callsign": "KRAV-1",
+      "role": "ATTACK_HELICOPTER",
+      "displayName": "מסוק קרב (גנרי)",
+      "emblem": {
+        "svgPath": "assets/emblems/blu_iaf_attack_helo.svg",
+        "svgInline": null,
+        "sourceType": "NATO_APP6_GENERIC",
+        "verificationStatus": "GENERIC_TACTICAL_SVG",
+        "licenseNote": "סימבול כנף סובבת תקיפה גנרי",
+        "sidc": "142301000011020001000000000000"
+      },
+      "stats": {
+        "weightKg": null,
+        "effectiveRangeM": 2500,
+        "responseTimeSec": 30,
+        "cooldownSec": 90,
+        "ammoCount": 4
+      },
+      "tacticalBehavior": "CLOSE_SUPPORT_ORBIT",
+      "state": {
+        "health": 100,
+        "fuelPct": 100,
+        "status": "STANDBY",
+        "activeOrder": "ORBIT_BASE"
+      },
+      "loadout": {
+        "payload": "תותח וארבעה מטחי רקטות (גנרי)",
+        "gear": "כוונות יום/לילה"
+      },
+      "dataOrigin": "GAME_BALANCE"
+    },
+    {
+      "id": "blu-air-03",
+      "faction": "BLUE_IDF",
+      "branch": "AIR_FORCE",
+      "callsign": "SAAR-1",
+      "role": "ASSAULT_HELICOPTER",
+      "displayName": "מסוק סער (גנרי)",
+      "emblem": {
+        "svgPath": "assets/emblems/blu_iaf_assault_helo.svg",
+        "svgInline": null,
+        "sourceType": "NATO_APP6_GENERIC",
+        "verificationStatus": "GENERIC_TACTICAL_SVG",
+        "licenseNote": "סימבול כנף סובבת רב-תכליתית גנרי",
+        "sidc": "142301000011020007000000000000"
+      },
+      "stats": {
+        "weightKg": null,
+        "effectiveRangeM": 3000,
+        "responseTimeSec": 35,
+        "cooldownSec": 110,
+        "ammoCount": 0
+      },
+      "tacticalBehavior": "INSERT_AND_EVAC",
+      "state": {
+        "health": 100,
+        "fuelPct": 100,
+        "status": "STANDBY",
+        "activeOrder": "ORBIT_BASE"
+      },
+      "loadout": {
+        "payload": "תגבור עד ארבעה לוחמים ופינוי",
+        "gear": "תא מטען, אלונקות"
+      },
+      "dataOrigin": "GAME_BALANCE"
+    },
+    {
+      "id": "blu-air-04",
+      "faction": "BLUE_IDF",
+      "branch": "AIR_FORCE",
+      "callsign": "AVIR-1",
+      "role": "CAS_JET",
+      "displayName": "מטוס קרב לסיוע קרוב (גנרי)",
+      "emblem": {
+        "svgPath": "assets/emblems/blu_iaf_cas_jet.svg",
+        "svgInline": null,
+        "sourceType": "NATO_APP6_GENERIC",
+        "verificationStatus": "GENERIC_TACTICAL_SVG",
+        "licenseNote": "סימבול כנף קבועה תקיפה גנרי",
+        "sidc": "142301000011010200000000000000"
+      },
+      "stats": {
+        "weightKg": null,
+        "effectiveRangeM": 6000,
+        "responseTimeSec": 40,
+        "cooldownSec": 120,
+        "ammoCount": 1
+      },
+      "tacticalBehavior": "SINGLE_PASS_STRIKE",
+      "state": {
+        "health": 100,
+        "fuelPct": 100,
+        "status": "STANDBY",
+        "activeOrder": "ORBIT_BASE"
+      },
+      "loadout": {
+        "payload": "חימוש מונחה אחד בכל גיחה (גנרי)",
+        "gear": "מיכלי דלק"
+      },
+      "dataOrigin": "GAME_BALANCE"
+    },
+    {
+      "id": "red-op-01",
+      "faction": "RED_ASYMMETRIC",
+      "branch": "ANTI_TANK",
+      "callsign": "RED-AT-1",
+      "role": "AT_CELL",
+      "displayName": "חוליית נ\"ט",
+      "emblem": {
+        "svgPath": "assets/emblems/red_at.svg",
+        "svgInline": null,
+        "sourceType": "NATO_APP6_GENERIC",
+        "verificationStatus": "GENERIC_TACTICAL_SVG",
+        "licenseNote": "סימבול נ\"ט עוין גנרי",
+        "sidc": "142627000011031600000000000000"
+      },
+      "stats": {
+        "weightKg": 22,
+        "effectiveRangeM": 450,
+        "fireRateRpm": 6,
+        "suppressionPower": 4,
+        "moveSpeedMps": 3.8
+      },
+      "tacticalBehavior": "AMBUSH_SHOOT_AND_SCOOT",
+      "state": {
+        "health": 100,
+        "suppression": 0,
+        "status": "CONCEALED",
+        "activeOrder": "AMBUSH"
+      },
+      "loadout": {
+        "primary": "AT_LAUNCHER",
+        "magazine": 1,
+        "reserveMags": 5,
+        "ability": "FRAG",
+        "abilityCount": 1,
+        "gear": "משגר נ\"ט נישא (גנרי), רימון"
+      },
+      "dataOrigin": "USER_SPEC"
+    },
+    {
+      "id": "red-op-02",
+      "faction": "RED_ASYMMETRIC",
+      "branch": "SNIPER",
+      "callsign": "RED-SN-1",
+      "role": "SNIPER",
+      "displayName": "צלף",
+      "emblem": {
+        "svgPath": "assets/emblems/red_sniper.svg",
+        "svgInline": null,
+        "sourceType": "NATO_APP6_GENERIC",
+        "verificationStatus": "GENERIC_TACTICAL_SVG",
+        "licenseNote": "סימבול צלף עוין גנרי",
+        "sidc": "142627000011020900000000000000"
+      },
+      "stats": {
+        "weightKg": 18,
+        "effectiveRangeM": 600,
+        "fireRateRpm": 30,
+        "suppressionPower": 4,
+        "moveSpeedMps": 3.6
+      },
+      "tacticalBehavior": "ROOFTOP_OVERWATCH",
+      "state": {
+        "health": 100,
+        "suppression": 0,
+        "status": "CONCEALED",
+        "activeOrder": "OVERWATCH"
+      },
+      "loadout": {
+        "primary": "SNIPER_RIFLE",
+        "magazine": 10,
+        "reserveMags": 4,
+        "ability": "SMOKE",
+        "abilityCount": 1,
+        "gear": "רובה צלפים (גנרי), רימון עשן"
+      },
+      "dataOrigin": "GAME_BALANCE"
+    },
+    {
+      "id": "red-op-03",
+      "faction": "RED_ASYMMETRIC",
+      "branch": "RECON",
+      "callsign": "RED-OB-1",
+      "role": "SPOTTER",
+      "displayName": "תצפיתן",
+      "emblem": {
+        "svgPath": "assets/emblems/red_observer.svg",
+        "svgInline": null,
+        "sourceType": "NATO_APP6_GENERIC",
+        "verificationStatus": "GENERIC_TACTICAL_SVG",
+        "licenseNote": "סימבול תצפית עוין גנרי",
+        "sidc": "142627000011020700000000000000"
+      },
+      "stats": {
+        "weightKg": 12,
+        "effectiveRangeM": 200,
+        "fireRateRpm": 600,
+        "suppressionPower": 1,
+        "moveSpeedMps": 4.3
+      },
+      "tacticalBehavior": "OBSERVE_AND_REPORT",
+      "state": {
+        "health": 100,
+        "suppression": 0,
+        "status": "CONCEALED",
+        "activeOrder": "OBSERVE"
+      },
+      "loadout": {
+        "primary": "ASSAULT_RIFLE",
+        "magazine": 30,
+        "reserveMags": 3,
+        "ability": "MARK",
+        "abilityCount": null,
+        "gear": "משקפת, מכשיר קשר, נשק אישי"
+      },
+      "dataOrigin": "GAME_BALANCE"
+    },
+    {
+      "id": "red-op-04",
+      "faction": "RED_ASYMMETRIC",
+      "branch": "SUBTERRANEAN",
+      "callsign": "RED-TN-1",
+      "role": "TUNNEL_FIGHTER",
+      "displayName": "לוחם מנהרות / מארב",
+      "emblem": {
+        "svgPath": "assets/emblems/red_tunnel.svg",
+        "svgInline": null,
+        "sourceType": "NATO_APP6_GENERIC",
+        "verificationStatus": "GENERIC_TACTICAL_SVG",
+        "licenseNote": "סימבול חי\"ר עוין גנרי",
+        "sidc": "142627000011021500000000000000"
+      },
+      "stats": {
+        "weightKg": 16,
+        "effectiveRangeM": 250,
+        "fireRateRpm": 600,
+        "suppressionPower": 2,
+        "moveSpeedMps": 4.4
+      },
+      "tacticalBehavior": "TUNNEL_AMBUSH",
+      "state": {
+        "health": 100,
+        "suppression": 0,
+        "status": "CONCEALED",
+        "activeOrder": "AMBUSH"
+      },
+      "loadout": {
+        "primary": "ASSAULT_RIFLE",
+        "magazine": 30,
+        "reserveMags": 4,
+        "ability": "FRAG",
+        "abilityCount": 2,
+        "gear": "נשק אישי, רימונים, פנס"
+      },
+      "dataOrigin": "GAME_BALANCE"
+    },
+    {
+      "id": "red-op-05",
+      "faction": "RED_ASYMMETRIC",
+      "branch": "INDIRECT_FIRE",
+      "callsign": "RED-RK-1",
+      "role": "ROCKET_TEAM",
+      "displayName": "חוליית רקטות תלול-מסלול",
+      "emblem": {
+        "svgPath": "assets/emblems/red_rockets.svg",
+        "svgInline": null,
+        "sourceType": "NATO_APP6_GENERIC",
+        "verificationStatus": "GENERIC_TACTICAL_SVG",
+        "licenseNote": "סימבול משגר רקטות עוין גנרי",
+        "sidc": "142627000011031500000000000000"
+      },
+      "stats": {
+        "weightKg": 20,
+        "effectiveRangeM": 250,
+        "fireRateRpm": 600,
+        "suppressionPower": 3,
+        "moveSpeedMps": 3.9
+      },
+      "tacticalBehavior": "INDIRECT_FIRE",
+      "state": {
+        "health": 100,
+        "suppression": 0,
+        "status": "ACTIVE",
+        "activeOrder": "INDIRECT_FIRE"
+      },
+      "loadout": {
+        "primary": "ASSAULT_RIFLE",
+        "magazine": 30,
+        "reserveMags": 3,
+        "ability": "SALVO",
+        "abilityCount": null,
+        "gear": "עמדת שיגור (גנרית), נשק אישי"
+      },
+      "dataOrigin": "GAME_BALANCE"
+    }
+  ]
+}
