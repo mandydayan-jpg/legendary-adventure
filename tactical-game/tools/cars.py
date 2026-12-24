@@ -510,7 +510,7 @@ def _dense(r, step):
     return _densify(np.asarray(r, float), (step, step))
 
 
-def screen_glass(m, cab, zs, sill=.024, edge=.012, band=.042):
+def screen_glass(m, cab, zs, sill=.024, edge=.012, band=.028):
     """Windscreen with its black printed border and the mirror behind it. Detail coordinates: place on the glass in metres, for the wiped arcs."""
     x1 = float(cab.ws(zs[1] - cab.sag(cab.ws(zs[1])))) - edge
     z = np.linspace(zs[0], zs[1] - float(cab.sag(x1)), 9)

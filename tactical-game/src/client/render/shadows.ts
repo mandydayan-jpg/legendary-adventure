@@ -101,7 +101,7 @@ export class ShadowMaps {
   }
 }
 
-/** Small map for what is held in front of the eye: hands and weapon throw shadows on each other. */
+/** Small map for what is held in front of the eye or for the cabin around it: hands and weapon, wheel and seats throw shadows on each other. */
 export class OwnShadow {
   /** Layer of the shapes that are drawn into this map. */
   static readonly LAYER = 5;
@@ -111,10 +111,15 @@ export class OwnShadow {
   readonly texel: number;
   private readonly rt: THREE.WebGLRenderTarget;
   private readonly cam: THREE.OrthographicCamera;
+  private readonly mid: readonly [number, number, number];
+  private readonly reach: number;
   private readonly at = new THREE.Vector3();
   private readonly x = new THREE.Vector3();
   private readonly y = new THREE.Vector3();
-  constructor(size: number, half: number) {
+  /** half: from the middle to the edge, mid: middle in the space of the object, reach: from there towards the sun and away from it, all in metres. */
+  constructor(size: number, half: number, mid: readonly [number, number, number] = [0, -0.05, 0], reach = 1.5) {
+    this.mid = mid;
+    this.reach = reach;
     this.size = size;
     this.texel = (2 * half) / size;
     const d = new THREE.DepthTexture(size, size, THREE.UnsignedIntType);
@@ -123,7 +128,7 @@ export class OwnShadow {
     d.minFilter = d.magFilter = THREE.LinearFilter;
     this.texture = d;
     this.rt = new THREE.WebGLRenderTarget(size, size, { depthTexture: d, generateMipmaps: false, format: THREE.RedFormat, type: THREE.UnsignedByteType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
-    this.cam = new THREE.OrthographicCamera(-half, half, half, -half, 0, 3);
+    this.cam = new THREE.OrthographicCamera(-half, half, half, -half, 0, reach * 2);
     this.cam.updateProjectionMatrix();
     this.cam.layers.set(OwnShadow.LAYER);
     this.cam.matrixAutoUpdate = false;
@@ -131,14 +136,13 @@ export class OwnShadow {
   }
 
   draw(r: THREE.WebGLRenderer, gun: THREE.Object3D, sun: THREE.Vector3): void {
-    // Middle of the weapon and the forearms.
-    this.at.set(0, -0.05, 0).applyMatrix4(gun.matrixWorld);
+    this.at.set(...this.mid).applyMatrix4(gun.matrixWorld);
     const c = this.cam;
     this.x.set(0, 1, 0);
     if (Math.abs(sun.y) > 0.98) this.x.set(1, 0, 0);
     this.x.cross(sun).normalize();
     this.y.crossVectors(sun, this.x);
-    c.matrix.makeBasis(this.x, this.y, sun).setPosition(this.at.addScaledVector(sun, 1.5));
+    c.matrix.makeBasis(this.x, this.y, sun).setPosition(this.at.addScaledVector(sun, this.reach));
     c.matrixWorld.copy(c.matrix);
     c.matrixWorldInverse.copy(c.matrix).invert();
     this.matrix.copy(BIAS).multiply(c.projectionMatrix).multiply(c.matrixWorldInverse);
@@ -147,5 +151,10 @@ export class OwnShadow {
     r.clear();
     r.render(gun, c);
     r.setRenderTarget(old);
+  }
+
+  dispose(): void {
+    this.texture.dispose();
+    this.rt.dispose();
   }
 }

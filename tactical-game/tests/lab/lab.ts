@@ -1,10 +1,20 @@
 // Viewer for the level, used for screenshots: ?cam=x,y,z,yaw,pitch&hour=15.5&wx=CLEAR&wet=0&tier=2&fov=65
 // Vehicles: &car=pickup:x,z,degrees,PAINT,dust,steer;... and &old=1 for those of the first village
+// In the first vehicle: &drive=yaw,pitch of the view, degrees to the left and up &eye=x,y,z shifts the eye &wheel=degrees to the left &door=degrees
+//   &speed=km/h&rpm=&gear=P|R|N|D&lamps=low,door,...&dome=0..1&near=metres
 // With a weapon in the hands: &gun=M4&sight=EOTECH&ads=0..1&walk=0..1
+import '@fontsource/ibm-plex-sans-hebrew/latin-500.css';
+import '@fontsource/ibm-plex-sans-hebrew/latin-600.css';
+import '@fontsource/ibm-plex-sans-hebrew/latin-700.css';
+import * as THREE from 'three';
 import { Armoury } from '../../src/client/render/armoury.ts';
 import { Loader } from '../../src/client/render/assets.ts';
 import type { PaintName } from '../../src/client/render/cars.ts';
 import { Cars, OLD_VEHICLES } from '../../src/client/render/cars.ts';
+import type { Cockpit } from '../../src/client/render/cockpit.ts';
+import { Cabins } from '../../src/client/render/cockpit.ts';
+import type { Gear } from '../../src/client/render/dials.ts';
+import { plan } from '../../src/client/render/dials.ts';
 import { Engine } from '../../src/client/render/engine.ts';
 import type { Tier } from '../../src/client/render/quality.ts';
 import { QUALITY } from '../../src/client/render/quality.ts';
@@ -38,6 +48,27 @@ e.load('/assets/level/', () => {}, village.outside, q.has('old') ? [] : OLD_VEHI
     const [cx, cz, deg, paint, dust, steer] = rest.split(',');
     await cars.add({ model, x: Number(cx), z: Number(cz), yaw: (Number(deg) * Math.PI) / 180, paint: (paint || 'WHITE') as PaintName, dust: Number(dust || 1), steer: Number(steer || 0) });
   }
+  let cab: Cockpit | null = null;
+  const drive = q.get('drive')?.split(',').map(Number);
+  if (drive || q.has('cab')) {
+    const car = cars.list[0]!;
+    cab = await new Cabins(e, new Loader('/assets/cars/'), plan(village, 1024, 150), 150).build(car);
+    car.simple = false;
+    car.open = (num('door', 0) * Math.PI) / 180;
+    cab.openDoor(car.open);
+    cab.steer((num('wheel', 0) * Math.PI) / 180);
+    cab.dome = num('dome', 0);
+    const heading = (-car.o.yaw * 180) / Math.PI;
+    cab.readings = { ...cab.readings, hour: e.hour, heading, speed: num('speed', 0), rpm: num('rpm', 780), gear: (q.get('gear') ?? 'P') as Gear, lamps: Object.fromEntries((q.get('lamps') ?? 'brake').split(',').map((n) => [n, true])) };
+    if (drive) {
+      const [dx, dy, dz] = (q.get('eye') ?? '0,0,0').split(',').map(Number) as [number, number, number];
+      const [ex, ey, ez] = cab.meta.eye;
+      e.camera.position.set(ex + dx, ey + dy, ez + dz).applyMatrix4(car.group.matrixWorld);
+      const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler((drive[1]! * Math.PI) / 180, (drive[0]! * Math.PI) / 180, 0, 'YXZ'));
+      e.camera.quaternion.setFromRotationMatrix(car.group.matrixWorld).multiply(turn);
+      e.camera.near = num('near', 0.035);
+    }
+  }
   let view: ViewModel | null = null;
   const gun = q.get('gun') as WeaponId | null;
   if (gun) {
@@ -55,6 +86,8 @@ e.load('/assets/level/', () => {}, village.outside, q.has('old') ? [] : OLD_VEHI
   const t1 = performance.now();
   const ads = num('ads', 0);
   for (let i = 0; i < 4; i++) {
+    // The first pictures only let the eye adapt, a small size is enough for that.
+    e.resize(innerWidth, innerHeight, i < 3 ? devicePixelRatio * 0.3 : devicePixelRatio);
     if (view) {
       const walk = num('walk', 0);
       e.camera.fov = view.fov(num('fov', 57), ads);
@@ -63,9 +96,12 @@ e.load('/assets/level/', () => {}, village.outside, q.has('old') ? [] : OLD_VEHI
       view.update(i < 3 ? 0.5 : 0.016, { ads, sprint: num('sprint', 0) > 0, crouch: false, air: false, speed: walk * 4.2, turnX: 0, turnY: 0, suppression: 0 });
     }
     cars.update();
+    cab?.update(0.5);
     e.render(0.5);
   }
-  Object.assign(window, { engine: e, view });
+  // Read at once, the browser takes ten seconds for a picture of the page when it draws in software.
+  if (q.has('png')) Object.assign(window, { png: e.r.domElement.toDataURL('image/png') });
+  Object.assign(window, { engine: e, view, cab, cars });
   w.info = { ...e.stats, load: Math.round(t1 - t0), draw: Math.round(performance.now() - t1), mem: e.r.info.memory };
   w.ready = true;
 }).catch((err: unknown) => {

@@ -478,15 +478,18 @@ def linings(m, e):
     panel(m, cab.frame, q, 'pillar', (1.02 / (n - 1), .17), None, flip=not cab._flip(), drop=-dp, coarse=((2.05 / (n - 1), .34), (1, 1)), **put)
     g = np.stack(np.meshgrid(np.linspace(0, 1, 15), np.concatenate([[0, .35, .7], np.linspace(1, 2, 10), [2.3, 2.65, 3]])), -1).reshape(-1, 2)
     panel(m, cab.top, Polygon([(0, 0), (1, 0), (1, 1), (1, 2), (1, 3), (0, 3), (0, 2), (0, 1)]), 'liner', (1 / 14, .125), None, pts=[g], mid=0.0, drop=-dp, coarse=((1 / 6, .25), (.5, .5)), **put)
+    # Black sheets halfway to the outer skin. Where three linings meet in a corner nobody looks through to the paint.
+    panel(m, cab.frame, q, 'gap', (2.05 / (n - 1), .34), None, flip=not cab._flip(), drop=-dp * .55, **put)
+    panel(m, cab.top, Polygon([(0, 0), (1, 0), (1, 3), (0, 3)]), 'gap', (1 / 6, .25), None, pts=[g[::2]], mid=0.0, drop=-dp * .55, **put)
     # Strips from the linings out to the glass in front and behind.
     fl = cab._flip()
     for rows in (([(v, 1.0) for v in w[:cab.seg[0] + 1]], cab.frame, fl), ([(v, 1.0) for v in w[-cab.seg[4] - 1:]], cab.frame, fl), ([(u, 0.0) for u in np.linspace(0, 1, 15)], cab.top, True), ([(u, 3.0) for u in np.linspace(0, 1, 15)], cab.top, True)):
         l, f, fp = rows
         P, nn, _ = lift(f, np.array(l, float))
         nn = -nn if fp else nn
-        A, B = P - nn * .006, P - nn * dp
+        A, B = P - nn * .0015, P - nn * dp
         V, T = loft([A, B], False)
-        solid(m, V, facing(V, T, (0, -.2, 1.45)), 'pillar', 'body', (0, 1), 50, True)
+        solid(m, V, facing(V, T, (0, -.2, 1.45)), 'hard', 'body', (0, 1), 50, True)
     # Frames of the doors from inside, with the edge that runs out to the glass.
     S = lambda p: np.stack([sk.S(p[:, 0]), p[:, 1]], 1)
     outer = np.vstack([e['whole'], [(e['whole'][-1][0], 1.150), (e['whole'][0][0] + .012, 1.150)]])
@@ -514,7 +517,10 @@ def linings(m, e):
         panel(m, sk, rim, 'pillar', (.10, .06), None, flip=True, drop=-dp, **put)
     # Printed border of the windscreen from inside.
     clear = unary_union([e['clear'], shapely.transform(e['clear'], lambda q: q * [-1, 1])]).buffer(1e-6).buffer(-.005)
-    panel(m, cab.S, e['screen'].buffer(.010).intersection(Polygon([(0, 0), (9, 0), (9, 9), (0, 9)])).difference(clear), 'gap', (.10, .06), None, mid=0.0, flip=False, drop=-.0070, **put)
+    panel(m, cab.S, unary_union([e['screen'].buffer(.017), shapely.Point(cab.E2[0][0], cab.E2[0][2]).buffer(.016)]).intersection(Polygon([(0, 0), (9, 0), (9, 9), (0, 9)])).difference(clear), 'gloss', (.10, .06), None, mid=0.0, flip=False, drop=-.0070, **put)
+    # Black blocks behind the lower corner of the windscreen, where border, pillar and dashboard end, and behind the foot of the pillar lining.
+    box(m, (.030, .013, .044), .003, 'gap', pose((.7695, .9695, 1.176)), (0, 1), True, k=1)
+    box(m, (.016, .060, .044), .003, 'gap', pose((.807, .742, 1.214)), (0, 1), True, k=1)
     # Pillar between the doors.
     c = (e['split'] - .003)
 

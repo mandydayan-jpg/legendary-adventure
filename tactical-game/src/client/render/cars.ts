@@ -30,6 +30,8 @@ export interface CarMeta {
   /** Pivots of the wipers on the glass and the radii they sweep. */
   wipe: [number, number, number, number][];
   ground: { w: number; h: number; size: [number, number]; at: [number, number] };
+  /** Driver's door: x and z of its hinge, degrees that it opens. */
+  door: { hinge: [number, number]; open: number };
   parts: Record<string, PartInfo>;
 }
 interface Model {
@@ -374,9 +376,10 @@ void main() {
   vec3 V = normalize(cameraPosition - vP);
   vec3 G = normalize(vN);
   bool back = dot(G, V) < 0.;
-  if (back) G = -G;
   vec3 o = (uToCar * vec4(vP, 1.)).xyz;
+  // The dust lies on the outer face.
   vec3 m = mat3(uToCar) * G;
+  if (back) G = -G;
   vec3 w = m * m;
   w /= w.x + w.y + w.z;
   int kind = int(vB.w + .5);
@@ -397,6 +400,8 @@ void main() {
     D = mix(D + (.02 + .07 * q.r + rim * .07) * uState.x, D * .10 + .006 + .02 * q.r, clean);
   } else D += (.015 + .03 * q.r + .05 * smoothstep(.60, .95, dirt.z) + .25 * smoothstep(.90, .98, q.g)) * uState.x;
   D = clamp(D, 0., .88);
+  // Seen from the seats the thin film in front of the bright street is hardly noticed.
+  if (back) D *= .34;
 
   // Panes are never perfectly flat, mirrored walls bend a little.
   vec3 N = normalize(G + (a.gbr - .5) * .014);
@@ -407,15 +412,16 @@ void main() {
   Baked bk = Baked(vLight.x, vLight.y, vLight.z);
   vec3 R = reflect(-V, N);
   float ro = mix(clamp(bk.sky * 1.5 + bk.lamp * .5, 0., 1.), 1., .2) * smoothstep(.0, .6, vLight.w);
-  vec3 refl = envSample(R, .004 + .10 * D) * F * ro;
+  // The inner face mirrors the dark cabin, not the street.
+  vec3 refl = back ? ambient(bk, vec3(0., 1., 0.), vec3(0., 1., 0.)) * F * .012 : envSample(R, .004 + .10 * D) * F * ro;
   float s = sunAt(vP, dot(G, uSunDir) > 0. ? G : -G);
   float nl = dot(N, uSunDir);
-  if (s > 0. && nl > 0.) refl += uSunCol * s * specLight(N, V, uSunDir, mix(.0016, .02, D), vec3(.05));
+  if (s > 0. && nl > 0. && !back) refl += uSunCol * s * specLight(N, V, uSunDir, mix(.0016, .02, D), vec3(.05));
   // Dust is lit from outside and also glows a little when the sun stands behind it.
   vec3 soil = DUST * (.85 + .3 * q.r);
   vec3 lit = soil * (ambient(bk, N, G) * vLight.w + uSunCol * s * (max(nl, 0.) + .30 * max(-nl, 0.)));
   float T = vA.a * (1. - F) * (1. - D);
-  vec3 body = vA.rgb * (ambient(bk, N, G) * vLight.w + uSunCol * s * max(nl, 0.) * .6) * (1. - vA.a);
+  vec3 body = vA.rgb * (ambient(bk, N, G) * vLight.w + uSunCol * s * max(nl, 0.) * .6) * (1. - vA.a) * (back ? .25 : 1.);
   vec3 col = refl * (1. - .8 * D) + lit * D + body * (1. - D);
   col += pointLights(Surf(soil * D, N, G, .1, 0., 1.), vP, V, vec3(.045), soil * D);
   if (kind == 3) col += uLit * vA.rgb * .5;
@@ -467,9 +473,23 @@ export interface Car {
   burnt: number;
   /** Lamps on. */
   lit: number;
+  /** Radians that the driver's door is open. */
+  open: number;
+  /** The simple seats and dashboard are drawn. Off while the full cabin takes their place. */
+  simple: boolean;
+  /** Uniforms that the cabin shares with the outside: paint, dust, state. */
+  readonly u: Readonly<Record<string, THREE.IUniform>>;
+  /** Light around the vehicle from the six sides of the world: sky, sun thrown back, lamps. */
+  readonly around: readonly THREE.Vector3[];
+  /** Material for shadow maps. */
+  readonly depth: THREE.ShaderMaterial;
+  /** Shapes of the closed body and of the driver's door without glass, for a shadow map of the cabin. */
+  shell(lod: 1 | 2, material: THREE.Material): { body: THREE.Mesh; door: THREE.Mesh };
 }
 interface Own extends Car {
   lods: THREE.Object3D[];
+  hinges: THREE.Object3D[];
+  plain: THREE.Object3D[];
   mats: Mats;
   contact: THREE.Mesh;
   state: THREE.Vector4;
@@ -572,12 +592,30 @@ export class Cars {
         w.rotation.set((i * 1.7 + o.seed * 5) % 6.28, (left ? Math.PI : 0) + (i < 2 ? (o.steer * Math.PI) / 180 : 0), 0);
         return w;
       });
+    const hinges: THREE.Object3D[] = [];
+    const plain: THREE.Object3D[] = [];
+    /** Turns about the hinge of the driver's door, what is added to it keeps the axes of the vehicle. */
+    const hinge = (to: THREE.Object3D): THREE.Object3D => {
+      const [x, z] = meta.door.hinge;
+      const pivot = new THREE.Object3D();
+      pivot.position.set(x, 0, z);
+      const inner = new THREE.Object3D();
+      inner.position.set(-x, 0, -z);
+      pivot.add(inner);
+      to.add(pivot);
+      hinges.push(pivot);
+      return inner;
+    };
     const lods = [0, 1, 2].map((l) => {
       const q = new THREE.Group();
-      // The left front door and the simple cabin are packed as parts of their own.
+      // The driver's door and the simple cabin are packed as parts of their own.
+      const d = part('door', l) ? hinge(q) : q;
       for (const n of ['body', 'door', 'cabin', 'dcabin']) {
         const g = part(n, l);
-        if (g) q.add(new THREE.Mesh(g, m.body));
+        if (!g) continue;
+        const x = new THREE.Mesh(g, m.body);
+        (n.startsWith('d') ? d : q).add(x);
+        if (n.endsWith('cabin')) plain.push(x);
       }
       q.add(...wheels(l, m.wheel));
       for (const n of ['glass', 'dglass']) {
@@ -585,7 +623,7 @@ export class Cars {
         if (!p) continue;
         const g = new THREE.Mesh(p, m.glass);
         g.renderOrder = 20;
-        q.add(g);
+        (n === 'dglass' ? d : q).add(g);
       }
       q.visible = false;
       group.add(q);
@@ -597,18 +635,24 @@ export class Cars {
     });
     for (const [l, layers] of [[1, [1, 3]], [2, [2]]] as const) {
       const door = part('door', l);
-      const q = [new THREE.Mesh(part('body', l), this.depth), ...(door ? [new THREE.Mesh(door, this.depth)] : []), ...wheels(l, this.depth)];
+      const q = [new THREE.Mesh(part('body', l), this.depth), ...wheels(l, this.depth)];
+      shadow.add(...q);
+      if (door) {
+        const d = new THREE.Mesh(door, this.depth);
+        hinge(shadow).add(d);
+        q.push(d);
+      }
       for (const x of q) {
         x.layers.disableAll();
         for (const n of layers) x.layers.enable(n);
       }
-      shadow.add(...q);
     }
     const contact = this.contact(group, model, probe);
     this.e.scene.add(group, contact);
     this.e.shadows.scene.add(shadow);
     this.e.shadows.farDirty = true;
-    const car: Own = { o, model, group, shadow, burnt: 0, lit: 0, lods, mats: m, contact, state, lamp, probe, light: new Float32Array(CHANNELS * 6), lod: -1 };
+    const shell: Car['shell'] = (l, material) => ({ body: new THREE.Mesh(part('body', l), material), door: new THREE.Mesh(part('door', l), material) });
+    const car: Own = { o, model, group, shadow, burnt: 0, lit: 0, open: 0, simple: true, u: own, around: probe, depth: this.depth, shell, lods, hinges, plain, mats: m, contact, state, lamp, probe, light: new Float32Array(CHANNELS * 6), lod: -1 };
     this.relight(car, 1);
     this.list.push(car);
     return car;
@@ -697,6 +741,9 @@ export class Cars {
       c.contact.visible = e < mid * 2;
       c.state.z = c.burnt;
       c.lamp.setScalar(c.lit * 6);
+      // Outwards is a turn to the right about the upward axis.
+      for (const h of c.hinges) h.rotation.y = -c.open;
+      for (const h of c.plain) h.visible = c.simple;
       if ((this.frame + i) % 20 === 0) this.relight(c, 1);
     });
   }

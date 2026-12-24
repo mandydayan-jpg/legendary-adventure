@@ -563,9 +563,11 @@ void main() {
   /**
    * Weapons, equipment and arms with a texture set of their own: colour, relief with roughness, and metal, occlusion, cloth.
    * view: in front of the eye, with its own projection and squeezed into the first part of the depth range. bones: skinned with that many bones.
+   * cabin: inside of a vehicle that has a shadow map of its own.
    */
-  gear(t: GearTextures, o: { view?: ViewUniforms; bones?: number; mode?: LightMode }, own: Record<string, THREE.IUniform> = {}): THREE.ShaderMaterial {
+  gear(t: GearTextures, o: { view?: ViewUniforms; cabin?: CabinUniforms; bones?: number; mode?: LightMode }, own: Record<string, THREE.IUniform> = {}): THREE.ShaderMaterial {
     const defines: Record<string, string> = { ...modeDef(o.mode ?? 'PROBE') };
+    if (o.cabin) defines.CABIN = defines.OWN_SHADOW = '1';
     if (o.view) defines.VIEW = '1';
     if (o.view?.uOwnS.value) defines.OWN_SHADOW = '1';
     if (o.bones) defines.BONES = String(o.bones);
@@ -628,7 +630,7 @@ void main() {
 #endif
   oColor = vec4(safe(col), 1.);
 }`,
-      { uC: t.color, uR: t.relief, uM: t.mask, ...(o.view ?? {}), ...own },
+      { uC: t.color, uR: t.relief, uM: t.mask, ...(o.view ?? o.cabin ?? {}), ...own },
       { defines },
     );
   }
@@ -799,6 +801,13 @@ export interface GearTextures {
   color: THREE.IUniform;
   relief: THREE.IUniform;
   mask: THREE.IUniform;
+}
+/** Shadow map of a cabin, see OwnShadow. */
+export interface CabinUniforms {
+  [k: string]: THREE.IUniform;
+  uOwnS: THREE.IUniform;
+  uOwnM: THREE.IUniform;
+  uOwnP: THREE.IUniform;
 }
 /** Shared by everything that is held in front of the eye. */
 export interface ViewUniforms {

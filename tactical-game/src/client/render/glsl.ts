@@ -79,9 +79,9 @@ float sunShadow(vec3 P, vec3 N) {
   return s2;
 }
 
-#ifdef VIEW
+#if defined(VIEW) || defined(CABIN)
 /** Weapon and arms in front of the eye throw shadows on each other through a map of their own. In the maps of the world they are looked up
-    a little closer to the sun, outside of the player's own body. */
+    a little closer to the sun, outside of the player's own body. The inside of a vehicle does the same with a map of the whole cabin. */
 uniform sampler2DShadow uOwnS;
 uniform mat4 uOwnM;
 uniform vec3 uOwnP;      // texel in metres, 1 / resolution, way towards the sun
