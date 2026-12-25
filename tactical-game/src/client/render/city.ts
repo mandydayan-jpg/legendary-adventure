@@ -33,6 +33,8 @@ interface LightMeta {
   points: number;
 }
 
+/** Leaves that the level pipeline left standing open are this much narrower than the doors of closed houses. DoorView draws all doors that can be opened. */
+const OPEN_LEAF = 0.86;
 export const CHUNKS = 8;
 export const CHUNK = (CORE_HALF * 2) / CHUNKS;
 export const CHANNELS = 6;
@@ -168,7 +170,7 @@ export class City {
     };
     for (let i = i0; i < i1; i++) {
       const p = list[a.i_part![i]!]!;
-      if ((far && (p.fine || size(p, i) < 0.75)) || (!alone && this.dyn.has(i)) || this.skip.has(p.n)) continue;
+      if ((far && (p.fine || size(p, i) < 0.75)) || (!alone && this.dyn.has(i)) || this.skip.has(p.n) || (p.n.startsWith('door_') && Math.abs(a.i_scale![i * 3]! - OPEN_LEAF) < 0.002)) continue;
       const lod = far && p.lod[1]!.length ? p.lod[1]! : p.lod[0]!;
       use.push(i);
       for (const [k, , v, , t] of lod) {
@@ -324,6 +326,25 @@ export class City {
     const fx = (x > 0 ? 0 : 1) * CHANNELS, fy = (y > 0 ? 2 : 3) * CHANNELS, fz = (z > 0 ? 4 : 5) * CHANNELS;
     const wx = x * x, wy = y * y, wz = z * z;
     for (let c = 0; c < CHANNELS; c++) tmp[c] = cube[fx + c]! * wx + cube[fy + c]! * wy + cube[fz + c]! * wz;
+  }
+
+  /** Light cube that was measured for the nearest placed part of this name, at a height above its foot. False when there is none within reach metres. */
+  near(name: string, x: number, y: number, z: number, height: number, reach: number, out: Float32Array): boolean {
+    const { a } = this;
+    const kind = this.meta.parts.findIndex((p) => p.n === name);
+    let best = -1;
+    let bestD = reach;
+    a.i_part!.forEach((p: number, i: number) => {
+      if (p !== kind) return;
+      const d = Math.hypot(a.i_pos![i * 3]! - x, a.i_pos![i * 3 + 1]! - y, a.i_pos![i * 3 + 2]! - z);
+      if (d >= bestD) return;
+      best = i;
+      bestD = d;
+    });
+    if (best < 0) return false;
+    this.blendCubes(best, 0, height, 0);
+    out.set(this.cube);
+    return true;
   }
 
   /** Light cube in free air for things that move: 6 directions x 6 channels, linear. */

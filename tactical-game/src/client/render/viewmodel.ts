@@ -86,6 +86,8 @@ export interface Carry {
   run: number;
   crouch: number;
   stow: number;
+  /** Share of being held aside in one hand, while the other one is on a wall. */
+  over?: number;
   /** Height of the line of sight above the bore, place of the eye, and whether the sight has a window with a mark at infinity. */
   line: number;
   eye: number;
@@ -104,12 +106,13 @@ export function holdAt(m: THREE.Matrix4, h: Hold, c: Carry, d: Drift): THREE.Mat
   // The way up to the eye is a small arc.
   const arc = Math.sin(a * Math.PI);
   const st = c.stow;
-  const x = mix(h.hip.p[0], 0, h.sprint.p[0]) + d.x * loose;
-  const y = mix(h.hip.p[1], -line, h.sprint.p[1]) - 0.012 * arc - 0.008 * c.crouch * free - 0.36 * st + d.y * loose + (c.window ? THREE.MathUtils.clamp(d.up * 0.0026, -0.003, 0.003) * a : 0);
-  const z = mix(h.hip.p[2], -eye, h.sprint.p[2]) + 0.08 * st + d.z;
-  const up = mix(h.hip.r[0], 0, h.sprint.r[0]) - 34 * st + d.up * free;
-  const left = mix(h.hip.r[1], 0, h.sprint.r[1]) + 16 * st + d.left * free;
-  const roll = mix(h.hip.r[2], 0, h.sprint.r[2]) + 5 * arc - 3 * c.crouch * free + d.roll;
+  const o = c.over ?? 0;
+  const x = mix(h.hip.p[0], 0, h.sprint.p[0]) + 0.13 * o + d.x * loose;
+  const y = mix(h.hip.p[1], -line, h.sprint.p[1]) - 0.012 * arc - 0.008 * c.crouch * free - 0.36 * st - 0.14 * o + d.y * loose + (c.window ? THREE.MathUtils.clamp(d.up * 0.0026, -0.003, 0.003) * a : 0);
+  const z = mix(h.hip.p[2], -eye, h.sprint.p[2]) + 0.08 * st - 0.02 * o + d.z;
+  const up = mix(h.hip.r[0], 0, h.sprint.r[0]) - 34 * st + 32 * o + d.up * free;
+  const left = mix(h.hip.r[1], 0, h.sprint.r[1]) + 16 * st - 2 * o + d.left * free;
+  const roll = mix(h.hip.r[2], 0, h.sprint.r[2]) + 5 * arc - 3 * c.crouch * free - 28 * o + d.roll;
   // Turns go round the place where the stock lies at the shoulder; through the sight round the eye.
   return place(m, [x, y, z], [up, left, roll], [0, line * a, 0.3 * free + eye * a]);
 }
@@ -128,6 +131,8 @@ export interface ViewInput {
   suppression: number;
   /** 1 = lowered out of the picture, while the hands take another weapon or a steering wheel. */
   stow?: number;
+  /** 1 = held aside in the right hand, the left one has let go. */
+  over?: number;
 }
 
 interface Piece {
@@ -160,6 +165,8 @@ export class ViewModel {
   private readonly pieces = new Map<string, Piece>();
   private readonly base: Partial<Record<Side, Grip>> = {};
   private readonly now: Partial<Record<Side, Grip>> = {};
+  /** The left hand after it has let go of the weapon, below the picture. */
+  private away!: Grip;
   private readonly own: OwnShadow | null;
   private readonly aim = new THREE.Matrix4();
   private readonly hip = new THREE.Matrix4();
@@ -275,6 +282,11 @@ export class ViewModel {
       const pose = (this.arms[side] ??= new ArmPose(rig));
       this.base[side] = rig.grip(weapon === 'M4_LAUNCHER' && side === 'R' ? 'M4' : weapon);
       this.now[side] = new Grip(rig.bones);
+      if (side === 'L') {
+        this.away = new Grip(rig.bones);
+        this.away.hand.copy(this.base.L!.hand);
+        this.away.wrist.copy(this.base.L!.wrist).add(this.v.set(-0.14, -0.4, 0.2));
+      }
       const bone = { value: pose.rows };
       const mesh = new THREE.Mesh(a.geometry[side], this.e.mats.gear(a.tex, { view: this.u, bones: rig.bones }, { uBone: bone, uWeave: a.weave }));
       mesh.frustumCulled = false;
@@ -349,7 +361,8 @@ export class ViewModel {
       d.left = Math.sin(w + 0.6) * 1.1 * p * (1 + sp * 2.2) + Math.sin(t * 1.13) * 0.24 * b + lx + s.side.step(dt);
       d.roll = (Math.sin(w) * 1.5 * p + lx * 0.7) * (1 - 0.88 * a) + s.roll.step(dt);
     }
-    holdAt(this.m, h, { a, run, crouch: this.crouch, stow: ease(i.stow ?? 0), line: this.line, eye: this.eye, window: this.lens !== null }, d);
+    const over = ease(i.over ?? 0);
+    holdAt(this.m, h, { a, run, crouch: this.crouch, stow: ease(i.stow ?? 0), over, line: this.line, eye: this.eye, window: this.lens !== null }, d);
     this.gun.matrix.copy(this.m);
     const cam = e.camera;
     cam.updateMatrixWorld();
@@ -360,7 +373,9 @@ export class ViewModel {
     this.inv.copy(this.m).invert();
     for (const side of ['R', 'L'] as const) {
       const pose = this.arms[side]!;
-      const g = this.now[side]!.copy(this.base[side]!);
+      const g = this.now[side]!;
+      if (side === 'L' && over > 0) g.mix(this.base.L!, this.away, over, Math.min(1, over * 3));
+      else g.copy(this.base[side]!);
       this.v.lerpVectors(this.shoulder[side][0], this.shoulder[side][1], a).applyMatrix4(this.inv);
       pose.solve(g, this.v, PREFER[side]);
     }
@@ -372,12 +387,11 @@ export class ViewModel {
     pc.updateProjectionMatrix();
     (this.u.uVp.value as THREE.Matrix4).copy(pc.projectionMatrix);
     (this.u.uRes.value as THREE.Vector2).set(1 / e.post.width, 1 / e.post.height);
-    this.light(dt);
     this.lens?.update(this, a, pc);
   }
 
-  /** Ambient light at the place of the player, eased so that it does not jump at doors. */
-  private light(dt: number): void {
+  /** Ambient light at the place of the player, eased so that it does not jump at doors. Also needed while the weapon is out of the picture. */
+  light(dt: number): void {
     const c = this.e.camera.position;
     this.e.city.probe(c.x, c.y - 0.15, c.z, this.probe);
     const k = this.lit ? 1 - Math.exp(-dt * 7) : 1;

@@ -16,13 +16,15 @@ export interface MenuActions {
   go: (p: Place) => void;
   enter: () => void;
   aim: (on: boolean) => void;
-    quality: () => void;
+  /** Everything in the village back to how it was at the beginning. */
+  reset: () => void;
+  quality: () => void;
 }
 type Tab = 'who' | 'foe' | 'area' | 'set' | 'state';
 const TABS: readonly (readonly [Tab, string])[] = [['who', 'לוחם'], ['foe', 'אויב'], ['area', 'שטח'], ['set', 'הגדרות'], ['state', 'סטטוס']];
-const KEYS: readonly (readonly [string, string])[] = [
-  ['W A S D', 'תנועה'], ['עכבר', 'מבט, ירי בלחיצה שמאלית, כוונת בימנית'], ['Shift', 'ריצה'], ['C', 'כריעה'], ['רווח', 'קפיצה'], ['R', 'טעינה'], ['G', 'רימון: להחזיק ולשחרר'], ['H', 'סוג רימון'],
-  ['X', 'רובה או מטול'], ['B', 'תחמושת מטול'], ['F', 'כניסה לרכב ויציאה, הצמדת מטען פריצה'], ['Z', 'טיימר או הפעלה מרחוק'], ['E', 'הפעלת מטען מרחוק'], ['T / גלגלת', 'הכוונת הבאה'], ['1 - 6', 'פק"ל'], ['N', 'יום או לילה'], ['V', 'מבט מגוף שלישי [NOT IMPLEMENTED]'], ['P', 'סטטוס והתקדמות'], ['M / Tab', 'תפריט'],
+const keysFor = (use: string): readonly (readonly [string, string])[] => [
+  ['W A S D', 'תנועה'], ['עכבר', 'מבט, ירי בלחיצה שמאלית, כוונת בימנית'], ['Shift', 'ריצה'], ['C', 'כריעה'], ['רווח', 'קפיצה, וליד קיר נמוך טיפוס מעליו. בכריעה הטיפוס שקט'], ['R', 'טעינה'], ['G', 'רימון: להחזיק ולשחרר'], ['H', 'סוג רימון'],
+  ['X', 'רובה או מטול'], ['B', 'תחמושת מטול'], [use, 'דלת, כניסה לרכב ויציאה, הצמדת מטען פריצה'], ['Z', 'טיימר או הפעלה מרחוק'], ['Q', 'הפעלת מטען מרחוק'], ['T / גלגלת', 'הכוונת הבאה'], ['1 - 6', 'פק"ל'], ['N', 'יום או לילה'], ['V', 'מבט מגוף שלישי [NOT IMPLEMENTED]'], ['P', 'סטטוס והתקדמות'], ['M / Tab', 'תפריט'],
 ];
 export const hourText = (v: number): string => `${String(Math.floor(v) % 24).padStart(2, '0')}:${String(Math.round((v % 1) * 60)).padStart(2, '0')}`;
 
@@ -123,6 +125,7 @@ export class Menu {
       h('h2', {}, 'שעה ומזג אוויר'), slider('שעה', 0, 23.75, 0.25, s.hour, hourText, (v) => ((s.hour = v), on.changed())),
       choice('שעות', [[6.75, 'זריחה'], [12, 'צהריים'], [15.5, 'אחר הצהריים'], [22, 'לילה']] as const, s.hour, (v) => ((s.hour = v), on.changed(), this.refresh())),
       choice('מזג אוויר', [['CLEAR', 'בהיר'], ['DUST', 'אובך'], ['RAIN', 'גשם']] as const, s.weather, (v) => ((s.weather = v), on.changed())),
+      h('h2', {}, 'מצב הכפר'), h('button.wide', { type: 'button', onclick: () => on.reset() }, 'איפוס הכפר'), h('p.sight-text', {}, 'סוגר את כל הדלתות, ומחזיר דלתות וקירות שנפרצו, זכוכיות, רכבים ומטרות למצב ההתחלה.'),
       h('p.sight-text', {}, 'מפה של 1,000 על 1,000 מטר, יחידה אחת היא מטר אחד. ליבת הכפר 250 על 250 מטר.'),
     ];
   }
@@ -133,9 +136,10 @@ export class Menu {
       h('h2', {}, 'תצוגה'), choice('איכות', [['auto', 'אוטומטי'], ['0', 'נמוכה'], ['1', 'בינונית'], ['2', 'גבוהה']] as const, s.quality, (v) => ((s.quality = v), on.changed(), on.quality())),
       h('p.sight-text', {}, 'שינוי איכות טוען את המשחק מחדש.'),
       slider('שדה ראייה', 45, 75, 1, s.fov, (v) => `${v} מעלות`, (v) => ((s.fov = v), on.changed())), choice('תנודת מצלמה', [[1, 'עם תנודת הליכה'], [0, 'בלי']] as const, s.sway ? 1 : 0, (v) => ((s.sway = v === 1), on.changed())),
-      h('h2', {}, 'שליטה'), slider('רגישות מבט', 0.2, 3, 0.05, s.sensitivity, (v) => v.toFixed(2), (v) => ((s.sensitivity = v), on.changed())), h('p.todo', {}, h('b', {}, '[NOT IMPLEMENTED]'), ' שמע: עוד אין צלילים במשחק.'),
+      h('h2', {}, 'שליטה'), slider('רגישות מבט', 0.2, 3, 0.05, s.sensitivity, (v) => v.toFixed(2), (v) => ((s.sensitivity = v), on.changed())),
+      h('p.facts', {}, 'מקש פעולה: דלתות, רכבים ומטעני פריצה'), choice('מקש פעולה', [['E', 'E'], ['F', 'F']] as const, s.useKey, (v) => ((s.useKey = v), on.changed(), this.refresh())), h('p.todo', {}, h('b', {}, '[NOT IMPLEMENTED]'), ' שמע: עוד אין צלילים במשחק.'),
       h('button.wide', { type: 'button', onclick: () => fullscreen() }, svg(ICON.full), 'מסך מלא'),
-      h('h2', {}, 'מקשים במחשב'), h('dl.keys', {}, ...KEYS.map(([k, t]) => h('div', {}, h('dt', {}, k), h('dd', {}, t)))),
+      h('h2', {}, 'מקשים במחשב'), h('dl.keys', {}, ...keysFor(s.useKey).map(([k, t]) => h('div', {}, h('dt', {}, k), h('dd', {}, t)))),
       h('h2', {}, 'בטלפון'), h('p.sight-text', {}, 'אגודל שמאל זז, אגודל ימין מביט. דחיפה מלאה קדימה היא ריצה. גרירה על כפתור הירי מכוונת בזמן ירי.'),
     ];
   }

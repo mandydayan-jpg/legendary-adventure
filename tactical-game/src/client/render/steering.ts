@@ -150,7 +150,7 @@ export class WheelArms {
   }
 }
 /** Turn that has x along the fingers and z out of the palm. */
-function basis(fingers: THREE.Vector3, palm: THREE.Vector3): THREE.Quaternion {
+export function basis(fingers: THREE.Vector3, palm: THREE.Vector3): THREE.Quaternion {
   const x = fingers.normalize();
   const z = palm.addScaledVector(x, -palm.dot(x)).normalize();
   return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, new THREE.Vector3().crossVectors(z, x), z));

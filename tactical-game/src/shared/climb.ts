@@ -200,21 +200,24 @@ export function climbAt(p: Climb, u: number, out: Posture): Posture {
     out.y = curve([0, 0.1, 0.25, pull, t, t + 0.05, 1], [p.y, p.y, p.top - 1.76, p.top - 0.75, p.top - 0.06, p.top - 0.06, p.low], u, 0, drop);
     // Who runs up bends the knees first, who sneaks gets up from them.
     out.tall = curve([0, 0.1, 0.25, pull, t, t + 0.05, 1], [p.tall, p.quiet ? p.tall + 0.12 : p.tall - 0.16, 1.6, 1.2, eye + 0.06, eye + 0.06, last], u);
-    out.pitch = curve([0, 0.2, 0.45, 0.72, 1], [0, 0.13, 0.03, -0.17, 0], u);
+    // The eyes go up to the ledge, then down to the hands that carry the body, then ahead again.
+    out.pitch = curve([0, 0.17, 0.5, 0.72, 1], [0, 0.3, -0.34, -0.2, 0], u);
     out.roll = curve([0, 0.3, 0.52, 0.76, 1], [0, 0.02, -0.03, p.quiet ? 0.07 : 0.1, 0], u);
-    out.hands = curve([0, 0.15, t, t + 0.18, 1], [0, 1, 1, 0, 0], u);
+    // They take hold when the ledge is in reach, and are free again when the chest is above it: from there on the weapon can come back.
+    out.hands = curve([0, 0.2, t - 0.24, t - 0.08, 1], [0, 1, 1, 0, 0], u);
     return out;
   }
-  const eye = p.quiet ? 0.5 : 0.8;
+  const eye = p.quiet ? 0.5 : 0.7;
   // Someone who comes running is above the wall later, so that the speed stays the same.
   const t = beside ? 0.5 : Math.min(0.66, Math.max(0.42, over / p.end));
   out.along = beside ? curve([0, t, 0.75, 1], [0, over, back + 0.34, p.end], u, s0, s1) : curve([0, t, 1], [0, over, p.end], u, s0, s1);
   const [t0, t1] = [t - 0.06, t + (beside ? 0.16 : 0.08)];
   out.y = curve([0, 0.08, t0, t1, 1], [p.y, p.y + 0.02, p.top + 0.02, p.top + 0.01, p.low], u, 0, drop);
   out.tall = curve([0, 0.12, t0, t1, 1], [p.tall, Math.max(0.85, p.tall - (p.quiet ? 0.03 : 0.1)), eye, eye, last], u);
-  out.pitch = curve([0, t * 0.8, t + 0.24, 1], [0, p.quiet ? -0.07 : -0.11, -0.05, 0], u);
+  // A look down at the hand on the wall.
+  out.pitch = curve([0, 0.26, t + 0.22, 1], [0, p.quiet ? -0.2 : -0.36, -0.04, 0], u);
   out.roll = curve([0, t * 0.9, 1], [0, p.quiet ? 0.05 : 0.09, 0], u);
-  out.hands = curve([0, t * 0.5, t + 0.13, t + 0.32, 1], [0, 1, 1, 0, 0], u);
+  out.hands = curve([0, p.quiet ? 0.16 : 0.2, t - 0.08, t + 0.1, 1], [0, 1, 1, 0, 0], u);
   return out;
 }
 

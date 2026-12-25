@@ -22,6 +22,7 @@ export const ICON = {
   remote: line('<rect x="7" y="9" width="10" height="12" rx="1.5"/><path d="M12 9V3.5M10 13h4M12 17h.01M15.5 4a4 4 0 0 1 1.5 3M8.5 4A4 4 0 0 0 7 7"/>'),
   mode: line('<path d="M3 9h13l4-1.5v3L16 9M3 9v2.5h9M5 14.5h9v3H5zM14 14.5l3 1.5-3 1.5"/>'),
   door: line('<path d="M4.5 20V11l4.5-7h10v16zM7.2 11H19M9.8 6.5L7.2 11M15 14.5h2"/>'),
+  leaf: line('<path d="M6.5 20.5V3.5h10v17M3.5 20.5h17M13.6 12.2v1.4"/>'),
   person: line('<circle cx="12" cy="7" r="3"/><path d="M5.5 20.5c.4-5 3-7.5 6.5-7.5s6.1 2.5 6.5 7.5"/>'),
   heart: line('<path d="M4 12h4l2-5 3.5 10L16 12h4"/>'),
   ammo: line('<path d="M7 20.5v-9L8.5 7 10 11.5v9zM14 20.5v-9L15.5 7 17 11.5v9z"/>'),

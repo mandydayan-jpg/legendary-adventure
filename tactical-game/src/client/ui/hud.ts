@@ -43,8 +43,16 @@ export interface HudView {
   spread: number;
   hint: UseHint | null;
   touch: boolean;
-  /** Something that can be done here and is not a matter of the rules, for example getting into a vehicle. */
-  tip: string;
+  /** Letter on the key for doors, vehicles and charges. */
+  use: string;
+  /** Something that can be done right here, for example open a door or get into a vehicle. */
+  tip: Tip | null;
+}
+/** What the prompt offers: the key and what it does. */
+export interface Tip {
+  key?: string;
+  text: string;
+  bad?: boolean;
 }
 
 const COMPASS = [['צפון', 0], ['30', 30], ['60', 60], ['מזרח', 90], ['120', 120], ['150', 150], ['דרום', 180], ['210', 210], ['240', 240], ['מערב', 270], ['300', 300], ['330', 330]] as const;
@@ -74,7 +82,9 @@ export class Hud {
   private readonly cross = h('div.cross', {}, h('i'), h('i'), h('i'), h('i'), h('s'));
   private readonly mark = h('div.hitmark', {}, h('i'), h('i'), h('i'), h('i'));
   private readonly from = h('div.from');
-  private readonly prompt = h('div.prompt');
+  private readonly promptKey = h('kbd');
+  private readonly promptText = h('span');
+  private readonly prompt = h('div.prompt', {}, this.promptKey, this.promptText);
   private readonly ring = h('div.ring');
   private readonly note = h('div.note');
   private readonly lines = h('div.log', { 'aria-live': 'off' });
@@ -217,32 +227,30 @@ export class Hud {
   }
 
   private promptFor(g: Game, f: Fighter, v: HudView): void {
-    const key = (k: string): string => (v.touch ? '' : `[${k}] `);
-    let s = '';
-    let bad = false;
-    const q = v.hint;
+    const t = this.offer(g, f, v);
+    if (t) {
+      text(this.promptText, t.text);
+      if (t.key && !v.touch) text(this.promptKey, t.key);
+    }
+    flag(this.promptKey, 'gone', !t?.key || v.touch);
+    flag(this.prompt, 'on', t !== null);
+    flag(this.prompt, 'bad', t?.bad === true);
+  }
+  /** The one thing that matters most here. */
+  private offer(g: Game, f: Fighter, v: HudView): Tip | null {
     const mine = g.placed.filter((p) => p.by === f.id);
+    const soon = mine.filter((p) => p.t >= 0).sort((a, b) => a.t - b.t)[0];
+    if (soon) return { text: `מטען חי: ${soon.t.toFixed(1)} שניות, להתרחק`, bad: true };
+    if (f.core.throwT > 0) return v.tip ?? { text: 'שחרור הכפתור זורק את הרימון' };
+    const q = v.hint;
     if (q) {
       const what = q.breach.kind === 'DOOR' ? 'דלת נעולה' : 'קיר בלוקים חלש';
-      if (q.why === 'ROLE') {
-        s = `${what}: ניתן לפריצה, דרוש חבלן`;
-        bad = true;
-      } else if (q.why === 'EMPTY') {
-        s = `${what}: לא נשארו מטענים`;
-        bad = true;
-      } else if (q.can) s = `${key('F')}הצמדת מטען: ${what} (${f.core.trigger ? 'הפעלה מרחוק' : 'טיימר'})`;
+      if (q.why === 'ROLE') return { text: `${what}: דרוש חבלן עם מטען פריצה`, bad: true };
+      if (q.why === 'EMPTY') return { text: `${what}: לא נשארו מטענים`, bad: true };
+      if (q.can) return { key: v.use, text: `הצמדת מטען: ${what} (${f.core.trigger ? 'הפעלה מרחוק' : 'טיימר'})` };
     }
-    if (!s && mine.some((p) => p.t < 0)) s = `${key('E')}הפעלת המטען מרחוק`;
-    const soon = mine.filter((p) => p.t >= 0).sort((a, b) => a.t - b.t)[0];
-    if (soon) {
-      s = `מטען חי: ${soon.t.toFixed(1)} שניות, להתרחק`;
-      bad = true;
-    }
-    if (!s && f.core.throwT > 0) s = 'שחרור הכפתור זורק את הרימון';
-    if (!s) s = v.tip;
-    text(this.prompt, s);
-    flag(this.prompt, 'on', s !== '');
-    flag(this.prompt, 'bad', bad);
+    if (mine.some((p) => p.t < 0)) return { key: 'Q', text: 'הפעלת המטען מרחוק' };
+    return v.tip;
   }
 
   showStick(s: { ox: number; oy: number; x: number; y: number } | null): void {
@@ -268,20 +276,22 @@ export function orderOf(f: Fighter): string {
 }
 
 /** Big buttons for thumbs. */
-export function touchButtons(): { root: HTMLElement; launcher: HTMLElement; use: HTMLElement; detonate: HTMLElement; crouch: HTMLElement; ads: HTMLElement; nade: HTMLElement } {
+export function touchButtons(): Record<'root' | 'launcher' | 'use' | 'detonate' | 'crouch' | 'ads' | 'nade' | 'jump', HTMLElement> {
   const b = (cls: string, icon: IconName, label: string, a: Record<string, string | number | boolean>): HTMLElement => h(`button.tb.${cls}`, { type: 'button', 'aria-label': label, tabindex: -1, ...a }, svg(ICON[icon]));
   const launcher = b('t-mode', 'mode', 'מעבר למטול', { 'data-b': BTN.MODE });
-  const use = b('t-use', 'charge', 'הצמדת מטען או דלת של רכב', { 'data-b': BTN.USE });
-  use.append(svg(ICON.door, 'door'));
+  // One button for whatever the hands can do here, the drawing says what it is.
+  const use = b('t-use', 'charge', 'פעולה: דלת, רכב או מטען', { 'data-b': BTN.USE });
+  use.append(svg(ICON.leaf), svg(ICON.door));
   const detonate = b('t-det', 'remote', 'הפעלת מטען', { 'data-act': 'detonate' });
   const crouch = b('t-crouch', 'crouch', 'כריעה', { 'data-act': 'crouch' });
   const ads = b('t-ads', 'ads', 'כוונת', { 'data-act': 'ads', 'data-turn': true });
   const nade = b('t-nade', 'frag', 'זריקת רימון', { 'data-b': BTN.THROW, 'data-turn': true });
+  const jump = b('t-jump', 'jump', 'קפיצה או טיפוס', { 'data-b': BTN.JUMP });
   const root = h('div.touch', {},
     b('t-fire', 'fire', 'ירי', { 'data-b': BTN.FIRE, 'data-turn': true }), b('t-fire2', 'fire', 'ירי', { 'data-b': BTN.FIRE, 'data-turn': true }), ads,
-    b('t-reload', 'reload', 'טעינה', { 'data-b': BTN.RELOAD }), crouch, b('t-jump', 'jump', 'קפיצה', { 'data-b': BTN.JUMP }), nade, b('t-next', 'smoke', 'החלפת רימון', { 'data-act': 'nade' }), launcher, use, detonate,
+    b('t-reload', 'reload', 'טעינה', { 'data-b': BTN.RELOAD }), crouch, jump, nade, b('t-next', 'smoke', 'החלפת רימון', { 'data-act': 'nade' }), launcher, use, detonate,
   );
-  return { root, launcher, use, detonate, crouch, ads, nade };
+  return { root, launcher, use, detonate, crouch, ads, nade, jump };
 }
 
 export const SIGHT_TEXT: Readonly<Record<SightId, string>> = {

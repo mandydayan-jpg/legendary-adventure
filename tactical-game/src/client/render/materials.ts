@@ -43,7 +43,7 @@ vec3 openLight(vec3 N) {
 }
 `;
 
-/** Ambient light of parts by where they stand: baked per vertex, one light cube for something that moves, or open country. w = own occlusion. */
+/** Ambient light of parts by where they stand: baked per vertex, one light cube for something that moves or one per instance, or open country. w = own occlusion. */
 const PART_LIGHT = /* glsl */ `
 #if defined(OPEN_AIR)
 vec4 partLight(vec3 N) { return vec4(openLight(N), 1.); }
@@ -52,6 +52,19 @@ uniform vec3 uProbe[6];
 vec4 partLight(vec3 N) {
   vec3 w = N * N;
   return vec4(w.x * uProbe[N.x > 0. ? 0 : 1] + w.y * uProbe[N.y > 0. ? 2 : 3] + w.z * uProbe[N.z > 0. ? 4 : 5], 1.);
+}
+#elif defined(CUBES)
+// Many things with a light cube each: one row per thing, per side sky, four places of the sun and lamps, and at the end its paint.
+uniform highp sampler2D uCubes;
+in float aRow;
+vec3 cubeSide(int f) {
+  vec4 a = texelFetch(uCubes, ivec2(f * 2, int(aRow + .5)), 0);
+  vec2 b = texelFetch(uCubes, ivec2(f * 2 + 1, int(aRow + .5)), 0).xy;
+  return vec3(a.x, dot(vec4(a.yzw, b.x), uKey), b.y);
+}
+vec4 partLight(vec3 N) {
+  vec3 w = N * N;
+  return vec4(w.x * cubeSide(N.x > 0. ? 0 : 1) + w.y * cubeSide(N.y > 0. ? 2 : 3) + w.z * cubeSide(N.z > 0. ? 4 : 5), 1.);
 }
 #elif defined(SHARES)
 // Inside of a vehicle: share of the light on each of its sides that comes through the windows to this place, and some that is everywhere.
@@ -84,7 +97,7 @@ vec4 partLight(vec3 N) {
 #define TURN(n) (n)
 #endif
 `;
-export type LightMode = 'BAKED' | 'OPEN_AIR' | 'PROBE' | 'SHARES';
+export type LightMode = 'BAKED' | 'OPEN_AIR' | 'PROBE' | 'CUBES' | 'SHARES';
 const modeDef = (m: LightMode): Record<string, string> => (m === 'BAKED' ? {} : { [m]: '1' });
 
 const DRIFT = /* glsl */ `
@@ -216,6 +229,9 @@ out vec2 vLm;
 ${PART_LIGHT}
 out vec3 vLight;
 #endif
+#ifdef CUBES
+out vec2 vOwn;
+#endif
 void main() {
 #ifdef LM
   vec4 w = modelMatrix * vec4(position, 1.);
@@ -235,6 +251,14 @@ void main() {
   vec4 l = partLight(vN);
   vLight = l.xyz;
   vBA.y = l.w;
+#ifdef CUBES
+  vBA.y = aTint.w;
+  // Its own paint and its own place in the pictures of the materials, which stays with it when it moves.
+  vec4 self = texelFetch(uCubes, ivec2(12, int(aRow + .5)), 0);
+  if (aMat.w > .5) vTint *= self.rgb;
+  vOwn = uv * 1.3 + self.w * vec2(17.3, 9.1);
+  vUv += self.w * vec2(3.7, 0.);
+#endif
 #endif
   gl_Position = projectionMatrix * viewMatrix * w;
 }`,
@@ -259,6 +283,9 @@ in vec2 vUv;
 flat in ivec2 vLay;
 in vec2 vBA;
 in vec3 vTint;
+#ifdef CUBES
+in vec2 vOwn;
+#endif
 out vec4 oColor;
 void main() {
   vec3 G = normalize(vN);
@@ -268,7 +295,11 @@ void main() {
   vec3 n = texture(uR, vec3(vUv, A)).xyz;
   float glass = A == 30 ? 1. : 0.;
   float metal = A == 18 ? .45 : A == 21 ? .2 : 0.;
+#ifdef CUBES
+  vec2 wq = vOwn;
+#else
   vec2 wq = abs(G.y) > .6 ? vP.xz : vec2(vP.x + vP.z, vP.y);
+#endif
   vec4 big = texture(uNoise, wq * .031);
 #ifdef RICH
   // A second look at a larger scale hides the repeats of the scan.

@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { between, gaze, gazeOf } from '../shared/aim.ts';
 import type { Kit, RoleId, WeaponId } from '../shared/arsenal.ts';
-import { CHARGE, GRENADES, kitOf, ROLES, SHELLS, SIGHTS } from '../shared/arsenal.ts';
+import { CHARGE, GRENADES, kitOf, ROLES, SHELLS, SIGHTS, WEAPONS } from '../shared/arsenal.ts';
+import type { Climb } from '../shared/climb.ts';
+import { climbAt, posture } from '../shared/climb.ts';
 import type { Input } from '../shared/core.ts';
-import { BTN, CMD, DT, eyeHeight, idleInput, spreadOf } from '../shared/core.ts';
-import type { Fighter, GameEvent } from '../shared/game.ts';
+import { BTN, CMD, DT, eyeHeight, idleInput, spreadOf, wayOver } from '../shared/core.ts';
+import type { DoorHint, Fighter, GameEvent } from '../shared/game.ts';
 import { Game } from '../shared/game.ts';
 import { clamp, lerp } from '../shared/math.ts';
 import { FIRING_LINE, START } from '../shared/outskirts.ts';
@@ -14,13 +16,15 @@ import type { Action, Controls } from './input.ts';
 import type { Armoury } from './render/armoury.ts';
 import type { Loader } from './render/assets.ts';
 import type { Cars } from './render/cars.ts';
+import { Climber } from './render/climber.ts';
+import { DoorView } from './render/doors.ts';
 import type { Engine } from './render/engine.ts';
 import type { ViewModel } from './render/viewmodel.ts';
 import { FIRST, Seat } from './seat.ts';
 import type { Settings } from './settings.ts';
 import { saveSettings } from './settings.ts';
 import { flag, h, svg } from './ui/dom.ts';
-import type { HudView } from './ui/hud.ts';
+import type { HudView, Tip } from './ui/hud.ts';
 import { Hud, touchButtons } from './ui/hud.ts';
 import { ICON } from './ui/icons.ts';
 import type { Place } from './ui/menu.ts';
@@ -115,7 +119,20 @@ export class Play {
   private stow = 0;
 
   private used = false;
+  /** This press of the action key was for a vehicle: the rules must not see it any more until it is let go. */
+  private spent = false;
   private turn = 0;
+  private readonly doors: DoorView;
+  private door: DoorHint | null = null;
+  /** What the jump key would climb right now, and how often the player has done it: after a few times the hint stays away. */
+  private wall: Climb | null = null;
+  private climbs = 0;
+  private climber: Climber | null = null;
+  /** The climb in this picture, its time one step ago and now. */
+  private readonly over: { p: Climb | null; a: number; b: number } = { p: null, a: 0, b: 0 };
+  private readonly pose = posture();
+  /** Share of the climb that is done, 0-1. */
+  private done = 0;
   private near: { v: Vehicle; free: boolean } | null = null;
   private landing: { x: number; y: number; z: number; yaw: number } | null = null;
   private sat = 0;
@@ -148,9 +165,13 @@ export class Play {
     this.game.events = [];
     this.seat = new Seat(this.e, village, this.game, p.cars.list, p.carFiles, p.store);
     this.hud = new Hud(root);
+    this.doors = new DoorView(this.e, village.doors.list);
+    this.e.scene.add(this.doors.group);
+    this.e.shadows.scene.add(this.doors.shadows);
+    void p.store.arms().then((set) => (this.climber = new Climber(this.e, set, p.view.u.uProbe)));
     const button = (icon: keyof typeof ICON, label: string, run: () => void): HTMLElement => h('button', { type: 'button', 'aria-label': label, onclick: run }, svg(ICON[icon]));
     root.append(this.thumbs.root, h('div.corner', {}, button('menu', 'תפריט', () => this.act('menu')), button('status', 'סטטוס והתקדמות', () => this.act('status')), button('full', 'מסך מלא', () => fullscreen())), this.pane);
-    this.menu = new Menu(root, s, { changed: () => this.changed(), go: (to) => this.go(to), enter: () => this.enter(), aim: (on) => (this.wantAim = on), quality: () => this.reload() }, this.status.root);
+    this.menu = new Menu(root, s, { changed: () => this.changed(), go: (to) => this.go(to), enter: () => this.enter(), aim: (on) => (this.wantAim = on), reset: () => this.reset(), quality: () => this.reload() }, this.status.root);
     this.c.onAction = (a) => this.act(a);
     this.c.onRelease = () => this.playing && this.open();
     addEventListener('resize', () => this.resize());
@@ -179,6 +200,7 @@ export class Play {
     e.weather = game.weather = s.weather;
     e.rain = s.weather === 'RAIN' ? 1 : 0;
     this.c.sensitivity = s.sensitivity;
+    this.c.useKey = `Key${s.useKey}`;
     const kit = kitOf(s.role, s.sights[s.role]);
     if (me.role !== s.role || me.kit.sight !== kit.sight) {
       game.equip(me, kit, s.role);
@@ -279,6 +301,19 @@ export class Play {
     this.e.warm(x, z);
     this.e.post.cut();
   }
+  /** The village as it was at the beginning: doors closed, breaches, glass, vehicles and targets whole. */
+  private reset(): void {
+    const { x, z } = this.me.core;
+    const seated = this.seat.phase !== 'walk';
+    this.seat.leave();
+    this.sitting(false);
+    this.game.restore();
+    for (const b of this.p.village.breaches) this.e.setPanel(b.id, true);
+    // Someone who stands in a doorway or in a vehicle is put back at the beginning.
+    const at = this.game.floor(x, z);
+    if (seated || this.game.coll.blocked(x, at, z, 0.3, 1.8)) this.go('south');
+    this.hud.say('הכפר אופס: כל הדלתות סגורות');
+  }
   /** The player stands somewhere new at once: nothing may slide there. */
   private arrive(yaw: number): void {
     this.keep();
@@ -290,6 +325,8 @@ export class Play {
     const { core } = this.me;
     gazeOf(core, this.before);
     this.adsBefore = core.ads;
+    this.over.p = core.climb;
+    this.over.a = this.over.b = core.climbT;
   }
 
   // ---------------------------------------------------------------- one picture
@@ -324,6 +361,7 @@ export class Play {
     else this.sit(dt);
     this.hands(dt);
     this.damage();
+    this.doors.update(this.e.camera.position, this.spare / DT);
     this.p.cars.update();
     this.seat.draw(dt);
     this.e.render(dt);
@@ -352,27 +390,55 @@ export class Play {
     const use = (i.b & BTN.USE) !== 0;
     const pressed = use && !this.used;
     this.used = use;
+    if (!use) this.spent = false;
     this.turn = 0;
-    this.near = null;
+    this.near = this.door = this.wall = null;
     if (seat.phase === 'walk') {
-      if (me.alive && !me.core.air && !g.useHint(me)?.can) this.near = seat.door(me.core.x, me.core.z, i.yaw);
-      if (this.near && pressed) this.getIn(this.near);
+      const { core } = me;
+      const free = me.alive && !core.air && !core.climb;
+      // One key for everything: a door in reach comes first, then a place for a charge, then a vehicle.
+      this.door = g.doorHint(me);
+      if (free && !this.door && !g.useHint(me)?.can) this.near = seat.door(core.x, core.z, i.yaw);
+      if (this.near && pressed) {
+        this.spent = true;
+        this.getIn(this.near);
+      }
+      if (free && !this.door && !this.near && core.climbRest <= 0) this.wall = wayOver(core, i, Game.mods(me), WEAPONS[me.kit.weapon].weightKg, g.coll);
       if (g.tick % 15 === 0) this.approach();
     } else {
       this.turn = -i.mx;
       if (seat.phase === 'seat') {
         if (i.mz && this.sat > 1) this.hud.say('[NOT IMPLEMENTED] נהיגה: ההגה מסתובב, הרכב עומד', 1.2);
-        if (pressed) this.getOut();
+        if (pressed) {
+          this.spent = true;
+          this.getOut();
+        }
       }
     }
+    if (this.spent) i.b &= ~BTN.USE;
     if (seat.phase !== 'walk') i = idleInput(me.yaw);
     g.events = [];
     g.step((f) => (f === me ? i : idleInput(f.yaw)));
+    this.climbed();
     for (const q of g.events) this.on(q);
     if (!me.alive && seat.phase !== 'walk') {
       seat.leave();
       this.sitting(false);
     }
+  }
+  /** Times of the climb for the pictures of this step: one that has begun starts at its beginning, one that is over runs to its end. */
+  private climbed(): void {
+    const { over, me: { alive, core: c } } = this;
+    if (!alive) {
+      over.p = null;
+      return;
+    }
+    if (c.climb && c.climb !== over.p) {
+      over.p = c.climb;
+      over.a = 0;
+      this.climbs++;
+    }
+    over.b = c.climb ? c.climbT : over.p ? (c.climbBack ? 0 : over.p.sec) : 0;
   }
 
   // ---------------------------------------------------------------- vehicles
@@ -438,20 +504,26 @@ export class Play {
     this.fallen = toward(this.fallen, me.alive ? 0 : 1, 6, dt);
     const ads = this.menu.open ? this.aimed : lerp(this.adsBefore, q.ads, k);
     const speed = Math.hypot(q.vx, q.vz);
-    this.pace = toward(this.pace, q.air || !this.playing ? 0 : Math.min(1.5, speed / 4.2), 8, dt);
+    this.pace = toward(this.pace, q.air || q.climb || !this.playing ? 0 : Math.min(1.5, speed / 4.2), 8, dt);
     this.stride += dt * (q.sprint ? 9.6 : 5.2 + speed * 0.95);
     const w = this.stride;
     // Steps are felt from the hip only. Through the sight the camera is exactly the eye of the rules.
     const sway = (this.s.sway ? 1 : 0) * this.pace * (1 - ads);
     const side = Math.sin(w) * 0.013 * sway;
+    // On the way over a wall the head follows the body, and the hands take hold of the wall.
+    const { over, pose } = this;
+    this.done = over.p ? clamp(lerp(over.a, over.b, k) / over.p.sec, 0, 1) : 0;
+    if (over.p) climbAt(over.p, this.done, pose);
+    else pose.pitch = pose.roll = pose.hands = 0;
     const cam = e.camera;
     cam.position.set(view.x + Math.cos(view.yaw) * side, view.y - (1 - Math.abs(Math.cos(w))) * 0.02 * sway, view.z - Math.sin(view.yaw) * side);
     cam.rotation.order = 'YXZ';
-    cam.rotation.set(view.pitch, view.yaw, Math.sin(w) * 0.0035 * sway + jolt.roll + this.fallen * 0.9);
+    cam.rotation.set(clamp(view.pitch + pose.pitch, -1.5, 1.5), view.yaw, Math.sin(w) * 0.0035 * sway + jolt.roll + pose.roll + this.fallen * 0.9);
     const hip = this.hipFov();
     cam.fov = this.p.view.fov(hip, ads);
     c.zoom = Math.tan((cam.fov * RAD) / 2) / Math.tan((hip * RAD) / 2);
     this.shownAds = ads;
+    this.climber?.update(over.p, pose.hands, cam);
   }
 
   private sit(dt: number): void {
@@ -467,7 +539,9 @@ export class Play {
   private weapon(dt: number): void {
     const { view } = this.p;
     const { phase } = this.seat;
-    const down = this.wanted !== null || this.changing || !this.me.alive || (phase !== 'walk' && !(phase === 'exit' && this.seat.t > 1.25));
+    // Both hands are needed for a high wall, until the chest is above it.
+    const pull = this.over.p?.high === true && this.pose.hands > (this.done < 0.4 ? 0.02 : 0.9);
+    const down = this.wanted !== null || this.changing || !this.me.alive || pull || (phase !== 'walk' && !(phase === 'exit' && this.seat.t > 1.25));
     this.stow = step(this.stow, down ? 1 : 0, dt / (down ? 0.2 : 0.32));
     if (this.stow < 1 || !this.wanted || this.changing) return;
     const kit = this.wanted;
@@ -478,13 +552,14 @@ export class Play {
   private hands(dt: number): void {
     const { me, c, p: { view }, e } = this;
     const q = me.core;
+    view.light(dt);
     this.aimed = step(this.aimed, this.menu.open && this.wantAim ? 1 : 0, dt / 0.24);
     view.visible = this.stow < 1;
     view.hipFov = e.camera.aspect >= 1 ? 52 : 78;
     if (this.stow < 1)
       view.update(dt, {
         ads: this.shownAds, sprint: q.sprint === 1 && Math.hypot(q.vx, q.vz) > 1, crouch: q.crouch === 1, air: q.air, speed: this.menu.open ? 0 : Math.hypot(q.vx, q.vz),
-        turnX: (c.yaw - this.lastYaw) / dt, turnY: (c.pitch - this.lastPitch) / dt, suppression: me.supp, stow: this.stow,
+        turnX: (c.yaw - this.lastYaw) / dt, turnY: (c.pitch - this.lastPitch) / dt, suppression: me.supp, stow: this.stow, over: this.over.p && !this.over.p.high ? this.pose.hands : 0,
       });
     this.lastYaw = c.yaw;
     this.lastPitch = c.pitch;
@@ -567,11 +642,15 @@ export class Play {
   }
 
   // ---------------------------------------------------------------- displays
-  private tip(): string {
-    const key = this.c.touch ? '' : '[F] ';
-    if (this.seat.phase === 'seat') return this.sat < 7 ? `${key}יציאה מהרכב. ${this.c.touch ? 'הג\'ויסטיק מסובב' : 'A ו-D מסובבים'} את ההגה` : '';
-    if (!this.near || this.game.vehicles[this.near.v.id]!.stage >= STAGE.FIRE) return '';
-    return this.near.free ? `${key}כניסה לרכב` : 'דלת הנהג חסומה';
+  private tip(): Tip | null {
+    const key = this.s.useKey;
+    if (this.seat.phase === 'seat') return this.sat < 7 ? { key, text: `יציאה מהרכב. ${this.c.touch ? 'הג\'ויסטיק מסובב' : 'A ו-D מסובבים'} את ההגה` } : null;
+    if (this.seat.phase !== 'walk') return null;
+    const { door, near, wall, me } = this;
+    if (door) return { key, text: door.open ? 'סגירת הדלת' : me.core.crouch ? 'פתיחת הדלת בשקט' : 'פתיחת הדלת' };
+    if (near && this.game.vehicles[near.v.id]!.stage < STAGE.FIRE) return near.free ? { key, text: 'כניסה לרכב' } : { text: 'דלת הנהג חסומה', bad: true };
+    if (wall && this.climbs < 4) return { key: 'רווח', text: `${wall.high ? 'טיפוס על הקיר' : 'מעבר מעל הקיר'}${wall.quiet ? ' בשקט' : ''}` };
+    return null;
   }
   private display(dt: number): void {
     const { me, hud, game: g, e, c, thumbs } = this;
@@ -579,17 +658,18 @@ export class Play {
     const seated = this.seat.phase !== 'walk';
     const hint = seated ? null : g.useHint(me);
     const spread = spreadOf(me.core, me.kit, Game.mods(me));
-    const v: HudView = { fov: cam.fov, height: this.p.root.clientHeight, spread, hint, touch: c.touch, tip: this.tip() };
+    const v: HudView = { fov: cam.fov, height: this.p.root.clientHeight, spread, hint, touch: c.touch, use: this.s.useKey, tip: this.tip() };
     cam.getWorldDirection(AT);
     hud.update(dt, g, me, v, Math.atan2(-AT.x, -AT.z));
     hud.showStick(c.stick);
     g.targets.forEach((t, i) => e.scatter.fold(i, t.down, cam.position));
     this.p.root.classList.toggle('is-touch', c.touch);
     if (c.touch) {
-      const door = seated || this.near !== null;
+      const car = seated || this.near !== null;
       flag(thumbs.launcher, 'gone', !me.kit.launcher);
-      flag(thumbs.use, 'gone', !door && !hint?.can);
-      flag(thumbs.use, 'vehicle', door);
+      flag(thumbs.use, 'gone', !car && !this.door && !hint?.can);
+      thumbs.use.dataset.kind = car ? 'vehicle' : this.door ? 'leaf' : 'charge';
+      flag(thumbs.jump, 'held', this.wall !== null);
       flag(thumbs.detonate, 'gone', !g.placed.some((q) => q.by === me.id && q.t < 0));
       flag(thumbs.crouch, 'held', c.crouch);
       flag(thumbs.ads, 'held', c.aimToggle);

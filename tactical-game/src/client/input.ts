@@ -6,9 +6,9 @@ import { clamp } from '../shared/math.ts';
 export type Action = 'menu' | 'status' | 'person' | 'sight' | 'nade' | 'shell' | 'trigger' | 'detonate' | 'night' | 'role1' | 'role2' | 'role3' | 'role4' | 'role5' | 'role6';
 
 const MOVE: Readonly<Record<string, readonly [number, number]>> = { KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
-const HOLD: Readonly<Record<string, number>> = { ShiftLeft: BTN.SPRINT, ShiftRight: BTN.SPRINT, Space: BTN.JUMP, KeyR: BTN.RELOAD, KeyF: BTN.USE, KeyX: BTN.MODE, KeyG: BTN.THROW };
+const HOLD: Readonly<Record<string, number>> = { ShiftLeft: BTN.SPRINT, ShiftRight: BTN.SPRINT, Space: BTN.JUMP, KeyR: BTN.RELOAD, KeyX: BTN.MODE, KeyG: BTN.THROW };
 const TAP: Readonly<Record<string, Action>> = {
-  Tab: 'menu', KeyM: 'menu', KeyP: 'status', KeyV: 'person', KeyT: 'sight', KeyH: 'nade', KeyB: 'shell', KeyZ: 'trigger', KeyE: 'detonate', KeyN: 'night',
+  Tab: 'menu', KeyM: 'menu', KeyP: 'status', KeyV: 'person', KeyT: 'sight', KeyH: 'nade', KeyB: 'shell', KeyZ: 'trigger', KeyQ: 'detonate', KeyN: 'night',
   Digit1: 'role1', Digit2: 'role2', Digit3: 'role3', Digit4: 'role4', Digit5: 'role5', Digit6: 'role6',
 };
 /** Turn per pixel at the widest view. */
@@ -45,6 +45,8 @@ export class Controls {
   /** True when the browser refused to capture the mouse: then the view also turns while the pointer is near an edge. */
   free = false;
   touch: boolean;
+  /** Key for doors, vehicles and charges, chosen in the menu. */
+  useKey = 'KeyE';
   onAction: (a: Action) => void = () => {};
   onRelease: () => void = () => {};
   /** Place of the stick on the screen for the picture of it, null when it is not in use. */
@@ -142,6 +144,10 @@ export class Controls {
     this.cmds.push(c);
   }
 
+  private held(code: string): number {
+    return code === this.useKey ? BTN.USE : (HOLD[code] ?? 0);
+  }
+
   private key(e: KeyboardEvent, on: boolean): void {
     if (e.ctrlKey || e.altKey || e.metaKey) return;
     const t = e.target as HTMLElement | null;
@@ -153,14 +159,15 @@ export class Controls {
       return;
     }
     if (!this.enabled) return;
-    if (MOVE[e.code] || HOLD[e.code] || act || e.code === 'KeyC') e.preventDefault();
+    const b = this.held(e.code);
+    if (MOVE[e.code] || b || act || e.code === 'KeyC') e.preventDefault();
     if (!on) {
       this.keys.delete(e.code);
       return;
     }
     if (e.repeat) return;
     this.keys.add(e.code);
-    if (HOLD[e.code]) this.taps |= HOLD[e.code]!;
+    this.taps |= b;
     if (e.code === 'KeyC') this.crouch = !this.crouch;
     if (act) this.onAction(act);
   }
@@ -267,7 +274,7 @@ export class Controls {
         mx += m[0];
         mz += m[1];
       }
-      b |= HOLD[k] ?? 0;
+      b |= this.held(k);
     }
     for (const f of this.fingers.values()) {
       if (f.kind === 'move') {
