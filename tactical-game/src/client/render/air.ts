@@ -99,7 +99,7 @@ void main() {
 const FRAGMENT = /* glsl */ `
 uniform sampler2D uDepth;
 uniform sampler2D uNoise;
-uniform vec4 uClip;      // 1 / size of this picture, near, far
+uniform vec4 uClip;      // -, -, near, far
 in vec2 vQ;
 in vec4 vCol;
 in vec4 vMisc;
@@ -122,7 +122,7 @@ void main() {
   float body = ball * 1.25 + (n - .5) * (1.5 + .9 * age) - .22 - .28 * age;
   float a = smoothstep(0., .75, body) * vCol.a;
   // Soft where it meets walls and the ground. The weapon in front of the eye does not count.
-  float d = texture(uDepth, gl_FragCoord.xy * uClip.xy).r;
+  float d = texelFetch(uDepth, ivec2(gl_FragCoord.xy) * 2, 0).r;
   if (d > .0405 && d < 1.) {
     float z = uClip.z * uClip.w / (uClip.w - d * (uClip.w - uClip.z));
     a *= clamp((z - vZ) / .55 + .18, 0., 1.);

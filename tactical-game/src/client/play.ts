@@ -21,6 +21,7 @@ import type { Cars } from './render/cars.ts';
 import { Climber } from './render/climber.ts';
 import { DoorView } from './render/doors.ts';
 import type { Engine } from './render/engine.ts';
+import { wire } from './render/lamps.ts';
 import type { ViewModel } from './render/viewmodel.ts';
 import { Seat } from './seat.ts';
 import type { Settings } from './settings.ts';
@@ -169,6 +170,7 @@ export class Play {
     this.seat = new Seat(this.e, this.game, this.me, this.c, p.cars, p.carFiles, p.store);
     this.hud = new Hud(root);
     this.doors = new DoorView(this.e, village.doors.list);
+    this.e.cars = p.cars.list;
     this.e.scene.add(this.doors.group);
     this.e.shadows.scene.add(this.doors.shadows);
     void p.store.arms().then((set) => (this.climber = new Climber(this.e, set, p.view.u.uProbe)));
@@ -355,7 +357,9 @@ export class Play {
     this.e.wet = this.game.wet;
     this.weapon(dt);
     const k = this.spare / DT;
-    this.p.cars.follow(this.p.village.fleet.list, k);
+    const { cars, village: { fleet } } = this.p;
+    cars.follow(fleet.list, k);
+    this.e.lamps.car = wire(fleet.list, cars.list, this.e.camera.position, dt);
     this.seat.update(running ? dt : 0, k, this.jolt);
     if (this.seat.phase === 'walk') this.walk(dt);
     else this.sit(dt);

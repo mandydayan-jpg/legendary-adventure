@@ -7,6 +7,7 @@ import { texture } from './assets.ts';
 import { CHANNELS } from './city.ts';
 import type { Engine } from './engine.ts';
 import { LAYER } from './engine.ts';
+import { BEAM_LAYER } from './lamps.ts';
 import { probeTo } from './viewmodel.ts';
 
 /** Vehicles: real panels with gaps, clear coat, dust that lies where it would really gather, glass that shows the seats behind it. */
@@ -64,7 +65,7 @@ export const PAINTS = {
 export type PaintName = keyof typeof PAINTS;
 
 /** Same order as MATS in tools/carkit.py: colour, roughness, metal, clear coat, how well dust sticks, kind of pattern. */
-const KIND = { NONE: 0, PAINT: 1, TYRE: 2, MESH: 3, PLATE: 4, CLOTH: 5, GRAIN: 6, BRAKE: 7, HOLE: 8, LIT: 9 } as const;
+const KIND = { NONE: 0, PAINT: 1, TYRE: 2, MESH: 3, PLATE: 4, CLOTH: 5, GRAIN: 6, BRAKE: 7, HOLE: 8, LIT: 9, BULB: 10, HOUSE: 11 } as const;
 const TABLE: readonly (readonly [string, number, number, number, number, number, number, number, number])[] = [
   ['paint', 1, 1, 1, 0.42, 0, 1, 1, KIND.PAINT],
   ['plastic', 0.036, 0.036, 0.035, 0.6, 0, 0, 0.88, KIND.GRAIN],
@@ -81,13 +82,13 @@ const TABLE: readonly (readonly [string, number, number, number, number, number,
   ['trim', 0.032, 0.032, 0.032, 0.68, 0, 0, 0.3, KIND.GRAIN],
   ['mirror', 0.86, 0.87, 0.87, 0.02, 1, 0, 0.45, KIND.NONE],
   ['plate', 0.72, 0.55, 0.08, 0.42, 0, 0, 0.8, KIND.PLATE],
-  ['redin', 0.24, 0.012, 0.01, 0.35, 0, 0, 0.1, KIND.NONE],
+  ['redin', 0.24, 0.012, 0.01, 0.35, 0, 0, 0.1, KIND.HOUSE],
   ['amber', 0.72, 0.2, 0.02, 0.32, 0, 0, 0.15, KIND.NONE],
   ['gap', 0.006, 0.006, 0.006, 0.95, 0, 0, 0.3, KIND.HOLE],
   ['led', 0.82, 0.84, 0.85, 0.32, 0, 0, 0.1, KIND.LIT],
   ['liner', 0.03, 0.03, 0.03, 0.78, 0, 0, 1.2, KIND.GRAIN],
   ['mesh', 0.014, 0.014, 0.015, 0.4, 0, 0, 0.8, KIND.MESH],
-  ['bulb', 0.6, 0.64, 0.68, 0.04, 0.9, 0, 0.05, KIND.NONE],
+  ['bulb', 0.6, 0.64, 0.68, 0.04, 0.9, 0, 0.05, KIND.BULB],
   ['canvas', 0.2, 0.175, 0.115, 0.95, 0, 0, 1, KIND.CLOTH],
   ['wood', 0.3, 0.2, 0.115, 0.82, 0, 0, 1, KIND.GRAIN],
   ['cargo', 0.09, 0.105, 0.055, 0.55, 0, 0, 0.9, KIND.GRAIN],
@@ -360,7 +361,16 @@ void main() {
     col = col * (1. - f) + envSample(R, cr) * f * ro;
     if (sh > 0.) col += uSunCol * sh * specLight(N, V, uSunDir, max(cr * cr, .0016), vec3(.04)) * coat;
   }
-  if (kind == ${KIND.LIT}) col += uLit * vA.rgb;
+  // Lamps, front ones ahead of the middle of the vehicle.
+  if (kind == ${KIND.LIT}) col += o.y > 0. ? uLit.x * vec3(5., 5.2, 5.5) : uLit.y * vec3(8., .16, .07);
+  else if (kind == ${KIND.HOUSE}) col += uLit.y * vec3(.6, .012, .006);
+  else if (kind == ${KIND.BULB}) {
+    if (o.y > 0. && o.z > .8) {
+      // The ball of a projector: from inside of the beam it blinds, from above it is only bright.
+      vec3 e = mat3(uToCar) * V;
+      col += uLit.x * vec3(.96, .98, 1.) * (1.2 + 3. * nv * nv + (e.y > .05 ? 24. * dipped(e.x / e.y, e.z / e.y, .011) : 0.));
+    } else if (o.y < 0. && abs(o.x) > .5) col += uLit.z * vec3(4., 4.1, 4.2);
+  }
   oColor = vec4(fog(safe(col), vP), 1.);
 }`;
 
@@ -427,7 +437,9 @@ void main() {
   vec3 body = vA.rgb * (ambient(bk, N, G) * vLight.w + uSunCol * s * max(nl, 0.) * .6) * (1. - vA.a) * (back ? .25 : 1.);
   vec3 col = refl * (1. - .8 * D) + lit * D + body * (1. - D);
   col += pointLights(Surf(soil * D, N, G, .1, 0., 1.), vP, V, vec3(.045), soil * D);
-  if (kind == 3) col += uLit * vA.rgb * .5;
+  // Lamps shine through their covers and through the dust on them.
+  if (kind == 3) col += uLit.y * vec3(.9, .02, .012) * (.4 + .6 * nv);
+  else if (kind == 2 && o.y > 0.) col += uLit.x * (.02 + soil * D * 1.6);
   vec4 h = airAt(vP);
   oColor = vec4(mix(safe(col), h.rgb * (1. - T), h.a), 1. - T);
 }`;
@@ -474,8 +486,10 @@ export interface Car {
   readonly shadow: THREE.Group;
   /** Charred share, 0-1. */
   burnt: number;
-  /** Lamps on. */
+  /** Head lamps, rear and brake lamps, reversing lamps: 0-1 each. */
   lit: number;
+  tail: number;
+  back: number;
   /** Radians that the driver's door is open. */
   open: number;
   /** The simple seats and dashboard are drawn. Off while the full cabin takes their place. */
@@ -584,7 +598,7 @@ export class Cars {
       uMat: { value: this.table }, uDust: { value: dust }, uPaint: { value: new THREE.Vector4(...PAINTS[o.paint]) }, uProbe: { value: probe }, uState: { value: state }, uToCar: { value: toCar },
       uWh: { value: new THREE.Vector4(-W.front, -W.rear, W.z, meta.arch) }, uTyre: { value: new THREE.Vector2(W.rim, W.r) }, uPlate: { value: plateTexture(o.plate) }, uLit: { value: lamp }, uWipe: { value: wipe },
     };
-    const head = 'uniform vec3 uLit;\nuniform vec2 uTyre;\n';
+    const head = 'uniform vec3 uLit;           // head lamps, rear and brake lamps, reversing lamps\nuniform vec2 uTyre;\n';
     const m: Mats = {
       body: mats.lit(CAR_VERTEX, head + CAR_FRAGMENT, own, { side: THREE.FrontSide }),
       wheel: mats.lit(CAR_VERTEX, head + CAR_FRAGMENT, own, { side: THREE.FrontSide, defines: { WHEEL: '1' } }),
@@ -681,7 +695,7 @@ export class Cars {
     const shell: Car['shell'] = (l, material) => ({ body: new THREE.Mesh(part('body', l), material), door: new THREE.Mesh(part('door', l), material) });
     const at = { x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 0 };
     const car: Own = {
-      o, model, group, shadow, burnt: 0, lit: 0, open: 0, simple: true, u: own, around: probe, depth: this.depth, shell, lods, hinges, plain, wheels: rolling, at, rolls: new Float64Array(12).fill(Number.NaN), far, moving: false, still: 0, doorAt: 0,
+      o, model, group, shadow, burnt: 0, lit: 0, tail: 0, back: 0, open: 0, simple: true, u: own, around: probe, depth: this.depth, shell, lods, hinges, plain, wheels: rolling, at, rolls: new Float64Array(12).fill(Number.NaN), far, moving: false, still: 0, doorAt: 0,
       mats: m, contact, state, lamp, probe, light: new Float32Array(CHANNELS * 6), lod: -1,
     };
     this.relight(car, 1);
@@ -750,7 +764,7 @@ export class Cars {
     c.still = 0;
     if (first || c.moving) return;
     c.moving = true;
-    for (const x of c.far) x.layers.disable(2);
+    for (const x of c.far) x.layers.set(BEAM_LAYER);
     this.e.shadows.farDirty = true;
   }
 
@@ -826,7 +840,7 @@ export class Cars {
       c.group.visible = e < far;
       c.contact.visible = e < mid * 2;
       c.state.z = c.burnt;
-      c.lamp.setScalar(c.lit * 6);
+      c.lamp.set(c.lit, c.tail, c.back);
       if (c.open !== c.doorAt) {
         c.doorAt = c.open;
         // Outwards is a turn to the right about the upward axis.
@@ -840,7 +854,7 @@ export class Cars {
       if (c.moving ? (this.frame + i) % 3 === 0 : (this.frame + i) % 20 === 0) this.relight(c, c.moving ? 0.35 : 1);
       if (c.moving && ++c.still > 40) {
         c.moving = false;
-        for (const h of c.far) h.layers.enable(2);
+        for (const h of c.far) h.layers.set(LAYER.FAR);
         this.e.shadows.farDirty = true;
       }
     });

@@ -6,6 +6,7 @@ import type { Gear, Readings } from './dials.ts';
 import { clusterFace, DIAL, FACE, FONT, InfoPanel, LAMPS, NAV_SPLIT, NavPanel, RESTING, signAtlas } from './dials.ts';
 import type { Engine } from './engine.ts';
 import { LAYER } from './engine.ts';
+import { road } from './lamps.ts';
 import type { CabinUniforms } from './materials.ts';
 import { OwnShadow } from './shadows.ts';
 import type { WheelMeta } from './steering.ts';
@@ -681,6 +682,9 @@ export class Cockpit {
     this.update(0);
   }
 
+  /** Light of the own beams that comes back from the road, see road() in lamps.ts. */
+  readonly road = new THREE.Vector3();
+
   /** Radians, positive = to the left, against the clock for the driver. */
   steer(angle: number): void {
     const { rotation } = this.axes.wheel;
@@ -720,6 +724,7 @@ export class Cockpit {
     const bounce = shared.uBounceCol!.value as THREE.Vector3;
     const lamp = shared.uLampCol!.value as THREE.Vector3;
     const fill = (u.uFill!.value as THREE.Vector3).set(0, 0, 0);
+    road(car.lit, e.sky.state.night, hor, lamp, this.road);
     for (let i = 0; i < 6; i++) {
       const w = V.set(+(i >> 1 === 0), +(i >> 1 === 1), +(i >> 1 === 2)).multiplyScalar(i & 1 ? -1 : 1).applyMatrix3(R3);
       const p = car.around;
@@ -729,6 +734,7 @@ export class Cockpit {
       const L = W.set(0, 0, 0).addScaledVector(p[w.x > 0 ? 0 : 1]!, a).addScaledVector(p[w.y > 0 ? 2 : 3]!, b).addScaledVector(p[w.z > 0 ? 4 : 5]!, c);
       // The roof hides the deep blue overhead, so also what falls down in here is mostly light of the haze.
       const up = THREE.MathUtils.clamp(w.y * 0.25 + 0.2, 0, 1);
+      if (i === FRONT) L.add(this.road);
       const k = L.x * (1 + 0.22 * (w.x * sun.x + w.z * sun.z));
       out[i]!.set((hor.x + (zen.x - hor.x) * up) * k + bounce.x * L.y + lamp.x * L.z, (hor.y + (zen.y - hor.y) * up) * k + bounce.y * L.y + lamp.y * L.z, (hor.z + (zen.z - hor.z) * up) * k + bounce.z * L.y + lamp.z * L.z);
       fill.addScaledVector(out[i]!, FILL / 6);
@@ -794,3 +800,5 @@ export class Cockpit {
 }
 /** Light that is everywhere in the cabin, as a share of the mean light outside. A design choice so that the dashboard stays readable in the sun. */
 const FILL = 0.085;
+/** The side of the vehicle that looks ahead, -z. */
+export const FRONT = 5;

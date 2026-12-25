@@ -4,6 +4,27 @@ import * as THREE from 'three';
 const NEAR_DEPTH = /* glsl */ `
 #define OWN .0405
 float away(float d) { return .144 / max(6.012 - (d - .02) / .02 * 5.988, .02); }`;
+/** Smoke, beams and glare from the half size picture over the world. At an edge only those of its pixels count that look as far as this place does. */
+const OVER = /* glsl */ `
+uniform sampler2D uAir, uD;
+uniform vec3 uClip;          // near, far, 1 = there is something in the air
+float metres(float d) { return uClip.x * uClip.y / (uClip.y - d * (uClip.y - uClip.x)); }
+vec4 airAt(vec2 uv, float d) {
+  ivec2 m = textureSize(uAir, 0) - 1;
+  vec2 q = uv * vec2(m + 1) - .5, f = fract(q);
+  ivec2 i = ivec2(floor(q));
+  float z = metres(d), w = 0.;
+  vec4 a = vec4(0.);
+  for (int k = 0; k < 4; k++) {
+    ivec2 o = ivec2(k & 1, k >> 1), c = clamp(i + o, ivec2(0), m);
+    vec2 b = mix(1. - f, f, vec2(o));
+    float p = (b.x * b.y + .02) / (.06 + abs(metres(texelFetch(uD, c * 2, 0).r) - z) / z);
+    a += texelFetch(uAir, c, 0) * p;
+    w += p;
+  }
+  return a / w;
+}
+vec3 through(vec3 c, vec4 a) { return c * a.a + a.rgb; }`;
 const VERT = 'out vec2 vUv; void main() { vUv = position.xy * .5 + .5; gl_Position = vec4(position.xy, 0., 1.); }';
 
 export interface PostTier {
@@ -41,6 +62,9 @@ export class Post {
   private ao: THREE.WebGLRenderTarget | null = null;
   private aoRaw: THREE.WebGLRenderTarget | null = null;
   private near: THREE.WebGLRenderTarget | null = null;
+  /** Half size picture of everything that hangs in the air. Alpha: share of the world behind it that still shows. */
+  private air: THREE.WebGLRenderTarget | null = null;
+  private airy = false;
   private readonly eye: [THREE.WebGLRenderTarget, THREE.WebGLRenderTarget];
   private eyeAt = 0;
   private readonly m: Record<'down' | 'up' | 'ao' | 'blur' | 'near' | 'meter' | 'final', THREE.ShaderMaterial>;
@@ -65,14 +89,19 @@ export class Post {
     this.m = {
       down: mat(
         /* glsl */ `
-uniform sampler2D uT; uniform vec2 uPx; uniform float uFirst; out vec4 o;
-vec3 q(vec2 d) { vec3 c = texture(uT, vUv + d * uPx).rgb; if (uFirst > .5) c = min(c, vec3(12.)) / (1. + max(c.r, max(c.g, c.b)) * .25); return c; }
+uniform sampler2D uT, uAir; uniform vec2 uPx; uniform vec2 uFirst; out vec4 o;
+vec3 q(vec2 d) {
+  vec3 c = texture(uT, vUv + d * uPx).rgb;
+  if (uFirst.y > .5) { vec4 a = texture(uAir, vUv + d * uPx); c = c * a.a + a.rgb; }
+  if (uFirst.x > .5) c = min(c, vec3(12.)) / (1. + max(c.r, max(c.g, c.b)) * .25);
+  return c;
+}
 void main() {
   vec3 a = q(vec2(-1., -1.)) + q(vec2(1., -1.)) + q(vec2(-1., 1.)) + q(vec2(1., 1.));
   vec3 b = q(vec2(-2., 0.)) + q(vec2(2., 0.)) + q(vec2(0., -2.)) + q(vec2(0., 2.));
   o = vec4(a * .16 + b * .06 + q(vec2(0.)) * .12, 1.);
 }`,
-        { uT: { value: null }, uPx: { value: new THREE.Vector2() }, uFirst: { value: 0 } },
+        { uT: { value: null }, uAir: { value: null }, uPx: { value: new THREE.Vector2() }, uFirst: { value: new THREE.Vector2() } },
       ),
       up: mat(
         /* glsl */ `
@@ -181,9 +210,10 @@ void main() {
       final: mat(
         /* glsl */ `
 uniform sampler2D uT, uBloom, uAo, uEye, uNoise; uniform vec2 uPx; uniform float uTime, uNight, uAspect; uniform vec4 uFx, uFx2, uScope; out vec4 o;
-#ifdef DOF
-uniform sampler2D uNearA, uNearB, uD; uniform vec2 uK;
 ${NEAR_DEPTH}
+${OVER}
+#ifdef DOF
+uniform sampler2D uNearA, uNearB; uniform vec2 uK;
 #endif
 /** ACES Filmic: the RRT and ODT fit by Stephen Hill, the same one three.js uses, including its 1 / 0.6 scale. */
 vec3 aces(vec3 c) {
@@ -201,7 +231,7 @@ void main() {
   if (sup > .3) uv += (texture(uNoise, vec2(uTime * .37, uTime * .21)).rg - .5) * .006 * (sup - .3);
   vec3 c;
   // Lens: colours part slightly towards the edges.
-  float ca = (.0003 + .004 * sup + .003 * hurt) * r2 * 4.;
+  float ca = (.00012 + .004 * sup + .003 * hurt) * r2 * 4.;
   c.r = texture(uT, uv - p * ca).r;
   c.g = texture(uT, uv).g;
   c.b = texture(uT, uv + p * ca).b;
@@ -209,6 +239,18 @@ void main() {
   vec3 n = texture(uT, uv + vec2(uPx.x, 0.)).rgb + texture(uT, uv - vec2(uPx.x, 0.)).rgb + texture(uT, uv + vec2(0., uPx.y)).rgb + texture(uT, uv - vec2(0., uPx.y)).rgb;
   c = max(c + (c - n * .25) * .38 * (1. - sup * .6), c * .5);
 #endif
+#ifdef AO
+  // Contact shading belongs to surfaces, not to the smoke in front of them.
+  float ao = texture(uAo, uv).r;
+  c *= mix(mix(ao, 1., clamp(dot(c, vec3(.3)) * .16, 0., .55)), 1., uFx2.y);
+#endif
+  float depth = textureLod(uD, uv, 0.).r;
+  vec4 veil = vec4(0., 0., 0., 1.);
+  if (uClip.z > .5) {
+    veil = airAt(uv, depth);
+    // Nothing lies over the weapon. The glass of a sight keeps its mark: there the picture holds more light than comes from the world, see optics.ts.
+    if (depth >= OWN) c = mix(through(c, veil), c, smoothstep(.9, .5, texture(uT, uv).a));
+  }
 #ifdef DOF
   if (uFx2.x > .01) {
     vec2 hp = uPx;
@@ -219,8 +261,8 @@ void main() {
     }
     n = vec4(n.rgb / max(n.a, 1e-4), n.a * .25);
     vec4 f = texture(uNearB, uv);
-    float d = textureLod(uD, uv, 0.).r;
-    float soft = d < OWN ? smoothstep(1.2, 2.6, uK.x / away(d)) : 0.;
+    if (uClip.z > .5) f.rgb = through(f.rgb, texture(uAir, uv));
+    float soft = depth < OWN ? smoothstep(1.2, 2.6, uK.x / away(depth)) : 0.;
     vec3 base = mix(c, f.a > .02 ? f.rgb : n.rgb, soft * uFx2.x);
     c = mix(base, n.rgb, n.a * uFx2.x);
   }
@@ -239,13 +281,9 @@ void main() {
         float a = float(i) * 2.39996 + n, k = sqrt((float(i) + .5) / 12.) * .035 * uFx2.y;
         b += texture(uT, uv + vec2(cos(a) / uAspect, sin(a)) * k).rgb;
       }
-      c = mix(c, b / 12. * mix(1., .10, smoothstep(1., 1.5, d)), scope);
+      c = mix(c, through(b / 12., veil) * mix(1., .10, smoothstep(1., 1.5, d)), scope);
     }
   }
-#ifdef AO
-  float ao = texture(uAo, uv).r;
-  c *= mix(mix(ao, 1., clamp(dot(c, vec3(.3)) * .16, 0., .55)), 1., scope);
-#endif
   vec2 ev = exp(texelFetch(uEye, ivec2(0), 0).rg);
   // Middle grey for the average, but bright walls and the sky never rise above the shoulder of the curve.
   // In a vehicle the dark cabin fills most of the picture. There the eye stays with the bright world behind the windows.
@@ -271,11 +309,13 @@ void main() {
   c = mix(c, c * vec3(1., .42, .36) + vec3(.045, .0, .0), hurt * smoothstep(.12, .8, r2) * (.75 + .25 * sin(uTime * 5.)));
   c = mix(c, vec3(1., .985, .95), flash);
   c = pow(clamp(c, 0., 1.), vec3(1. / 2.2));
-  float gr = texture(uNoise, vUv * vec2(uAspect, 1.) * 3.1 + fract(uTime * vec2(11.3, 5.9))).b - .5;
-  c += gr * (.028 + .03 * uNight) * (1. - l * .6);
+  // Grain of single pixels. It also hides the steps between the dark tones of the night.
+  vec3 h = fract(vec3(gl_FragCoord.xyx) * .1031 + fract(uTime * vec3(7.13, 3.77, 5.31)));
+  h += dot(h, h.yzx + 33.33);
+  c += (fract((h.x + h.y) * h.z) - .5) * (.022 + .016 * uNight) * (1. - l * .6);
   o = vec4(c, 1.);
 }`,
-        { uT: { value: null }, uBloom: { value: null }, uAo: { value: null }, uEye: { value: null }, uNoise: { value: noise }, uPx: { value: new THREE.Vector2() }, uTime: { value: 0 }, uNight: { value: 0 }, uAspect: { value: 1 }, uFx: { value: new THREE.Vector4() }, uFx2: { value: new THREE.Vector4() }, uScope: { value: this.fx.scopeAt }, uNearA: { value: null }, uNearB: { value: null }, uD: { value: null }, uK: { value: new THREE.Vector2() } },
+        { uT: { value: null }, uBloom: { value: null }, uAo: { value: null }, uEye: { value: null }, uNoise: { value: noise }, uPx: { value: new THREE.Vector2() }, uTime: { value: 0 }, uNight: { value: 0 }, uAspect: { value: 1 }, uFx: { value: new THREE.Vector4() }, uFx2: { value: new THREE.Vector4() }, uScope: { value: this.fx.scopeAt }, uNearA: { value: null }, uNearB: { value: null }, uD: { value: null }, uAir: { value: null }, uClip: { value: new THREE.Vector3(0.1, 1000, 0) }, uK: { value: new THREE.Vector2() } },
         { ...(tier.ao ? { AO: '1' } : {}), ...(tier.dof ? { DOF: '1' } : {}), SHARPEN: '1' },
       ),
     };
@@ -292,6 +332,8 @@ void main() {
     this.ao?.dispose();
     this.aoRaw?.dispose();
     this.near?.dispose();
+    this.air?.dispose();
+    this.air = null;
     if (this.tier.dof) this.near = new THREE.WebGLRenderTarget(w >> 1, h >> 1, { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: false, count: 2 });
     for (const c of this.chain) c.dispose();
     const depthTexture = new THREE.DepthTexture(w, h, THREE.UnsignedIntType);
@@ -308,6 +350,20 @@ void main() {
     this.quad.material = m;
     this.r.setRenderTarget(to);
     this.r.render(this.scene, this.cam);
+  }
+
+  /** Draws what hangs in the air into a picture of half the size. Called between the world and finish(). */
+  drawAir(draw: (r: THREE.WebGLRenderer) => void): void {
+    const { r } = this;
+    this.air ??= new THREE.WebGLRenderTarget(this.width >> 1, this.height >> 1, { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: false });
+    const auto = r.autoClear;
+    r.autoClear = false;
+    r.setRenderTarget(this.air);
+    r.clear();
+    draw(r);
+    r.setRenderTarget(null);
+    r.autoClear = auto;
+    this.airy = true;
   }
 
   /** Draws the finished image to the canvas. */
@@ -336,16 +392,16 @@ void main() {
       this.pass(m.near, this.near);
       m.final.uniforms.uNearA!.value = this.near.textures[0];
       m.final.uniforms.uNearB!.value = this.near.textures[1];
-      m.final.uniforms.uD!.value = this.hdr.depthTexture;
       (m.final.uniforms.uK!.value as THREE.Vector2).copy(u.uK!.value as THREE.Vector2);
     }
     let src: THREE.Texture = this.hdr.texture;
     let sw = this.width;
     let sh = this.height;
+    m.down.uniforms.uAir!.value = m.final.uniforms.uAir!.value = this.airy ? this.air!.texture : null;
     chain.forEach((c, i) => {
       m.down.uniforms.uT!.value = src;
       (m.down.uniforms.uPx!.value as THREE.Vector2).set(1 / sw, 1 / sh);
-      m.down.uniforms.uFirst!.value = i === 0 ? 1 : 0;
+      (m.down.uniforms.uFirst!.value as THREE.Vector2).set(i === 0 ? 1 : 0, i === 0 && this.airy ? 1 : 0);
       this.pass(m.down, c);
       src = c.texture;
       sw = c.width;
@@ -376,6 +432,8 @@ void main() {
     f.uBloom!.value = chain[0]!.texture;
     f.uAo!.value = this.ao?.texture ?? null;
     f.uEye!.value = next.texture;
+    f.uD!.value = this.hdr.depthTexture;
+    (f.uClip!.value as THREE.Vector3).set(camera.near, camera.far, this.airy ? 1 : 0);
     (f.uPx!.value as THREE.Vector2).set(1 / this.width, 1 / this.height);
     f.uTime!.value = time % 1000;
     f.uNight!.value = night;
@@ -383,6 +441,7 @@ void main() {
     (f.uFx!.value as THREE.Vector4).set(this.fx.suppression, this.fx.hurt, this.fx.flash, this.fx.nvg);
     (f.uFx2!.value as THREE.Vector4).set(ads, this.fx.scope, this.fx.cabin, 0);
     this.pass(m.final, null);
+    this.airy = false;
     r.autoClear = auto;
   }
   private readonly spare: THREE.WebGLRenderTarget[] = [];

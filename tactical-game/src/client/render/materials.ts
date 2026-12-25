@@ -20,6 +20,7 @@ export function sharedUniforms(): Shared {
     uSh0: { value: null }, uSh1: { value: null }, uSh2: { value: null }, uShM0: { value: new THREE.Matrix4() }, uShM1: { value: new THREE.Matrix4() }, uShM2: { value: new THREE.Matrix4() },
     uShT: v4(1, 1, 1, 0.02), uShN: v4(),
     uPL: { value: Array.from({ length: POINT_LIGHTS }, () => new THREE.Vector4()) }, uPC: { value: Array.from({ length: POINT_LIGHTS }, () => new THREE.Vector3()) },
+    uHM: { value: new THREE.Matrix4() }, uHT: { value: new THREE.Matrix4() }, uHL: v4(), uHS: { value: null },
     uNoise: { value: null }, uWide: { value: null },
   };
 }
@@ -723,7 +724,8 @@ void main() {
   oColor = vec4(fog(safe(col), vP), min(a, 1.));
 }`,
       { uTile: card },
-      { side: THREE.DoubleSide, alphaToCoverage: true, defines: { LEAVES: '1', ...modeDef(mode) } },
+      // The alpha only decides which samples are covered. In the picture a leaf is as solid as a wall, see Post.
+      { side: THREE.DoubleSide, alphaToCoverage: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, defines: { LEAVES: '1', ...modeDef(mode) } },
     );
   }
 

@@ -28,6 +28,29 @@ uniform vec4 uShT;       // texel size of the three maps in metres, softness in 
 uniform vec4 uShN;       // 1 / resolution of the three maps, maps in use
 uniform vec4 uPL[NPL];   // position and reach of the point lights
 uniform vec3 uPC[NPL];
+uniform mat4 uHM;        // world to the axes of the head lamps: x right, y up, z ahead, from the middle between the two
+uniform mat4 uHT;        // world to the depth map that is drawn from there
+uniform vec4 uHL;        // strength of one beam, 0 = off, half the way between the lamps, 1 / reach, step in front of a surface per metre of distance
+uniform sampler2DShadow uHS;
+#define HEAD_COL vec3(.96, .98, 1.)
+/** Dipped beam, share of its full strength. a: metres to the right, b: metres up, both per metre ahead, soft: half the width of the upper edge. This edge lies just below the horizon and climbs on the right to show the side of the road. */
+float dipped(float a, float b, float soft) {
+  float e = b + .011 - clamp(a * .268, 0., .045);
+  float low = min(e, 0.);
+  return smoothstep(soft + .002, .002 - soft, e) * (.62 * exp(low * 20. - a * a * 24.) + .38 * exp(low * 7. - a * a * 3.)) * smoothstep(1., .7, abs(a)) * smoothstep(-.95, -.6, b);
+}
+/** Both beams at a place in the axes of the lamps: the left one, the right one. */
+vec2 beams(vec3 q, float soft) {
+  float far = 1. - q.z * uHL.z;
+  if (q.z < .05 || far <= 0.) return vec2(0.);
+  float z = 1. / q.z;
+  return vec2(dipped((q.x + uHL.y) * z, q.y * z, soft), dipped((q.x - uHL.y) * z, q.y * z, soft)) * min(far * 3., 1.);
+}
+/** 1 = nothing stands between the lamps and this place. Below the map there is only the ground right in front of the bumper. */
+float headFree(vec3 P) {
+  vec4 m = uHT * vec4(P, 1.);
+  return m.y > 0. ? textureLod(uHS, m.xyz / m.w, 0.) : 1.;
+}
 `;
 
 export const LIGHTING = /* glsl */ `
@@ -155,8 +178,33 @@ vec3 specLight(vec3 N, vec3 V, vec3 L, float a, vec3 F0) {
 }
 vec3 envSample(vec3 R, float rough) { return textureLod(uEnv, vec3(R.x, R.y, R.z), sqrt(rough) * uEnvP.y).rgb * uEnvP.x; }
 
+/** Head lamps of a vehicle on a surface. Rough ground throws much of a grazing light back to where it came from (Oren and Nayar), only that is why a driver sees the road. A wet road is smooth and stays dark for the driver. */
+vec3 headLights(Surf s, vec3 P, vec3 V, vec3 F0, vec3 dif) {
+  vec3 q = (uHM * vec4(P, 1.)).xyz;
+  vec2 k = beams(q, .011);
+  float sum = k.x + k.y;
+  if (sum < 1e-4) return vec3(0.);
+  // The lamp that gives more of the light here decides where it comes from.
+  vec3 L = vec3((k.y - k.x) / sum * uHL.y - q.x, -q.y, -q.z) * mat3(uHM);
+  float d2 = dot(L, L);
+  L *= inversesqrt(d2);
+  float gl = dot(s.G, L);
+  if (gl <= 0.) return vec3(0.);
+  vec4 m = uHT * vec4(P + s.G * q.z * uHL.w, 1.);
+  float sh = m.y > 0. ? shTap(uHS, m.xyz / m.w, uHL.w * .34, ign(gl_FragCoord.xy) * 6.2832) : 1.;
+  if (sh <= 0.) return vec3(0.);
+  // The relief is drawn softer than it is: in light that comes in this flat every grain would be black on one side.
+  vec3 n = normalize(mix(s.N, s.G, .45));
+  float nl = max(dot(n, L), 0.), nv = max(dot(n, V), 1e-3);
+  float t = dot(L, V) - nl * nv, b = .26 * s.rough * s.rough;
+  float on = nl * max(1. - .5 * b + b * t / (t > 0. ? max(nl, nv) : 1.), 0.);
+  float E = uHL.x * sum / (d2 + 20.);
+  E *= sh * smoothstep(0., .01, gl) / (1. + E * .07);
+  return E * HEAD_COL * (dif * on + specLight(s.N, V, L, max(s.rough * s.rough, .02), F0));
+}
+
 vec3 pointLights(Surf s, vec3 P, vec3 V, vec3 F0, vec3 dif) {
-  vec3 o = vec3(0.);
+  vec3 o = uHL.x > 0. ? headLights(s, P, V, F0, dif) : vec3(0.);
   for (int i = 0; i < NPL; i++) {
     float r = uPL[i].w;
     if (r <= 0.) continue;

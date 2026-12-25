@@ -5,6 +5,7 @@ import type { ArmSet } from './armoury.ts';
 import { gearTextures } from './armoury.ts';
 import type { Loader, Pack } from './assets.ts';
 import type { Cockpit } from './cockpit.ts';
+import { FRONT } from './cockpit.ts';
 import type { Engine } from './engine.ts';
 import type { GearTextures } from './materials.ts';
 import { OwnShadow } from './shadows.ts';
@@ -165,6 +166,7 @@ export class Driver {
         o.addScaledVector(src[a * 2 + (w > 0 ? 0 : 1)]!, w * w);
       }
     }
+    this.side[FRONT]!.add(this.cab.road);
     for (let i = 0; i < 6; i++) {
       IN[i]!.set(0, 0, 0);
       for (let j = 0; j < 6; j++) IN[i]!.addScaledVector(this.side[j]!, meta.hold[i]![j]! + steering.fill / 6);

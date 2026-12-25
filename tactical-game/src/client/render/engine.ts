@@ -2,10 +2,14 @@ import * as THREE from 'three';
 import { CORE_HALF } from '../../shared/config.ts';
 import type { Outskirts } from '../../shared/outskirts.ts';
 import type { Weather } from '../../shared/sky.ts';
+import { WIND_DIR } from '../../shared/terrain.ts';
+import { Air } from './air.ts';
 import { decode, layeredTexture, Loader, texture } from './assets.ts';
 import type { CityMeta, MeshData } from './city.ts';
 import { CHUNK, CHUNKS, City, toGeometry } from './city.ts';
+import type { Car } from './cars.ts';
 import { Dunes, wideMap } from './dunes.ts';
+import { HeadLamps } from './lamps.ts';
 import type { LevelTextures } from './materials.ts';
 import { Materials, MAX_LAYERS, noiseTexture, POINT_LIGHTS } from './materials.ts';
 import { Post } from './post.ts';
@@ -51,6 +55,12 @@ export class Engine {
   readonly mats: Materials;
   readonly post: Post;
   readonly noise: THREE.Texture;
+  /** Smoke, dust and fire. */
+  readonly air: Air;
+  /** Head lamps of the vehicles. */
+  readonly lamps: HeadLamps;
+  /** Vehicles whose lamps glow. */
+  cars: readonly Car[] = [];
   sky!: Sky;
   shadows!: ShadowMaps;
   city!: City;
@@ -97,6 +107,8 @@ export class Engine {
     this.mats = new Materials({ shadowMaps: q.shadows.length - 1, taps: q.shadowTaps, rich: q.rich, mirror: q.mirror > 0 });
     this.mats.shared.uNoise!.value = this.noise;
     this.post = new Post(this.r, { samples: q.samples, ao: q.ao, bloom: 6, dof: q.tier === 2 ? 24 : q.tier === 1 ? 12 : 0 }, this.noise);
+    this.air = new Air(this.mats, q.particles);
+    this.lamps = new HeadLamps(this.mats, q);
     const envOpt = { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter } as const;
     this.env = [new THREE.WebGLCubeRenderTarget(q.envSize, envOpt), new THREE.WebGLCubeRenderTarget(q.envSize, envOpt)];
     this.envCam = new THREE.CubeCamera(0.3, Math.min(700, q.viewM), this.env[0]!);
@@ -341,6 +353,7 @@ export class Engine {
     for (const c of this.chunks) c.far.visible = c.show;
     this.dunes.main.visible = false;
     this.shadows.update(r, eye, this.look, this.sky.state.dir, this.frame);
+    this.lamps.light(r, this.shadows.scene, this.sky.state, eye, this.frame);
     this.drawEnv(eye);
     if (this.mirror) this.drawMirror();
     r.autoClear = false;
@@ -359,7 +372,22 @@ export class Engine {
     this.stats.scale = this.scale;
     this.stats.tiles = this.dunes.count;
     this.stats.objects = this.scatter.visible;
+    this.drawAir(dt);
     this.post.finish(camera, dt, this.time, this.sky.state.night);
+  }
+
+  /** Beams, glare, smoke and fire over the finished world, in half of its size. */
+  private drawAir(dt: number): void {
+    const { air, lamps, camera, post, look } = this;
+    air.update(dt, camera.position, look, WIND);
+    lamps.look(this.r, this.cars, camera, this.sky.state, post.hdr.depthTexture, post.width, post.height);
+    if (!lamps.seen && !air.count) return;
+    air.material.uniforms.uDepth!.value = post.hdr.depthTexture;
+    (air.material.uniforms.uClip!.value as THREE.Vector4).set(0, 0, camera.near, camera.far);
+    post.drawAir((r) => {
+      if (lamps.seen) r.render(lamps.air, camera);
+      if (air.count) r.render(air.scene, camera);
+    });
   }
 
   /** Surroundings as seen from the street, for reflections. One face per frame; the finished set is swapped in. */
@@ -424,3 +452,5 @@ export class Engine {
     r.setRenderTarget(null);
   }
 }
+/** Metres per second that smoke drifts with the wind. */
+const WIND = [WIND_DIR[0] * 0.7, WIND_DIR[1] * 0.7] as const;
