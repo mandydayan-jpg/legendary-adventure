@@ -16,16 +16,39 @@ export interface Mover {
   z: number;
 }
 
+/** An upright solid that can turn and move: a door leaf, a part of a vehicle that is driven. */
+export interface Solid {
+  /** Number that a raycast reports when it hits this solid. They follow the numbers of the boxes at rest. */
+  readonly id: number;
+  x: number;
+  z: number;
+  y0: number;
+  y1: number;
+  /** Half sizes along its own axes. */
+  hx: number;
+  hz: number;
+  /** Cosine and sine of its turn to the left. */
+  c: number;
+  s: number;
+  /** Nothing touches it while this is false. */
+  on: boolean;
+  /** Cells of the grid that it covers now: first and last column, first and last row. */
+  readonly cells: [number, number, number, number];
+}
+
 const CELL = 8;
 export const STEP_UP = 0.45;
 
-/** Boxes in a uniform grid on top of the terrain. Shared by the simulation, the opponents and the camera. */
+/** Boxes in a uniform grid on top of the terrain, and turning solids that are sorted into the same grid whenever they move. Shared by the simulation, the opponents and the camera. */
 export class CollisionWorld {
   readonly count: number;
   readonly data: Float32Array;
   readonly terrain: Terrain | null;
   /** Boxes that were blown away. They stay in the grid and are skipped. */
   readonly gone: Uint8Array;
+  readonly solids: Solid[] = [];
+  /** Turning solids in each cell of the grid. */
+  private readonly live = new Map<number, Solid[]>();
   private readonly n: number;
   readonly half: number;
   private readonly start: Int32Array;
@@ -71,6 +94,50 @@ export class CollisionWorld {
   private cellOf(v: number): number {
     const c = Math.floor((v + this.half) / CELL);
     return c < 0 ? 0 : c >= this.n ? this.n - 1 : c;
+  }
+
+  /** Adds a solid that can turn and move. hx, hz: half sizes along its own axes. */
+  addSolid(hx: number, hz: number, y0: number, y1: number): Solid {
+    const q: Solid = { id: this.count + this.solids.length, x: 0, z: 0, y0, y1, hx, hz, c: 1, s: 0, on: false, cells: [0, -1, 0, -1] };
+    this.solids.push(q);
+    return q;
+  }
+
+  /** Puts a solid at a place. turn: radians to the left. */
+  place(q: Solid, x: number, z: number, turn: number): void {
+    q.x = x;
+    q.z = z;
+    q.c = Math.cos(turn);
+    q.s = Math.sin(turn);
+    const ex = Math.abs(q.c) * q.hx + Math.abs(q.s) * q.hz;
+    const ez = Math.abs(q.s) * q.hx + Math.abs(q.c) * q.hz;
+    const [a0, a1, b0, b1] = q.cells;
+    const x0 = this.cellOf(x - ex);
+    const x1 = this.cellOf(x + ex);
+    const z0 = this.cellOf(z - ez);
+    const z1 = this.cellOf(z + ez);
+    if (a0 === x0 && a1 === x1 && b0 === z0 && b1 === z1) return;
+    for (let iz = b0; iz <= b1; iz++)
+      for (let ix = a0; ix <= a1; ix++) {
+        const l = this.live.get(iz * this.n + ix)!;
+        l.splice(l.indexOf(q), 1);
+      }
+    for (let iz = z0; iz <= z1; iz++)
+      for (let ix = x0; ix <= x1; ix++) {
+        const k = iz * this.n + ix;
+        const l = this.live.get(k);
+        if (l) l.push(q);
+        else this.live.set(k, [q]);
+      }
+    q.cells[0] = x0;
+    q.cells[1] = x1;
+    q.cells[2] = z0;
+    q.cells[3] = z1;
+  }
+
+  /** A turning solid by the number that a raycast reported, or null for a box at rest, the ground and a miss. */
+  solidOf(hit: number): Solid | null {
+    return hit >= this.count ? this.solids[hit - this.count]! : null;
   }
 
   /** Distance to the first solid along a unit direction, or maxDist when nothing is hit. */
@@ -133,6 +200,9 @@ export class CollisionWorld {
         else if (near === nearZ) this.nz = -sz;
         else this.ny = dy > 0 ? -1 : 1;
       }
+      const live = this.live.size ? this.live.get(c) : undefined;
+      // A solid that lies in two cells is looked at twice, that costs less than remembering it.
+      if (live) for (const q of live) if (q.on) best = this.rayTo(q, ox, oy, oz, dx, dy, dz, best);
       const next = tx < tz ? tx : tz;
       if (next >= best) break;
       if (tx < tz) {
@@ -145,6 +215,99 @@ export class CollisionWorld {
       if (cx < 0 || cz < 0 || cx >= this.n || cz >= this.n) break;
     }
     return best;
+  }
+
+  /** Way of a ray to a turning solid if it is shorter than `best`. Like the boxes it is not seen from inside. */
+  private rayTo(q: Solid, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, best: number): number {
+    const wx = ox - q.x;
+    const wz = oz - q.z;
+    const px = q.c * wx - q.s * wz;
+    const pz = q.s * wx + q.c * wz;
+    const vx = q.c * dx - q.s * dz;
+    const vz = q.s * dx + q.c * dz;
+    let near = -Infinity;
+    let far = Infinity;
+    let axis = 0;
+    for (let a = 0; a < 3; a++) {
+      const o = a === 0 ? px : a === 1 ? oy : pz;
+      const v = a === 0 ? vx : a === 1 ? dy : vz;
+      const lo = a === 0 ? -q.hx : a === 1 ? q.y0 : -q.hz;
+      const hi = a === 0 ? q.hx : a === 1 ? q.y1 : q.hz;
+      if (Math.abs(v) < 1e-9) {
+        if (o < lo || o > hi) return best;
+        continue;
+      }
+      const t0 = (lo - o) / v;
+      const t1 = (hi - o) / v;
+      const n = t0 < t1 ? t0 : t1;
+      const f = t0 < t1 ? t1 : t0;
+      if (n > near) {
+        near = n;
+        axis = a;
+      }
+      if (f < far) far = f;
+    }
+    if (far < 0 || near > far || near >= best || near < 0) return best;
+    this.hitBox = q.id;
+    this.nx = this.ny = this.nz = 0;
+    if (axis === 0) {
+      const k = vx > 0 ? -1 : 1;
+      this.nx = q.c * k;
+      this.nz = -q.s * k;
+    } else if (axis === 2) {
+      const k = vz > 0 ? -1 : 1;
+      this.nx = q.s * k;
+      this.nz = q.c * k;
+    } else this.ny = dy > 0 ? -1 : 1;
+    return near;
+  }
+
+  /** Calls f for every turning solid that is on and near a place. Stops and returns true as soon as f does. */
+  private nearby(x: number, z: number, radius: number, f: (q: Solid) => boolean): boolean {
+    if (!this.live.size) return false;
+    const ix0 = this.cellOf(x - radius);
+    const ix1 = this.cellOf(x + radius);
+    const iz0 = this.cellOf(z - radius);
+    const iz1 = this.cellOf(z + radius);
+    for (let iz = iz0; iz <= iz1; iz++)
+      for (let ix = ix0; ix <= ix1; ix++) {
+        const l = this.live.get(iz * this.n + ix);
+        if (l) for (const q of l) if (q.on && f(q)) return true;
+      }
+    return false;
+  }
+
+  /** How deep an upright cylinder reaches into a solid, 0 = not at all. `side` gets the direction out of it. */
+  depthIn(q: Solid, x: number, z: number, radius: number, side?: { x: number; z: number }): number {
+    const wx = x - q.x;
+    const wz = z - q.z;
+    const px = q.c * wx - q.s * wz;
+    const pz = q.s * wx + q.c * wz;
+    const ex = px - (px < -q.hx ? -q.hx : px > q.hx ? q.hx : px);
+    const ez = pz - (pz < -q.hz ? -q.hz : pz > q.hz ? q.hz : pz);
+    const e2 = ex * ex + ez * ez;
+    if (e2 >= radius * radius) return 0;
+    let ux: number;
+    let uz: number;
+    let deep: number;
+    if (e2 > 1e-8) {
+      const e = Math.sqrt(e2);
+      ux = ex / e;
+      uz = ez / e;
+      deep = radius - e;
+    } else {
+      // The middle is inside: out through the nearest side.
+      const ax = q.hx - Math.abs(px);
+      const az = q.hz - Math.abs(pz);
+      ux = ax < az ? (px < 0 ? -1 : 1) : 0;
+      uz = ax < az ? 0 : pz < 0 ? -1 : 1;
+      deep = Math.min(ax, az) + radius;
+    }
+    if (side) {
+      side.x = q.c * ux + q.s * uz;
+      side.z = -q.s * ux + q.c * uz;
+    }
+    return deep;
   }
 
   /** True when the straight segment between two points is unobstructed. */
@@ -206,6 +369,16 @@ export class CollisionWorld {
             pushed = true;
           }
         }
+      this.nearby(m.x, m.z, radius, (q) => {
+        if (q.y1 <= m.y + STEP_UP || q.y0 >= m.y + height) return false;
+        const deep = this.depthIn(q, m.x, m.z, radius, SIDE);
+        if (deep > 0) {
+          m.x += SIDE.x * deep;
+          m.z += SIDE.z * deep;
+          pushed = true;
+        }
+        return false;
+      });
       if (!pushed) break;
     }
   }
@@ -230,11 +403,15 @@ export class CollisionWorld {
           if (x + radius > d[o]! && x - radius < d[o + 3]! && z + radius > d[o + 2]! && z - radius < d[o + 5]!) g = top;
         }
       }
+    this.nearby(x, z, radius, (q) => {
+      if (q.y1 > g && q.y1 <= y + STEP_UP && this.depthIn(q, x, z, radius) > 0) g = q.y1;
+      return false;
+    });
     return g;
   }
 
-  /** True when a vertical cylinder standing at y overlaps any solid. */
-  blocked(x: number, y: number, z: number, radius: number, height: number): boolean {
+  /** True when a vertical cylinder standing at y overlaps any solid. `turning`: doors and driven vehicles count as well. */
+  blocked(x: number, y: number, z: number, radius: number, height: number, turning = true): boolean {
     const d = this.data;
     const c0 = this.cellOf(x - radius);
     const c1 = this.cellOf(x + radius);
@@ -251,7 +428,7 @@ export class CollisionWorld {
           if (x + radius > d[o]! && x - radius < d[o + 3]! && z + radius > d[o + 2]! && z - radius < d[o + 5]!) return true;
         }
       }
-    return false;
+    return turning && this.nearby(x, z, radius, (q) => q.y1 > y + STEP_UP && q.y0 < y + height && this.depthIn(q, x, z, radius) > 0);
   }
 
   /** True when any solid lies above the point (roofs hide units from aerial observation). */
@@ -259,3 +436,4 @@ export class CollisionWorld {
     return this.raycast(x, y, z, 0, 1, 0, 60) < 60;
   }
 }
+const SIDE = { x: 0, z: 0 };

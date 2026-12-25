@@ -1,7 +1,8 @@
 // Writes the village layout as JSON for the asset pipeline. usage: node export-map.ts out.json [seed]
 import { writeFileSync } from 'node:fs';
 import { CONFIG, CORE_HALF, FLOOR_H } from '../src/shared/config.ts';
-import { DOOR_H, DOOR_W, generateVillage, PARAPET, parapetBoxes, PROP_SIZE, STEP_RISE, STEP_RUN } from '../src/shared/village.ts';
+import { DOOR_H, DOOR_W } from '../src/shared/doors.ts';
+import { generateVillage, PARAPET, parapetBoxes, PROP_SIZE, STEP_RISE, STEP_RUN } from '../src/shared/village.ts';
 
 const out = process.argv[2]!;
 const seed = Number(process.argv[3] ?? CONFIG.seed);

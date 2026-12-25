@@ -9,6 +9,8 @@ export class NavGrid {
   readonly cell: number;
   readonly half: number;
   readonly blocked: Uint8Array;
+  /** The same as it was built, before anything was blown open. Only kept once something changes. */
+  private plan: Uint8Array | null = null;
   /** 1 where solid cover at least 0.9 m high stands within arm's reach. */
   readonly cover: Uint8Array;
   /** Connected component id per cell, 0 for blocked cells. */
@@ -64,6 +66,7 @@ export class NavGrid {
 
   private label(): void {
     const { n, blocked, comp } = this;
+    comp.fill(0);
     const queue = new Int32Array(n * n);
     let id = 0;
     let bestSize = 0;
@@ -93,11 +96,20 @@ export class NavGrid {
 
   /** Looks again at the cells around a solid that was blown away. */
   refresh(coll: CollisionWorld, b: Box): void {
+    this.plan ??= Uint8Array.from(this.blocked);
     for (let z = b.z0 - 1.2; z <= b.z1 + 1.2; z += this.cell)
       for (let x = b.x0 - 1.2; x <= b.x1 + 1.2; x += this.cell) {
         const i = this.idx(x, z);
-        this.blocked[i] = coll.blocked(this.px(i), coll.terrain?.at(this.px(i), this.pz(i)) ?? 0, this.pz(i), 0.4, 1.6) ? 1 : 0;
+        // Doors do not count, people on a path open them.
+        this.blocked[i] = coll.blocked(this.px(i), coll.terrain?.at(this.px(i), this.pz(i)) ?? 0, this.pz(i), 0.4, 1.6, false) ? 1 : 0;
       }
+    this.label();
+  }
+  /** Back to the grid as it was built. */
+  restore(): void {
+    if (!this.plan) return;
+    this.blocked.set(this.plan);
+    this.plan = null;
     this.label();
   }
 

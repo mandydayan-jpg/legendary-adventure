@@ -1,6 +1,7 @@
 import type { Box } from './collision.ts';
 import { CollisionWorld } from './collision.ts';
 import { CONFIG, CORE_HALF, FLOOR_H, MAP_HALF } from './config.ts';
+import { DOOR_H, DOOR_W, Doors } from './doors.ts';
 import { Rng } from './math.ts';
 import { NavGrid } from './nav.ts';
 import type { Outskirts } from './outskirts.ts';
@@ -16,9 +17,6 @@ export const STEP_RISE = 0.31;
 export const STEP_RUN = 0.32;
 export const STAIR_W = 1.15;
 export const PARAPET = 0.85;
-/** Clear opening of doors and breaches. */
-export const DOOR_W = 1.7;
-export const DOOR_H = 2.25;
 
 export type PropKind =
   | 'car' | 'wreck' | 'van' | 'barrier' | 'sandbags' | 'dumpster' | 'crate' | 'rubble' | 'tree' | 'palm' | 'pole' | 'stall' | 'tank' | 'headhouse' | 'ac' | 'barrel' | 'tires'
@@ -141,7 +139,9 @@ export interface Village {
   outside: Outskirts;
   terrain: Terrain;
   coll: CollisionWorld;
+  /** Paths lead through doors, whoever follows them opens them. */
   nav: NavGrid;
+  doors: Doors;
   /** Rooftops with a long view, street corners with cover and places behind windows, best first. */
   perches: Post[];
   ambushes: Post[];
@@ -873,6 +873,8 @@ function build(seed: number, clutter: number): Village {
   }
   return {
     half: CORE_HALF, buildings: b.buildings, yardWalls: b.yardWalls, props: b.props, streets: [...STREETS], square: SQUARE, mounds, breaches, boxes, mats: Uint8Array.from(mats), vehicles, panes: [], outside, terrain, coll, nav,
+    // Hung last: the places above were chosen with open doorways, like the light was baked.
+    doors: new Doors(b.buildings, coll),
     perches: spread(roofs, 24, 8), ambushes: spread(spots, 15, 22), windows: spread(windows, 9, 14),
   };
 }

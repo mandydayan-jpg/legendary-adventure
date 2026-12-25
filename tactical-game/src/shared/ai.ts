@@ -1,7 +1,7 @@
 import { WEAPONS } from './arsenal.ts';
 import type { Input } from './core.ts';
-import { BTN, DT, eyeHeight, idleInput } from './core.ts';
-import type { Fighter, Game } from './game.ts';
+import { BTN, DT, eyeOf, idleInput } from './core.ts';
+import type { Fighter, Game, GameEvent } from './game.ts';
 import { angDiff, clamp, dist, Rng, yawTo } from './math.ts';
 import { sightFactor } from './sky.ts';
 
@@ -146,7 +146,7 @@ export class Brain {
       if (d > r || d > bestD) continue;
       const off = Math.abs(angDiff(yawTo(t.x - ex, t.z - ez), f.yaw));
       if (off > (d < 7 ? 1.9 : 1.15) && !(this.seen && this.lead?.id === o.id)) continue;
-      const ty = t.y + eyeHeight(t.crouch);
+      const ty = t.y + eyeOf(t);
       if (!g.coll.clear(ex, ey, ez, t.x, ty, t.z) && !g.coll.clear(ex, ey, ez, t.x, ty - 0.45, t.z)) continue;
       if (g.smokeBlocks(ex, ey, ez, t.x, ty, t.z)) continue;
       const speed = Math.sqrt(t.vx * t.vx + t.vz * t.vz);
@@ -157,7 +157,7 @@ export class Brain {
     if (best && this.aware >= 1) {
       if (!this.seen) this.seenSince = g.time;
       this.seen = true;
-      this.lead = { x: best.core.x, y: best.core.y + eyeHeight(best.core.crouch) - 0.28, z: best.core.z, at: g.time, id: best.id };
+      this.lead = { x: best.core.x, y: best.core.y + eyeOf(best.core) - 0.28, z: best.core.z, at: g.time, id: best.id };
       if (this.state !== 'FIGHT' && this.state !== 'HIDE' && this.state !== 'AVOID') {
         this.path = null;
         this.error = 0.075;
@@ -306,13 +306,15 @@ export class Brain {
     i.mx = -Math.sin(rel) * slow;
     i.mz = Math.cos(rel) * slow;
     if (slow === 1 && Math.abs(rel) < 0.5 && !this.seen) i.b |= BTN.SPRINT;
+    // A closed door on the way is opened, without care by someone in a hurry.
+    const door = g.doorAhead(c.x, c.y, c.z, -Math.sin(want), -Math.cos(want));
+    if (door) g.swing(door, this.f, this.state === 'SEARCH');
     // Without progress for a while: another way.
     this.stuck = Math.hypot(c.vx, c.vz) < 0.3 ? this.stuck + DT : 0;
     if (this.stuck > 1.2) {
       this.path = null;
       this.stuck = 0;
     }
-    void g;
   }
 
   private aim(g: Game, i: Input): void {
@@ -388,6 +390,23 @@ export class Brain {
   }
 }
 
+/** Events that name the fighter who made the noise. */
+const OWN = new Set<GameEvent['t']>(['shot', 'launch', 'step', 'climb', 'land']);
+/** Distance in metres at which a sound can just be heard, 0 = never. People who crouch hardly make any. */
+export function loudness(e: GameEvent): number {
+  switch (e.t) {
+    case 'shot': return 110;
+    case 'boom': return 160;
+    case 'launch': return 90;
+    case 'glass': return 40;
+    case 'step': return e.sprint ? 12 : e.crouch ? 0 : 6;
+    case 'climb': return e.quiet ? 3 : 14;
+    case 'land': return e.quiet ? 3 : e.hard ? 20 : 10;
+    case 'door': return e.quiet ? 3 : e.act === 'SHUT' ? 18 : 12;
+    default: return 0;
+  }
+}
+
 /** Keeps a number of opponents in the village, brings them their noises and replaces the fallen. */
 export class Opponents {
   readonly brains = new Map<number, Brain>();
@@ -421,10 +440,10 @@ export class Opponents {
   update(): void {
     const { g } = this;
     for (const e of g.events) {
-      const loud = e.t === 'shot' ? 110 : e.t === 'boom' ? 160 : e.t === 'launch' ? 90 : e.t === 'step' && e.sprint ? 12 : e.t === 'step' && !e.crouch ? 6 : e.t === 'glass' ? 40 : 0;
+      const loud = loudness(e);
       if (!loud) continue;
       const p = e as { id?: number; x: number; z: number };
-      const by = e.t === 'shot' || e.t === 'launch' || e.t === 'step' ? g.fighter(p.id!) : undefined;
+      const by = e.t === 'door' ? g.fighter(e.by) : OWN.has(e.t) ? g.fighter(p.id!) : undefined;
       if (by && by.side === 'RED') continue;
       for (const b of this.brains.values()) b.hear(g, p.x, p.z, loud);
     }

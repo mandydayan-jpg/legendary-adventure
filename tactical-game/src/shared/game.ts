@@ -2,9 +2,12 @@ import type { Gaze } from './aim.ts';
 import { BARREL_M, between, gaze, gazeOf, lay, muzzle, TUBE_M } from './aim.ts';
 import type { Kit, RoleId, Side, WeaponId } from './arsenal.ts';
 import { CHARGE, FRAGMENTS, G, GRENADES, kitOf, redKit, SHELL_V0, SHELLS, WEAPONS, ZERO_M } from './arsenal.ts';
+import type { Solid } from './collision.ts';
 import { CollisionWorld } from './collision.ts';
 import type { Core, Input, Mods } from './core.ts';
-import { BTN, bodyHeight, CMD, DT, eyeHeight, idleInput, makeCore, OUT, spreadOf, stepCore, supplies } from './core.ts';
+import { BTN, CMD, DT, eyeHeight, eyeOf, idleInput, makeCore, OUT, RADIUS, spreadOf, statureOf, stepCore, supplies } from './core.ts';
+import type { Door } from './doors.ts';
+import { DOOR_REACH } from './doors.ts';
 import { angDiff, clamp, lerp, Rng } from './math.ts';
 import type { Weather } from './sky.ts';
 import { roadDistance } from './terrain.ts';
@@ -133,6 +136,8 @@ export type GameEvent =
   | { t: 'pin'; id: number }
   | { t: 'throw'; id: number; kind: FlyKind }
   | { t: 'breach'; id: number; kind: 'DOOR' | 'WALL' }
+  /** A door starts to swing or falls into its lock. quiet: opened with care by someone who crouches. */
+  | { t: 'door'; id: number; by: number; act: 'OPEN' | 'CLOSE' | 'SHUT'; quiet: boolean; x: number; y: number; z: number }
   | { t: 'placed'; charge: number; breach: number; trigger: 0 | 1; x: number; y: number; z: number }
   | { t: 'beep'; charge: number; x: number; y: number; z: number; last: boolean }
   | { t: 'glass'; id: number; x: number; y: number; z: number }
@@ -141,7 +146,9 @@ export type GameEvent =
   | { t: 'target'; i: number; range: number; x: number; y: number; z: number; dx: number; dy: number }
   | { t: 'reload'; id: number; done: boolean }
   | { t: 'step'; id: number; x: number; y: number; z: number; sprint: boolean; crouch: boolean }
-  | { t: 'land'; id: number; hard: boolean }
+  | { t: 'land'; id: number; hard: boolean; quiet: boolean; x: number; y: number; z: number }
+  /** Somebody grips the edge of a wall to get over it. high: pulls up with both arms. */
+  | { t: 'climb'; id: number; high: boolean; quiet: boolean; x: number; y: number; z: number }
   | { t: 'empty'; id: number }
   | { t: 'stunned'; id: number; k: number }
   /** Fragments: how far away, whether deadly, and how strong the shock is (0-1). */
@@ -154,6 +161,11 @@ export interface UseHint {
   can: boolean;
   /** Why not: no charge left, charge already there, wrong role. */
   why: '' | 'ROLE' | 'EMPTY' | 'ARMED';
+}
+/** Door in reach and what the use key would do with it. */
+export interface DoorHint {
+  door: Door;
+  open: boolean;
 }
 
 export type GroundKind = 'ASPHALT' | 'DIRT' | 'SAND' | 'CONCRETE' | 'TILE' | 'GRAVEL';
@@ -197,6 +209,8 @@ export class Game {
   home = { x: 0, z: 222, yaw: 0 };
   readonly rng: Rng;
   private nextId = 1;
+  /** Who moved each door last. */
+  private readonly hand = new Map<number, number>();
   /** Vehicle of each solid (-1 = none) and whether the solid is an engine cover. */
   private readonly solidVehicle: Int16Array;
   private readonly solidEngine: Uint8Array;
@@ -214,6 +228,23 @@ export class Game {
       for (const s of [q.engine, ...q.body]) this.solidVehicle[s] = q.id;
       this.solidEngine[q.engine] = 1;
     }
+    this.restore();
+  }
+
+  /**
+   * The village as it was when it was built: every door closed, panels that were blown open back in place, nothing burning or flying any more.
+   * Called once at the start, because games of a test share one village, and whenever the player resets it.
+   */
+  restore(): void {
+    const { coll, nav, breaches, doors } = this.v;
+    for (const b of breaches) coll.gone[b.solid] = 0;
+    nav.restore();
+    doors.reset();
+    this.hand.clear();
+    this.glass.gone.fill(0);
+    for (const l of [this.bullets, this.flyers, this.clouds, this.flares, this.placed]) l.length = 0;
+    for (const t of this.targets) t.down = t.back = t.hits = 0;
+    for (const q of this.vehicles) Object.assign(q, makeVehicle(q.id));
   }
 
   private id(): number {
@@ -258,7 +289,7 @@ export class Game {
     f.hp = 100;
   }
   place(f: Fighter, x: number, z: number, yaw: number, y = this.floor(x, z)): void {
-    Object.assign(f.core, { x, y, z, vx: 0, vy: 0, vz: 0, air: false, tall: eyeHeight(f.core.crouch), sink: 0, kp: 0, ky: 0, wp: 0, wy: 0, reloadT: 0, throwT: 0, placeT: 0 });
+    Object.assign(f.core, { x, y, z, vx: 0, vy: 0, vz: 0, air: false, tall: eyeHeight(f.core.crouch), sink: 0, sinkV: 0, kp: 0, ky: 0, wp: 0, wy: 0, reloadT: 0, throwT: 0, placeT: 0, climb: null, climbRest: 0 });
     f.yaw = yaw;
     f.pitch = 0;
   }
@@ -267,6 +298,7 @@ export class Game {
     this.tick++;
     this.time += DT;
     for (const f of this.fighters) this.stepFighter(f, f.alive ? input(f) : idleInput(f.yaw));
+    this.v.doors.step(DT, this.touches, this.shut);
     this.stepBullets();
     this.stepFlyers();
     this.stepCharges();
@@ -293,6 +325,7 @@ export class Game {
     if (f.alive && f.hp < 100 && f.wound <= 0 && this.time - f.hurtAt > 5) f.hp = Math.min(100, f.hp + 16 * DT);
     const mods = Game.mods(f);
     if (f.alive && this.tick % 4 === f.id % 4) c.rest = this.rests(f, i) ? 1 : 0;
+    const use = (i.b & BTN.USE & ~c.prevB) !== 0;
     gazeOf(c, BEFORE);
     const out = stepCore(c, i, f.kit, mods, this.coll);
     gazeOf(c, AFTER);
@@ -300,6 +333,7 @@ export class Game {
     f.pitch = clamp(i.pitch + AFTER.pitch, -1.5, 1.5);
     if (!f.alive) return;
     if (i.cmd === CMD.DETONATE) this.detonate(f);
+    if (use) this.useDoor(f);
     if (out & (OUT.FIRED | OUT.SHELL)) {
       // Rounds leave from the eye and in the direction of the picture that is drawn after this step, before their own recoil.
       AFTER.yaw = c.sy + c.wy;
@@ -320,7 +354,8 @@ export class Game {
     if (out & OUT.LOADED) this.events.push({ t: 'reload', id: f.id, done: true });
     if (out & OUT.EMPTY) this.events.push({ t: 'empty', id: f.id });
     if (out & OUT.STEP) this.events.push({ t: 'step', id: f.id, x: c.x, y: c.y, z: c.z, sprint: c.sprint === 1, crouch: c.crouch === 1 });
-    if (out & OUT.LANDED) this.events.push({ t: 'land', id: f.id, hard: (out & OUT.HARD_LANDING) !== 0 });
+    if (out & OUT.LANDED) this.events.push({ t: 'land', id: f.id, hard: (out & OUT.HARD_LANDING) !== 0, quiet: c.crouch === 1, x: c.x, y: c.y, z: c.z });
+    if (out & OUT.CLIMB) this.events.push({ t: 'climb', id: f.id, high: c.climb!.high, quiet: c.climb!.quiet, x: c.x, y: c.climb!.top, z: c.z });
     if (out & OUT.HARD_LANDING) this.hurt(f, 24, f.id, 'CHARGE', false, 0);
     this.placeCharge(f, i);
   }
@@ -339,7 +374,7 @@ export class Game {
   /** The weapon can lie on something in front that the eyes look over. */
   private rests(f: Fighter, i: Input): boolean {
     const c = f.core;
-    if (c.air || c.sprint || Math.abs(i.mx) + Math.abs(i.mz) > 0.1) return false;
+    if (c.air || c.climb || c.sprint || Math.abs(i.mx) + Math.abs(i.mz) > 0.1) return false;
     const e = eyeHeight(c.crouch);
     const dx = -Math.sin(i.yaw);
     const dz = -Math.cos(i.yaw);
@@ -484,7 +519,7 @@ export class Game {
       return true;
     }
     if (hit < len) {
-      let mat: number = box >= 0 ? this.v.mats[box]! : MAT.SAND;
+      let mat: number = box >= 0 ? (this.v.mats[box] ?? MAT.METAL) : MAT.SAND;
       if (box < 0 && this.ground(b.x, b.z, b.y) !== 'SAND') mat = MAT.STONE;
       this.events.push({ t: 'impact', x: b.x, y: b.y, z: b.z, nx, ny, nz, mat, weapon: b.weapon });
       if (box >= 0) this.hitVehicle(box);
@@ -688,7 +723,7 @@ export class Game {
   /** How much of a body is in view of a blast, 0-1. */
   private exposed(f: Fighter, x: number, y: number, z: number): number {
     const c = f.core;
-    const h = bodyHeight(c.crouch);
+    const h = statureOf(c);
     let n = 0;
     for (const k of [0.2, 0.6, 0.92]) if (this.coll.clear(x, y, z, c.x, c.y + h * k, c.z)) n++;
     return n / 3;
@@ -697,7 +732,7 @@ export class Game {
   /** True when at least one part of the body can be reached by fragments in a straight line. Only cover that hides all of it helps. */
   private open(f: Fighter, x: number, y: number, z: number): boolean {
     const c = f.core;
-    const h = bodyHeight(c.crouch);
+    const h = statureOf(c);
     const flat = Math.hypot(c.x - x, c.z - z) || 1;
     const sx = -(c.z - z) / flat;
     const sz = (c.x - x) / flat;
@@ -712,7 +747,7 @@ export class Game {
       if (!f.alive) continue;
       const c = f.core;
       // To the nearest point of the body, so on level ground this is the distance along the ground.
-      const d = Math.hypot(c.x - x, clamp(y, c.y, c.y + bodyHeight(c.crouch)) - y, c.z - z);
+      const d = Math.hypot(c.x - x, clamp(y, c.y, c.y + statureOf(c)) - y, c.z - z);
       if (d > rim) continue;
       f.supp = Math.min(100, f.supp + 70 * (1 - d / rim) + 12);
       if (!this.open(f, x, y + 0.05, z)) continue;
@@ -819,6 +854,89 @@ export class Game {
     return deep > 2.2;
   }
 
+  // ---------------------------------------------------------------- doors
+  /** The door that someone could open or close: in reach, in front of them and in sight. */
+  doorHint(f: Fighter): DoorHint | null {
+    const c = f.core;
+    if (!f.alive || c.air || c.climb) return null;
+    const [ex, ey, ez] = this.eye(f);
+    // The leaf in the middle of the picture comes first.
+    const [lx, ly, lz] = look(f.yaw, f.pitch);
+    const far = DOOR_REACH / Math.max(0.35, Math.cos(f.pitch));
+    const seen = this.coll.raycast(ex, ey, ez, lx, ly, lz, far) < far ? this.v.doors.of(this.coll.hitBox) : null;
+    if (seen) return { door: seen, open: seen.to !== 0 };
+    let best: Door | null = null;
+    let bestD = Infinity;
+    for (const q of this.v.doors.list) {
+      if (Math.abs(q.x - c.x) > 3.2 || Math.abs(q.z - c.z) > 3.2 || Math.abs(q.y - c.y) > 1) continue;
+      for (const s of q.leaves) {
+        // Nearest place on the leaf at a height that a hand gets to, a finger's width in front of it.
+        const wx = c.x - s.x;
+        const wz = c.z - s.z;
+        const px = clamp(s.c * wx - s.s * wz, -s.hx, s.hx);
+        const pz = clamp(s.s * wx + s.c * wz, -s.hz, s.hz);
+        const tx = s.x + s.c * px + s.s * pz;
+        const tz = s.z - s.s * px + s.c * pz;
+        const d = Math.hypot(tx - c.x, tz - c.z);
+        if (d > DOOR_REACH || d >= bestD) continue;
+        const mx = s.x - c.x;
+        const mz = s.z - c.z;
+        if (Math.min(Math.abs(angDiff(f.yaw, Math.atan2(c.x - tx, c.z - tz))), Math.abs(angDiff(f.yaw, Math.atan2(-mx, -mz)))) > 0.62) continue;
+        const k = 1 - 0.04 / Math.max(d, 0.05);
+        if (!this.coll.clear(ex, ey, ez, c.x + (tx - c.x) * k, q.y + 1.1, c.z + (tz - c.z) * k)) continue;
+        best = q;
+        bestD = d;
+      }
+      // Leaves that stand open leave the middle free: looking back at the doorway is enough to close it.
+      const d = Math.hypot(q.x - c.x, q.z - c.z);
+      if (q.to && d < DOOR_REACH && d > 0.5 && d < bestD && Math.abs(angDiff(f.yaw, Math.atan2(c.x - q.x, c.z - q.z))) < 0.5 && this.coll.clear(ex, ey, ez, q.x, q.y + 1.1, q.z)) {
+        best = q;
+        bestD = d;
+      }
+    }
+    return best && { door: best, open: best.to !== 0 };
+  }
+  private useDoor(f: Fighter): void {
+    const h = this.doorHint(f);
+    if (h) this.swing(h.door, f, f.core.crouch === 1);
+  }
+  /** Opens a closed door away from the person and closes an open one. */
+  swing(q: Door, f: Fighter, quiet: boolean): void {
+    this.v.doors.swing(q, f.core.x, f.core.z, quiet);
+    this.hand.set(q.id, f.id);
+    this.events.push({ t: 'door', id: q.id, by: f.id, act: q.to ? 'OPEN' : 'CLOSE', quiet, x: q.x, y: q.y + 1.1, z: q.z });
+  }
+  /** Closed door right in front of someone who walks along dx, dz. */
+  doorAhead(x: number, y: number, z: number, dx: number, dz: number): Door | null {
+    for (const q of this.v.doors.list) {
+      if (q.to || Math.abs(q.x - x) > 2 || Math.abs(q.z - z) > 2 || Math.abs(q.y - y) > 1) continue;
+      const toward = dx * q.nx + dz * q.nz;
+      const away = (x - q.x) * q.nx + (z - q.z) * q.nz;
+      if (Math.abs(toward) < 0.3 || Math.abs(away) > 1.5 || toward * away >= 0) continue;
+      // Where the way crosses the doorway.
+      const k = -away / toward;
+      if (Math.abs((x + dx * k - q.x) * q.nz - (z + dz * k - q.z) * q.nx) < 0.8) return q;
+    }
+    return null;
+  }
+  /** Somebody stands in the way of a leaf. Whoever pulls it open towards themselves steps back with it. */
+  private readonly touches = (s: Solid, q: Door): boolean => {
+    for (const f of this.fighters) {
+      const c = f.core;
+      const h = statureOf(c);
+      if (!f.alive || c.y >= s.y1 || c.y + h <= s.y0 || this.coll.depthIn(s, c.x, c.z, RADIUS - 0.03) <= 0) continue;
+      if (q.to && this.hand.get(q.id) === f.id) {
+        this.coll.move(c, 0, 0, RADIUS, h);
+        if (this.coll.depthIn(s, c.x, c.z, RADIUS - 0.03) <= 0) continue;
+      }
+      return true;
+    }
+    return false;
+  };
+  private readonly shut = (q: Door): void => {
+    this.events.push({ t: 'door', id: q.id, by: this.hand.get(q.id) ?? 0, act: 'SHUT', quiet: q.quiet, x: q.x, y: q.y + 1.1, z: q.z });
+  };
+
   // ---------------------------------------------------------------- breaching
   /** The breachable panel within reach that the fighter looks at. */
   reach(f: Fighter): Breach | null {
@@ -852,7 +970,7 @@ export class Game {
       return;
     }
     const h = this.useHint(f);
-    if (!h?.can || c.throwT !== 0) {
+    if (!h?.can || c.throwT !== 0 || c.climb) {
       c.placeT = 0;
       return;
     }
@@ -972,7 +1090,7 @@ export function hitBody(f: Fighter, ox: number, oy: number, oz: number, dx: numb
   const fz = -Math.cos(f.yaw);
   // The upper body leans into the weapon.
   const lean = crouch ? 0.16 : 0.08;
-  const headY = c.y + eyeHeight(c.crouch) + 0.07;
+  const headY = c.y + eyeOf(c) + 0.07;
   const hx = c.x + fx * lean;
   const hz = c.z + fz * lean;
   const headT = sphere(ox - hx, oy - headY, oz - hz, dx, dy, dz, 0.135);
@@ -980,7 +1098,7 @@ export function hitBody(f: Fighter, ox: number, oy: number, oz: number, dx: numb
     res.t = headT;
     res.part = 'HEAD';
   }
-  const hip = c.y + (crouch ? 0.42 : 0.94);
+  const hip = c.y + (c.climb ? c.tall * 0.45 : crouch ? 0.42 : 0.94);
   const neck = headY - 0.24;
   const bodyT = capsule(ox, oy, oz, dx, dy, dz, c.x + fx * lean * 0.7, neck, c.z + fz * lean * 0.7, c.x, hip, c.z, 0.215);
   if (bodyT < max && bodyT < res.t) {
