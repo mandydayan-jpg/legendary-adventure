@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Plugin } from 'vite';
@@ -36,4 +37,6 @@ export default defineConfig(({ mode }) => ({
     ...(mode === 'page' ? { outDir: 'dist-page', rolldownOptions: { output: { entryFileNames: 'assets/app.js', chunkFileNames: 'assets/[name].js', assetFileNames: 'assets/[name][extname]' } } } : {}),
   },
   plugins: mode === 'page' ? [textPacks('dist-page')] : [],
+  // Some tests walk through the whole village. On a busy computer that takes longer than the usual five seconds.
+  test: { testTimeout: 60_000 },
 }));

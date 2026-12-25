@@ -22,7 +22,7 @@ const RAD = Math.PI / 180;
 const WHEELS = 33 * RAD;
 /** How far the driver can look round, and the closest thing his camera draws. */
 const LOOK = { side: 150 * RAD, up: 55 * RAD, down: -72 * RAD };
-const NEAR = { seat: 0.035, walk: 0.05 };
+const NEAR = 0.035;
 
 /** The player in a vehicle: which one can be entered, the way in and out, the view from the seat and the steering. Driving is not implemented. */
 export class Seat {
@@ -207,8 +207,8 @@ export class Seat {
     r.lamps = { brake: true, ...(door > 0.01 ? { door: true } : {}) };
     cab.dome = phase === 'walk' ? 0 : Math.max(doorAt(phase, t), 0);
     const cam = this.e.camera;
-    cam.near = phase === 'walk' ? NEAR.walk : NEAR.seat;
     if (phase === 'walk') return next;
+    cam.near = NEAR;
 
     if (phase === 'seat') pitch = Math.max(LOOK.down, pitch + DIP * (this.wheel / FULL_LOCK) ** 2 * Math.max(0, Math.cos(yaw)) ** 2);
     // From the axes of the vehicle to the world.

@@ -8,11 +8,16 @@ import type { Core, Input, Mods } from './core.ts';
 import { BTN, CMD, DT, eyeHeight, eyeOf, idleInput, makeCore, OUT, RADIUS, spreadOf, statureOf, stepCore, supplies } from './core.ts';
 import type { Door } from './doors.ts';
 import { DOOR_REACH } from './doors.ts';
+import type { Drive, EngineState, Pedals } from './drive.ts';
+import { NO_PEDALS, speedOf, start, stop, yawOf } from './drive.ts';
+import { into, place } from './fleet.ts';
 import { angDiff, clamp, lerp, Rng } from './math.ts';
+import type { Ride, RideCue } from './ride.ts';
+import { BACK_RATE, canReach, cues, ENTER_SEC, EXIT_SEC, seatAt } from './ride.ts';
 import type { Weather } from './sky.ts';
 import { roadDistance } from './terrain.ts';
 import type { VehicleState } from './vehicles.ts';
-import { ENGINE_HITS_TO_BURN, makeVehicle, STAGE, stepVehicle } from './vehicles.ts';
+import { BESIDE_DOOR, ENGINE_HITS_TO_BURN, ENGINE_POWER, makeVehicle, STAGE, stepVehicle } from './vehicles.ts';
 import type { Breach, Village } from './village.ts';
 import { MAT } from './village.ts';
 
@@ -48,6 +53,8 @@ export interface Fighter {
   seed: number;
   /** Lets the opponents pause without being removed. */
   brainless: boolean;
+  /** At a steering wheel, or on the way there or back. */
+  ride: Ride | null;
 }
 
 export interface Bullet {
@@ -83,6 +90,30 @@ export interface Flyer {
   t: number;
   rest: boolean;
 }
+/** A place on a surface that something flew against, the direction the surface faces, and which solid it was (-1 = ground). */
+export interface Contact {
+  x: number;
+  y: number;
+  z: number;
+  nx: number;
+  ny: number;
+  nz: number;
+  box: number;
+}
+/** Where a grenade in the hand or the round in the launcher would go right now. Calculated with the steps of the flight itself. */
+export interface Flight {
+  kind: FlyKind;
+  /** Place after each step, three numbers each, and how many places there are. */
+  path: Float64Array;
+  n: number;
+  /** First surface on the way, seconds until it gets there, and the number of places before it. Null when it goes off in the air. */
+  hit: (Contact & { t: number; n: number }) | null;
+  /** Where it will go off and after how many seconds. */
+  end: { x: number; y: number; z: number; t: number };
+  /** What the blast there would do to the thrower who stays where they are: 0 = nothing, 1 = wound, 2 = kill. */
+  danger: 0 | 1 | 2;
+}
+export const makeFlight = (): Flight => ({ kind: 'FRAG', path: new Float64Array(3 * 330), n: 0, hit: null, end: { x: 0, y: 0, z: 0, t: 0 }, danger: 0 });
 export interface Cloud {
   id: number;
   x: number;
@@ -126,7 +157,7 @@ export type GameEvent =
   | { t: 'shot'; id: number; weapon: WeaponId; x: number; y: number; z: number; dx: number; dy: number; dz: number; tracer: boolean }
   | { t: 'impact'; x: number; y: number; z: number; nx: number; ny: number; nz: number; mat: number; weapon: WeaponId }
   | { t: 'blood'; id: number; by: number; x: number; y: number; z: number; dx: number; dy: number; dz: number; part: 'HEAD' | 'CHEST' | 'LEGS'; dmg: number }
-  | { t: 'down'; id: number; by: number; weapon: WeaponId | FlyKind | 'CHARGE' | 'FIRE'; head: boolean }
+  | { t: 'down'; id: number; by: number; weapon: Cause; head: boolean }
   | { t: 'whiz'; id: number; x: number; y: number; z: number }
   | { t: 'boom'; kind: FlyKind | 'CHARGE'; x: number; y: number; z: number; r: number }
   | { t: 'smoke'; id: number; x: number; y: number; z: number; r: number; life: number }
@@ -143,6 +174,11 @@ export type GameEvent =
   | { t: 'glass'; id: number; x: number; y: number; z: number }
   | { t: 'vehicle'; id: number; stage: number; hits: number }
   | { t: 'engine'; id: number; hits: number }
+  /** Somebody gets into a vehicle or out of it: what is heard of it, and when they sit, stand outside again, or cannot get out here. */
+  | { t: 'ride'; id: number; vehicle: number; act: RideCue | 'BEGIN' | 'SEATED' | 'OUT' | 'STUCK' | 'ESCAPE'; x: number; y: number; z: number }
+  | { t: 'ignition'; vehicle: number; state: EngineState; x: number; y: number; z: number }
+  /** Speed lost against something solid. */
+  | { t: 'crash'; vehicle: number; v: number; x: number; y: number; z: number }
   | { t: 'target'; i: number; range: number; x: number; y: number; z: number; dx: number; dy: number }
   | { t: 'reload'; id: number; done: boolean }
   | { t: 'step'; id: number; x: number; y: number; z: number; sprint: boolean; crouch: boolean }
@@ -168,6 +204,14 @@ export interface DoorHint {
   open: boolean;
 }
 
+/** Vehicle whose driver's door is in reach, and why nobody gets in. */
+export interface RideHint {
+  vehicle: number;
+  why: '' | 'ROOM' | 'FIRE' | 'TAKEN';
+}
+/** What put somebody out of action. */
+export type Cause = WeaponId | FlyKind | 'CHARGE' | 'FIRE' | 'VEHICLE';
+
 export type GroundKind = 'ASPHALT' | 'DIRT' | 'SAND' | 'CONCRETE' | 'TILE' | 'GRAVEL';
 
 const HIT = { HEAD: 4.2, CHEST: 1, LEGS: 0.62 } as const;
@@ -183,8 +227,22 @@ const BODY_AT = [0.08, 0.2, 0.32, 0.44, 0.56, 0.68, 0.8, 0.9, 0.98] as const;
 const BODY_SIDE = [0, 0.2, -0.2] as const;
 /** Farthest point that a sight can be set to. */
 const FAR_M = 1200;
-const THROW_SPEED = 15.5;
+/** Throw of a hand grenade: its own speed, how much of it a crouching thrower has left, and how far above the line of sight it goes off. */
+const THROW = { speed: 15.5, crouched: 0.86, lift: 0.2 } as const;
+/** Where the open right hand lets go of a grenade, metres from the eye to the right, up and forward, how far it stays away from walls, and the distance at which the throw crosses the line of sight. */
+const HAND = { right: 0.24, up: 0.06, forward: 0.4, free: 0.07, crossM: 16 } as const;
+/** What a hand grenade keeps of its speed away from a surface that it hits, and what it loses along it. */
+const BOUNCE = { back: 0.36, slide: 0.3 } as const;
+/** Distance between the middle of a grenade and a surface that it touches. */
+const THICK = 0.04;
 const RESPAWN_SEC = 4;
+/** Feet of somebody at the wheel, in the axes of the vehicle, and the height of the eyes above them. */
+const SEAT = { x: -0.37, y: 0.38, z: -0.05, eye: 1.21 } as const;
+/** Where somebody stands who gets out, and where they go when the driver's door is blocked and it burns. */
+const NEXT_TO = [[BESIDE_DOOR.x, BESIDE_DOOR.z], [BESIDE_DOOR.x, 0], [-1.4, 0.7], [-1.4, 1.2]] as const;
+const AWAY = [[1.5, 0], [1.5, 1.4], [1.5, -1.4], [-1.5, 2], [-1.5, -2], [0, 3.5], [0, -3.1], [2.4, 0], [-2.4, 0]] as const;
+/** Collisions: loss of speed in m/s from which a driver is hurt, and speed from which people outside are. */
+const CRASH = { driver: 9, people: 2.5 } as const;
 
 /** The rules of the prototype. Knows nothing about pictures and sound, so the same code can run on a server. */
 export class Game {
@@ -205,15 +263,14 @@ export class Game {
   time = 0;
   hour = 15.5;
   weather: Weather = 'CLEAR';
+  /** How wet the ground is, 0-1. */
+  wet = 0;
   /** Point where a downed player comes back. */
   home = { x: 0, z: 222, yaw: 0 };
   readonly rng: Rng;
   private nextId = 1;
   /** Who moved each door last. */
   private readonly hand = new Map<number, number>();
-  /** Vehicle of each solid (-1 = none) and whether the solid is an engine cover. */
-  private readonly solidVehicle: Int16Array;
-  private readonly solidEngine: Uint8Array;
 
   constructor(v: Village, seed = 1) {
     this.v = v;
@@ -222,12 +279,6 @@ export class Game {
     this.rng = new Rng(seed);
     this.targets = v.outside.targets.map((t) => ({ x: t.x, y: t.y, z: t.z, range: t.range, hits: 0, down: 0, back: 0 }));
     this.vehicles = v.vehicles.map((q) => makeVehicle(q.id));
-    this.solidVehicle = new Int16Array(v.boxes.length).fill(-1);
-    this.solidEngine = new Uint8Array(v.boxes.length);
-    for (const q of v.vehicles) {
-      for (const s of [q.engine, ...q.body]) this.solidVehicle[s] = q.id;
-      this.solidEngine[q.engine] = 1;
-    }
     this.restore();
   }
 
@@ -236,9 +287,11 @@ export class Game {
    * Called once at the start, because games of a test share one village, and whenever the player resets it.
    */
   restore(): void {
-    const { coll, nav, breaches, doors } = this.v;
+    const { coll, nav, breaches, doors, fleet } = this.v;
     for (const b of breaches) coll.gone[b.solid] = 0;
     nav.restore();
+    fleet.reset();
+    for (const f of this.fighters) f.ride = null;
     doors.reset();
     this.hand.clear();
     this.glass.gone.fill(0);
@@ -252,7 +305,7 @@ export class Game {
   }
 
   add(side: Side, name: string, kit: Kit, role: RoleId | null, x: number, z: number, yaw: number, y = this.floor(x, z)): Fighter {
-    const f: Fighter = { id: this.id(), side, name, role, kit, core: makeCore(kit, x, y, z), hp: 100, supp: 0, stun: 0, stunMax: 1, wound: 0, shock: 0, shockMax: 1, slow: 0, yaw, pitch: 0, alive: true, since: 0, hurtAt: -99, shotAt: -99, hitYaw: 0, seed: this.rng.next(), brainless: false };
+    const f: Fighter = { id: this.id(), side, name, role, kit, core: makeCore(kit, x, y, z), hp: 100, supp: 0, stun: 0, stunMax: 1, wound: 0, shock: 0, shockMax: 1, slow: 0, yaw, pitch: 0, alive: true, since: 0, hurtAt: -99, shotAt: -99, hitYaw: 0, seed: this.rng.next(), brainless: false, ride: null };
     this.fighters.push(f);
     this.events.push({ t: 'spawn', id: f.id });
     return f;
@@ -264,6 +317,8 @@ export class Game {
     return this.add('RED', name, redKit(weapon), null, x, z, yaw, y);
   }
   remove(f: Fighter): void {
+    this.giveUp(f);
+    this.inputs.delete(f.id);
     const i = this.fighters.indexOf(f);
     if (i >= 0) this.fighters.splice(i, 1);
   }
@@ -289,6 +344,7 @@ export class Game {
     f.hp = 100;
   }
   place(f: Fighter, x: number, z: number, yaw: number, y = this.floor(x, z)): void {
+    this.giveUp(f);
     Object.assign(f.core, { x, y, z, vx: 0, vy: 0, vz: 0, air: false, tall: eyeHeight(f.core.crouch), sink: 0, sinkV: 0, kp: 0, ky: 0, wp: 0, wy: 0, reloadT: 0, throwT: 0, placeT: 0, climb: null, climbRest: 0 });
     f.yaw = yaw;
     f.pitch = 0;
@@ -297,7 +353,12 @@ export class Game {
   step(input: (f: Fighter) => Input): void {
     this.tick++;
     this.time += DT;
-    for (const f of this.fighters) this.stepFighter(f, f.alive ? input(f) : idleInput(f.yaw));
+    for (const f of this.fighters) {
+      const i = f.alive ? input(f) : idleInput(f.yaw);
+      this.inputs.set(f.id, i);
+      this.stepFighter(f, i);
+    }
+    this.stepDriving();
     this.v.doors.step(DT, this.touches, this.shut);
     this.stepBullets();
     this.stepFlyers();
@@ -323,6 +384,10 @@ export class Game {
     f.slow = Math.max(0, f.slow - DT);
     // A wound keeps bleeding: nothing heals before it is closed.
     if (f.alive && f.hp < 100 && f.wound <= 0 && this.time - f.hurtAt > 5) f.hp = Math.min(100, f.hp + 16 * DT);
+    if (f.ride) {
+      this.stepRide(f, f.ride, i);
+      return;
+    }
     const mods = Game.mods(f);
     if (f.alive && this.tick % 4 === f.id % 4) c.rest = this.rests(f, i) ? 1 : 0;
     const use = (i.b & BTN.USE & ~c.prevB) !== 0;
@@ -333,7 +398,7 @@ export class Game {
     f.pitch = clamp(i.pitch + AFTER.pitch, -1.5, 1.5);
     if (!f.alive) return;
     if (i.cmd === CMD.DETONATE) this.detonate(f);
-    if (use) this.useDoor(f);
+    if (use && !this.useDoor(f) && !this.useHint(f)?.can) this.board(f);
     if (out & (OUT.FIRED | OUT.SHELL)) {
       // Rounds leave from the eye and in the direction of the picture that is drawn after this step, before their own recoil.
       AFTER.yaw = c.sy + c.wy;
@@ -348,7 +413,12 @@ export class Game {
         this.launch(f, k, SHELL_V0, 0, from);
       }
     }
-    if (out & OUT.THROW) this.throwNade(f);
+    if (out & OUT.THROW) {
+      const from = between(BEFORE, AFTER, clamp(i.share ?? 1, 0, 1), gaze());
+      from.yaw += i.yaw;
+      from.pitch = clamp(i.pitch + from.pitch, -1.5, 1.5);
+      this.throwNade(f, from);
+    }
     if (out & OUT.PIN) this.events.push({ t: 'pin', id: f.id });
     if (out & OUT.RELOAD) this.events.push({ t: 'reload', id: f.id, done: false });
     if (out & OUT.LOADED) this.events.push({ t: 'reload', id: f.id, done: true });
@@ -529,12 +599,12 @@ export class Game {
   }
 
   private hitVehicle(solid: number): void {
-    const id = this.solidVehicle[solid]!;
-    if (id < 0 || !this.solidEngine[solid]) return;
-    const q = this.vehicles[id]!;
+    const s = this.v.fleet.of(solid);
+    if (!s?.engine) return;
+    const q = this.vehicles[s.id]!;
     if (q.stage >= STAGE.FIRE) return;
     q.engineHits++;
-    this.events.push({ t: 'engine', id, hits: Math.min(q.engineHits, ENGINE_HITS_TO_BURN) });
+    this.events.push({ t: 'engine', id: s.id, hits: Math.min(q.engineHits, ENGINE_HITS_TO_BURN) });
   }
 
   breakGlass(id: number, x: number, y: number, z: number): void {
@@ -543,7 +613,7 @@ export class Game {
     this.events.push({ t: 'glass', id, x, y, z });
   }
 
-  hurt(f: Fighter, dmg: number, by: number, weapon: WeaponId | FlyKind | 'CHARGE' | 'FIRE', head: boolean, yaw: number): void {
+  hurt(f: Fighter, dmg: number, by: number, weapon: Cause, head: boolean, yaw: number): void {
     if (!f.alive || dmg <= 0) return;
     f.hp -= dmg;
     f.hurtAt = this.time;
@@ -553,44 +623,80 @@ export class Game {
     f.hp = 0;
     f.alive = false;
     f.since = 0;
+    this.letGo(f);
     this.events.push({ t: 'down', id: f.id, by, weapon, head });
   }
 
   // ---------------------------------------------------------------- thrown and launched
-  private throwNade(f: Fighter): void {
-    const kind = (['FRAG', 'SMOKE', 'STUN'] as const)[f.core.nade]!;
-    const [x, y, z, vx, vy, vz] = this.throwStart(f, f.yaw, f.pitch);
-    this.flyers.push({ id: this.id(), kind, by: f.id, side: f.side, x, y, z, vx, vy, vz, t: GRENADES[f.core.nade]!.fuseSec, rest: false });
-    this.events.push({ t: 'throw', id: f.id, kind });
+  private throwNade(f: Fighter, from: Gaze): void {
+    const p = this.inHand(f, from);
+    p.id = this.id();
+    this.flyers.push(p);
+    this.events.push({ t: 'throw', id: f.id, kind: p.kind });
   }
-  /** Start and speed of a thrown grenade, also used to draw the arc. */
-  throwStart(f: Fighter, yaw: number, pitch: number): [number, number, number, number, number, number] {
-    const [ex, ey, ez] = this.eye(f);
-    const p = clamp(pitch + 0.2, -1.2, 1.35);
-    const s = THROW_SPEED * (f.core.crouch ? 0.86 : 1);
-    const cp = Math.cos(p);
-    const rx = Math.cos(yaw);
-    const rz = -Math.sin(yaw);
-    let o = 0.22;
-    if (this.coll.raycast(ex, ey, ez, rx, 0, rz, 0.4) < 0.4) o = 0;
-    return [ex + rx * o, ey - 0.06, ez + rz * o, -Math.sin(yaw) * cp * s + f.core.vx * 0.6, Math.sin(p) * s, -Math.cos(yaw) * cp * s + f.core.vz * 0.6];
+  /**
+   * The chosen grenade at the moment the hand lets go of it. It carries the speed of the body besides its own.
+   * A wall beside or in front of the thrower keeps the hand back, so a grenade never starts inside or behind one.
+   */
+  private inHand(f: Fighter, from: Gaze): Flyer {
+    const c = f.core;
+    const s = Math.sin(from.yaw);
+    const q = Math.cos(from.yaw);
+    const hx = q * HAND.right - s * HAND.forward;
+    const hz = -s * HAND.right - q * HAND.forward;
+    const far = Math.sqrt(hx * hx + HAND.up * HAND.up + hz * hz);
+    const clear = this.coll.raycast(from.x, from.y, from.z, hx / far, HAND.up / far, hz / far, far + HAND.free);
+    const k = clamp((clear - HAND.free) / far, 0, 1);
+    const [dx, dy, dz] = look(from.yaw + Math.atan((HAND.right * k) / HAND.crossM), clamp(from.pitch + THROW.lift, -1.2, 1.35));
+    const v = THROW.speed * (c.crouch ? THROW.crouched : 1);
+    return {
+      id: 0, kind: (['FRAG', 'SMOKE', 'STUN'] as const)[c.nade]!, by: f.id, side: f.side, x: from.x + hx * k, y: from.y + HAND.up * k, z: from.z + hz * k,
+      vx: dx * v + c.vx, vy: dy * v + (c.air ? c.vy : 0), vz: dz * v + c.vz, t: GRENADES[c.nade]!.fuseSec, rest: false,
+    };
   }
-  /** Path of a grenade that is still in the hand. */
-  arc(f: Fighter, yaw: number, pitch: number, out: Float32Array): number {
-    const [x, y, z, vx, vy, vz] = this.throwStart(f, yaw, pitch);
-    const p: Flyer = { id: 0, kind: 'FRAG', by: 0, side: 'BLUE', x, y, z, vx, vy, vz, t: 9, rest: false };
-    let n = 0;
-    for (; n < out.length / 3 && !p.rest; n++) {
-      out.set([p.x, p.y, p.z], n * 3);
-      if (this.move(p, 0.35, 0.45) > 0) return n + 1;
+  /** Way of the chosen grenade, or of the round in the launcher, if it were let go in this moment. Null when there is none. */
+  predict(f: Fighter, from: Gaze, launcher: boolean, out: Flight): Flight | null {
+    const c = f.core;
+    if (launcher ? c.shell < 0 : c.nades[c.nade]! <= 0) return null;
+    const p = launcher ? this.inTube(f, (['HE', 'SHELL_SMOKE', 'ILLUM'] as const)[c.shell]!, SHELL_V0, from.yaw, from.pitch, from) : this.inHand(f, from);
+    out.kind = p.kind;
+    out.hit = null;
+    out.path.set([p.x, p.y, p.z]);
+    out.n = 1;
+    const most = out.path.length / 3;
+    for (let ticks = 1; ; ticks++) {
+      const lies = p.rest;
+      const opens = launcher && !this.motor(p);
+      const bang = opens || lies ? 0 : this.move(p, launcher ? 0 : BOUNCE.back, launcher ? 1 : BOUNCE.slide);
+      if (!launcher) p.t -= DT;
+      if (bang > 0 && !out.hit) out.hit = { ...this.touched, t: ticks * DT, n: out.n };
+      if (out.n < most && !lies) out.path.set([p.x, p.y, p.z], out.n++ * 3);
+      if (launcher ? opens || bang > 0 || ticks > 300 : p.t <= 0) {
+        out.end = { x: p.x, y: p.y, z: p.z, t: ticks * DT };
+        break;
+      }
     }
-    return n;
+    out.danger = p.kind === 'FRAG' || p.kind === 'HE' ? this.threat(f, p.kind, p.x, p.y + (launcher ? 0.12 : 0.1), p.z) : 0;
+    return out;
+  }
+  /** What a blast at a place would do to someone: 0 = nothing, 1 = wound, 2 = kill. */
+  private threat(f: Fighter, kind: 'FRAG' | 'HE', x: number, y: number, z: number): 0 | 1 | 2 {
+    const d = apart(f, x, y, z);
+    return d > REACH[kind].people || !this.open(f, x, y + 0.05, z) ? 0 : d <= FRAGMENTS.lethalM ? 2 : 1;
   }
 
   private launch(f: Fighter, kind: FlyKind, v0: number, spread: number, from: Gaze): void {
     const yaw = from.yaw + this.rng.gauss() * spread;
-    let pitch = from.pitch + this.rng.gauss() * spread;
+    const pitch = from.pitch + this.rng.gauss() * spread;
     f.shotAt = this.time;
+    const p = this.inTube(f, kind, v0, yaw, pitch, from);
+    p.id = this.id();
+    this.flyers.push(p);
+    const k = 0.8 / Math.sqrt(p.vx * p.vx + p.vy * p.vy + p.vz * p.vz);
+    this.events.push({ t: 'launch', id: f.id, kind, x: p.x + p.vx * k, y: p.y + p.vy * k, z: p.z + p.vz * k });
+  }
+  /** A rocket or a 40 mm round at the moment it is fired. */
+  private inTube(f: Fighter, kind: FlyKind, v0: number, yaw: number, pitch: number, from: Gaze): Flyer {
     let [x, y, z] = [from.x, from.y - 0.05, from.z];
     let dir = look(yaw, kind === 'ROCKET' ? pitch + 0.012 : pitch);
     const m = kind === 'ROCKET' || kind === 'ILLUM' ? null : muzzle(f.kit, f.core.ads);
@@ -612,15 +718,17 @@ export class Game {
       }
     }
     const [dx, dy, dz] = dir;
-    this.flyers.push({ id: this.id(), kind, by: f.id, side: f.side, x, y, z, vx: dx * v0, vy: dy * v0, vz: dz * v0, t: 0, rest: false });
-    this.events.push({ t: 'launch', id: f.id, kind, x: x + dx * 0.8, y: y + dy * 0.8, z: z + dz * 0.8 });
+    return { id: 0, kind, by: f.id, side: f.side, x, y, z, vx: dx * v0, vy: dy * v0, vz: dz * v0, t: 0, rest: false };
   }
 
+  /** First surface that the last step of a flight has touched. */
+  private readonly touched: Contact = { x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0, box: -1 };
   /** One tick of flight with bounces. Returns the speed of an impact, 0 when nothing was hit. */
   private move(p: Flyer, bounce: number, slide: number): number {
     p.vy -= G * DT;
     let left = DT;
     let bang = 0;
+    let first = true;
     for (let n = 0; n < 3 && left > 1e-4; n++) {
       const v = Math.sqrt(p.vx * p.vx + p.vy * p.vy + p.vz * p.vz);
       if (v < 1e-3) break;
@@ -628,19 +736,21 @@ export class Game {
       const dy = p.vy / v;
       const dz = p.vz / v;
       const len = v * left;
-      const t = this.coll.raycast(p.x, p.y, p.z, dx, dy, dz, len + 0.04);
-      if (t >= len + 0.04) {
+      const t = this.coll.raycast(p.x, p.y, p.z, dx, dy, dz, len + THICK);
+      if (t >= len + THICK) {
         p.x += dx * len;
         p.y += dy * len;
         p.z += dz * len;
         break;
       }
-      const go = Math.max(0, t - 0.04);
+      const { nx, ny, nz } = this.coll;
+      if (first) Object.assign(this.touched, { x: p.x + dx * t, y: p.y + dy * t, z: p.z + dz * t, nx, ny, nz, box: this.coll.hitBox });
+      first = false;
+      const go = Math.max(0, t - THICK);
       p.x += dx * go;
       p.y += dy * go;
       p.z += dz * go;
       left -= go / v;
-      const { nx, ny, nz } = this.coll;
       const vn = p.vx * nx + p.vy * ny + p.vz * nz;
       bang = Math.max(bang, -vn);
       p.vx = (p.vx - nx * vn) * (1 - slide) - nx * vn * bounce;
@@ -666,7 +776,7 @@ export class Game {
       p.t -= DT;
       if (!p.rest) {
         this.smash(p);
-        const v = this.move(p, 0.36, 0.3);
+        const v = this.move(p, BOUNCE.back, BOUNCE.slide);
         if (v > 1) this.events.push({ t: 'bounce', kind: p.kind, x: p.x, y: p.y, z: p.z, v });
       }
       if (p.t > 0) return false;
@@ -675,16 +785,7 @@ export class Game {
       else this.smoke(p.x, p.y, p.z, GRENADES[1]!.radiusM, GRENADES[1]!.durationSec!);
       return true;
     }
-    p.t += DT;
-    if (p.kind === 'ROCKET') {
-      // The motor pushes for a moment after the launch.
-      const v = Math.sqrt(p.vx * p.vx + p.vy * p.vy + p.vz * p.vz);
-      const push = p.t < 0.75 ? 230 * DT : 0;
-      p.vx += (p.vx / v) * push;
-      p.vy += (p.vy / v) * push + G * DT * 0.82;
-      p.vz += (p.vz / v) * push;
-    }
-    if (p.kind === 'ILLUM' && (p.y - this.v.terrain.at(p.x, p.z) > SHELLS[2]!.openHeightM! || (p.vy < 2 && p.t > 0.5))) {
+    if (!this.motor(p)) {
       this.flares.push({ id: this.id(), x: p.x, y: p.y, z: p.z, t: 0, life: SHELLS[2]!.durationSec! });
       this.events.push({ t: 'flare', id: this.nextId - 1, x: p.x, y: p.y, z: p.z, life: SHELLS[2]!.durationSec! });
       return true;
@@ -698,6 +799,19 @@ export class Game {
     else if (p.kind === 'SHELL_SMOKE') this.smoke(p.x, p.y, p.z, SHELLS[1]!.radiusM!, SHELLS[1]!.durationSec!);
     else this.events.push({ t: 'bounce', kind: p.kind, x: p.x, y: p.y, z: p.z, v: bang });
     return true;
+  }
+  /** What drives something that was launched during a tick, before it moves. False where an illumination round opens. */
+  private motor(p: Flyer): boolean {
+    p.t += DT;
+    if (p.kind === 'ROCKET') {
+      // The motor pushes for a moment after the launch.
+      const v = Math.sqrt(p.vx * p.vx + p.vy * p.vy + p.vz * p.vz);
+      const push = p.t < 0.75 ? 230 * DT : 0;
+      p.vx += (p.vx / v) * push;
+      p.vy += (p.vy / v) * push + G * DT * 0.82;
+      p.vz += (p.vz / v) * push;
+    }
+    return p.kind !== 'ILLUM' || (p.y - this.v.terrain.at(p.x, p.z) <= SHELLS[2]!.openHeightM! && (p.vy >= 2 || p.t <= 0.5));
   }
   private smash(p: Flyer): void {
     if (!this.glass.count) return;
@@ -746,8 +860,7 @@ export class Game {
     for (const f of this.fighters) {
       if (!f.alive) continue;
       const c = f.core;
-      // To the nearest point of the body, so on level ground this is the distance along the ground.
-      const d = Math.hypot(c.x - x, clamp(y, c.y, c.y + statureOf(c)) - y, c.z - z);
+      const d = apart(f, x, y, z);
       if (d > rim) continue;
       f.supp = Math.min(100, f.supp + 70 * (1 - d / rim) + 12);
       if (!this.open(f, x, y + 0.05, z)) continue;
@@ -788,10 +901,7 @@ export class Game {
       if (!this.glass.gone[p.id] && Math.hypot(px - x, py - y, pz - z) < reach.glass) this.breakGlass(p.id, px, py, pz);
     }
     // Vehicles: only a blast on or right next to them counts.
-    for (const q of this.v.vehicles) {
-      const d = Math.min(...[q.engine, ...q.body].map((s) => boxDistance(this.v.boxes[s]!, x, y, z)));
-      if (d < reach.vehicle) this.vehicles[q.id]!.blasted = true;
-    }
+    for (const q of this.vehicles) if (this.v.fleet.distance(q.id, x, y, z) < reach.vehicle) q.blasted = true;
   }
   /** Rockets of the opponents and breaching charges. The side that set them off is spared, except for the one who did it. */
   private pressure(kind: 'ROCKET' | 'CHARGE', x: number, y: number, z: number, by: number): void {
@@ -858,7 +968,7 @@ export class Game {
   /** The door that someone could open or close: in reach, in front of them and in sight. */
   doorHint(f: Fighter): DoorHint | null {
     const c = f.core;
-    if (!f.alive || c.air || c.climb) return null;
+    if (!f.alive || f.ride || c.air || c.climb) return null;
     const [ex, ey, ez] = this.eye(f);
     // The leaf in the middle of the picture comes first.
     const [lx, ly, lz] = look(f.yaw, f.pitch);
@@ -896,9 +1006,10 @@ export class Game {
     }
     return best && { door: best, open: best.to !== 0 };
   }
-  private useDoor(f: Fighter): void {
+  private useDoor(f: Fighter): boolean {
     const h = this.doorHint(f);
     if (h) this.swing(h.door, f, f.core.crouch === 1);
+    return h !== null;
   }
   /** Opens a closed door away from the person and closes an open one. */
   swing(q: Door, f: Fighter, quiet: boolean): void {
@@ -924,18 +1035,210 @@ export class Game {
     for (const f of this.fighters) {
       const c = f.core;
       const h = statureOf(c);
-      if (!f.alive || c.y >= s.y1 || c.y + h <= s.y0 || this.coll.depthIn(s, c.x, c.z, RADIUS - 0.03) <= 0) continue;
+      if (!f.alive || f.ride || c.y >= s.y1 || c.y + h <= s.y0 || this.coll.depthIn(s, c.x, c.z, RADIUS - 0.03) <= 0) continue;
       if (q.to && this.hand.get(q.id) === f.id) {
         this.coll.move(c, 0, 0, RADIUS, h);
         if (this.coll.depthIn(s, c.x, c.z, RADIUS - 0.03) <= 0) continue;
       }
       return true;
     }
-    return false;
+    return this.v.fleet.touches(s);
   };
   private readonly shut = (q: Door): void => {
     this.events.push({ t: 'door', id: q.id, by: this.hand.get(q.id) ?? 0, act: 'SHUT', quiet: q.quiet, x: q.x, y: q.y + 1.1, z: q.z });
   };
+
+  // ---------------------------------------------------------------- vehicles
+  /** Vehicle whose driver's door is in reach, in front of somebody and in sight. */
+  rideHint(f: Fighter): RideHint | null {
+    const c = f.core;
+    if (!f.alive || f.ride || c.air || c.climb) return null;
+    for (const d of this.v.fleet.list) {
+      if (Math.abs(d.at.x - c.x) > 4 || Math.abs(d.at.z - c.z) > 4 || Math.abs(d.at.y - c.y) > 1.2) continue;
+      const [x, , z] = into(d.at, c.x, c.y, c.z);
+      const yaw = f.yaw - yawOf(d.at);
+      if (!canReach(x, z, -Math.sin(yaw), -Math.cos(yaw)) || Math.abs(speedOf(d)) > 0.5) continue;
+      const [ex, ey, ez] = this.eye(f);
+      if (!this.coll.clear(ex, ey, ez, ...place(d.at, -1.02, 1.05, clamp(z, -0.4, 0.1)))) continue;
+      return { vehicle: d.id, why: this.vehicles[d.id]!.stage >= STAGE.FIRE ? 'FIRE' : d.driver ? 'TAKEN' : this.roomBeside(d) ? '' : 'ROOM' };
+    }
+    return null;
+  }
+  /** Place to stand beside the driver's door, null when there is none or when the door cannot swing open. */
+  private roomBeside(d: Drive): { x: number; y: number; z: number } | null {
+    for (let x = -1.14; x > -1.75; x -= 0.29)
+      for (let z = -0.73; z < 0; z += 0.24) {
+        const [wx, wy, wz] = place(d.at, x, 0.1, z);
+        if (this.coll.blocked(wx, wy, wz, 0.13, 1.5)) return null;
+      }
+    return this.beside(d, NEXT_TO);
+  }
+  /** First free place for the feet out of several, given in the axes of the vehicle. */
+  private beside(d: Drive, places: readonly (readonly [number, number])[]): { x: number; y: number; z: number } | null {
+    for (const [a, b] of places) {
+      const [x, h, z] = place(d.at, a, 0, b);
+      const y = this.coll.ground(x, h + 0.1, z);
+      if (Math.abs(y - h) < 0.55 && !this.coll.blocked(x, y, z, 0.34, 1.8)) return { x, y, z };
+    }
+    return null;
+  }
+  /** Somebody begins to get in. Everything until they sit is a matter of time and can be called off. */
+  board(f: Fighter): boolean {
+    const h = this.rideHint(f);
+    if (!h || h.why) return false;
+    const c = f.core;
+    f.ride = { vehicle: h.vehicle, phase: 'enter', t: 0, back: false, leaving: false, x: c.x, y: c.y, z: c.z, yaw: f.yaw };
+    this.v.fleet.list[h.vehicle]!.driver = f.id;
+    Object.assign(c, { vx: 0, vz: 0, ads: 0, sprint: 0, throwT: 0, placeT: 0, reloadT: 0 });
+    this.tell(f, 'BEGIN');
+    return true;
+  }
+  private tell(f: Fighter, act: Extract<GameEvent, { t: 'ride' }>['act']): void {
+    const { vehicle } = f.ride!;
+    const [x, y, z] = place(this.v.fleet.list[vehicle]!.at, -0.9, 0.95, -0.1);
+    this.events.push({ t: 'ride', id: f.id, vehicle, act, x, y, z });
+  }
+  /** Nobody is at the wheel any more: the engine stops, the lamps go out with it. */
+  private letGo(f: Fighter): void {
+    const d = f.ride && this.v.fleet.list[f.ride.vehicle]!;
+    if (d?.driver !== f.id) return;
+    d.driver = 0;
+    this.kill(d);
+  }
+  private kill(d: Drive): void {
+    if (d.engine === 'OFF') return;
+    stop(d);
+    this.events.push({ t: 'ignition', vehicle: d.id, state: 'OFF', x: d.at.x, y: d.at.y + 0.9, z: d.at.z });
+  }
+  /** Ends a ride at once, for somebody who is put somewhere else. */
+  private giveUp(f: Fighter): void {
+    this.letGo(f);
+    f.ride = null;
+  }
+  /** One step of getting in, driving or getting out. */
+  private stepRide(f: Fighter, r: Ride, i: Input): void {
+    const c = f.core;
+    const d = this.v.fleet.list[r.vehicle]!;
+    const use = (i.b & BTN.USE & ~c.prevB) !== 0;
+    c.prevB = i.b;
+    f.yaw = i.yaw;
+    f.pitch = clamp(i.pitch, -1.5, 1.5);
+    if (!f.alive) return;
+    c.stamina = Math.min(100, c.stamina + 15 * DT);
+    c.kp = c.ky = c.wp = c.wy = c.bloom = c.ads = c.sink = c.sinkV = 0;
+    const burns = this.vehicles[r.vehicle]!.stage >= STAGE.FIRE;
+    if (r.phase === 'seat') {
+      r.t += DT;
+      if (use) r.leaving = !r.leaving;
+      if (r.leaving && Math.abs(speedOf(d)) < 0.35) {
+        const p = this.roomBeside(d);
+        r.leaving = false;
+        if (p) {
+          Object.assign(r, p, { phase: 'exit', t: 0, back: false, yaw: yawOf(d.at) + (55 * Math.PI) / 180 });
+          this.kill(d);
+        } else {
+          // Nobody stays in a burning vehicle because a wall blocks the door.
+          const other = burns ? this.beside(d, AWAY) : null;
+          if (other) {
+            Object.assign(r, other);
+            this.tell(f, 'ESCAPE');
+            this.stepOut(f, r);
+            return;
+          }
+          this.tell(f, 'STUCK');
+        }
+      }
+    } else {
+      const { phase } = r;
+      const end = phase === 'enter' ? ENTER_SEC : EXIT_SEC;
+      // Pressing again or pulling back calls it off, pressing once more goes on. Nobody gets into a burning vehicle.
+      if (use) r.back = !r.back;
+      else if (phase === 'enter' && (i.mz < -0.5 || burns)) r.back = true;
+      const was = r.t;
+      r.t = clamp(r.t + (r.back ? -BACK_RATE : 1) * DT, 0, end);
+      for (const q of cues(phase, was, r.t)) this.tell(f, q);
+      if (r.back ? r.t <= 0 : r.t >= end - 1e-9) {
+        if ((phase === 'enter') === r.back) {
+          this.tell(f, 'OUT');
+          this.stepOut(f, r);
+          return;
+        }
+        Object.assign(r, { phase: 'seat', t: 0, back: false, leaving: false });
+        this.tell(f, 'SEATED');
+        if (!burns) this.turnKey(d);
+      }
+    }
+    // The body goes along with the vehicle.
+    const k = seatAt(r.phase, r.t);
+    const [x, y, z] = place(d.at, SEAT.x, SEAT.y, SEAT.z);
+    Object.assign(c, { x: lerp(r.x, x, k), y: lerp(r.y, y, k), z: lerp(r.z, z, k), vx: 0, vy: 0, vz: 0, air: false, crouch: k > 0.5 ? 1 : 0, tall: lerp(eyeHeight(0), SEAT.eye, k) });
+  }
+  /** Somebody stands on the ground beside the vehicle again. */
+  private stepOut(f: Fighter, r: Ride): void {
+    const c = f.core;
+    this.giveUp(f);
+    Object.assign(c, { x: r.x, y: r.y, z: r.z, vx: 0, vy: 0, vz: 0, air: false, crouch: 0, tall: eyeHeight(0) });
+    // Something may have come to stand here in the meantime.
+    this.coll.move(c, 0, 0, RADIUS, statureOf(c));
+    c.y = this.coll.ground(c.x, c.y + 0.1, c.z);
+  }
+  private turnKey(d: Drive): void {
+    start(d);
+    this.events.push({ t: 'ignition', vehicle: d.id, state: 'CRANK', x: d.at.x, y: d.at.y + 0.9, z: d.at.z });
+  }
+  /** What the driver of a vehicle does with it. A driver who wants to get out brakes first. */
+  private pedals(d: Drive): Pedals {
+    const f = d.driver ? this.fighter(d.driver) : undefined;
+    const i = f && this.inputs.get(f.id);
+    if (!f?.alive || f.ride?.phase !== 'seat' || !i) return NO_PEDALS;
+    const v = speedOf(d);
+    if (f.ride.leaving) return { go: v > 0.5 ? -1 : v < -0.5 ? 1 : 0, steer: -i.mx, hand: Math.abs(v) < 2 };
+    return { go: i.mz, steer: -i.mx, hand: (i.b & BTN.JUMP) !== 0 };
+  }
+  private readonly inputs = new Map<number, Input>();
+  private stepDriving(): void {
+    const { fleet } = this.v;
+    const before = fleet.list.map((d) => d.engine);
+    for (const d of fleet.list) {
+      const { stage } = this.vehicles[d.id]!;
+      if (stage >= STAGE.FIRE) this.kill(d);
+      else if (d.driver && d.engine === 'OFF') {
+        // Stalled: the throttle turns the key again.
+        const f = this.fighter(d.driver);
+        const i = f && this.inputs.get(f.id);
+        if (i && f.ride?.phase === 'seat' && !f.ride.leaving && f.ride.t > 1 && Math.abs(i.mz) > 0.3 && Math.abs(speedOf(d)) < 1) this.turnKey(d);
+      }
+    }
+    fleet.step({ coll: this.coll, wet: this.wet, kind: (x, z, y) => this.ground(x, z, y) }, (d) => this.pedals(d), (id) => ENGINE_POWER[this.vehicles[id]!.stage]!, (d) => this.after(d));
+    fleet.list.forEach((d, k) => {
+      if (d.engine === before[k]) return;
+      const [x, y, z] = [d.at.x, d.at.y + 0.9, d.at.z];
+      if (d.engine === 'RUN' || (d.engine === 'OFF' && before[k] !== 'OFF' && d.crash > 0)) this.events.push({ t: 'ignition', vehicle: d.id, state: d.engine, x, y, z });
+    });
+  }
+  /** What a vehicle that has just moved does to people, doors and its own driver. */
+  private after(d: Drive): void {
+    const { fleet, doors, nav, vehicles } = this.v;
+    if (fleet.left(d.id)) {
+      const q = vehicles[d.id]!;
+      for (const s of [q.engine, ...q.body]) nav.refresh(this.coll, this.v.boxes[s]!);
+    }
+    const driver = d.driver ? this.fighter(d.driver) : undefined;
+    if (d.crash > 0.8) {
+      this.events.push({ t: 'crash', vehicle: d.id, v: d.crash, x: d.crashAt[0], y: d.crashAt[1], z: d.crashAt[2] });
+      if (driver && d.crash > CRASH.driver) this.hurt(driver, (d.crash - CRASH.driver) * 7, driver.id, 'VEHICLE', false, yawOf(d.at));
+    }
+    if (!fleet.moved(d.id)) return;
+    for (const f of this.fighters) {
+      const c = f.core;
+      if (!f.alive || f.ride || Math.abs(c.x - d.at.x) > 4 || Math.abs(c.z - d.at.z) > 4 || fleet.distance(d.id, c.x, c.y + 0.9, c.z) >= RADIUS) continue;
+      const v = Math.hypot(d.vx - c.vx, d.vz - c.vz);
+      this.coll.move(c, 0, 0, RADIUS, statureOf(c));
+      if (v > CRASH.people && this.time - f.hurtAt > 0.5) this.hurt(f, (v - 2) * 11, driver?.id ?? f.id, 'VEHICLE', false, Math.atan2(-d.vx, -d.vz));
+    }
+    // Leaves that stand open are pushed shut, they do not hold up a vehicle.
+    if (Math.hypot(d.vx, d.vz) > 0.1) for (const q of doors.list) if (q.at && q.to && Math.abs(q.x - d.at.x) < 5 && Math.abs(q.z - d.at.z) < 5 && q.leaves.some((s) => fleet.touches(s, d.id))) doors.shove(q);
+  }
 
   // ---------------------------------------------------------------- breaching
   /** The breachable panel within reach that the fighter looks at. */
@@ -1038,9 +1341,11 @@ export class Game {
     for (const q of this.vehicles) {
       if (stepVehicle(q, DT)) this.events.push({ t: 'vehicle', id: q.id, stage: q.stage, hits: q.engineHits });
       if (q.stage !== STAGE.FIRE || this.tick % 15) continue;
-      const spot = this.v.vehicles[q.id]!;
-      for (const f of this.fighters) if (f.alive && Math.min(...[spot.engine, ...spot.body].map((s) => boxDistance(this.v.boxes[s]!, f.core.x, f.core.y + 0.8, f.core.z))) < 1) this.hurt(f, 7, f.id, 'FIRE', false, 0);
+      for (const f of this.fighters) if (f.alive && this.v.fleet.distance(q.id, f.core.x, f.core.y + 0.8, f.core.z) < 1) this.hurt(f, 7, f.id, 'FIRE', false, 0);
     }
+    // The ground gets wet within a few seconds of rain and dries slowly.
+    const rain = this.weather === 'RAIN' ? 1 : 0;
+    this.wet += (rain - this.wet) * (1 - Math.exp(-(rain ? 0.8 : 0.25) * DT));
   }
 
   /** What lies under the feet, for sounds and dust. */
@@ -1069,9 +1374,8 @@ function offset(g: Gaze, right: number, up: number, forward: number): [number, n
   return [g.x + cy * right + sy * sp * up - sy * cp * forward, g.y + cp * up + sp * forward, g.z - sy * right + cy * sp * up - cy * cp * forward];
 }
 
-function boxDistance(b: { x0: number; y0: number; z0: number; x1: number; y1: number; z1: number }, x: number, y: number, z: number): number {
-  return Math.hypot(Math.max(b.x0 - x, 0, x - b.x1), Math.max(b.y0 - y, 0, y - b.y1), Math.max(b.z0 - z, 0, z - b.z1));
-}
+/** Way from a blast to the nearest point of a body. On level ground this is the distance along the ground. */
+const apart = (f: Fighter, x: number, y: number, z: number): number => Math.hypot(f.core.x - x, clamp(y, f.core.y, f.core.y + statureOf(f.core)) - y, f.core.z - z);
 
 const res = { t: Infinity, part: 'CHEST' as keyof typeof HIT, miss: Infinity, along: 0 };
 /** Head, trunk and legs of a fighter against a ray. Also says how close it came. */

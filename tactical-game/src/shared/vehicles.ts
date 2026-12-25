@@ -35,6 +35,8 @@ export const SMOKE_SEC = 3;
 export const BURN_SEC = 40;
 
 export const STAGE = { OK: 0, STEAM: 1, SMOKE: 2, FIRE: 3, BURNT: 4 } as const;
+/** Share of its power that the engine has left in each stage. Once there is fire it stands still. */
+export const ENGINE_POWER = [1, 0.75, 0.4, 0, 0] as const;
 export const STAGE_NAMES = ['תקין', 'אדים לבנים', 'עשן כהה', 'בוער', 'שרוף'] as const;
 
 export interface VehicleState {

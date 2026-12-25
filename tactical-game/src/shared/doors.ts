@@ -133,6 +133,13 @@ export class Doors {
     this.moving.add(q);
   }
 
+  /** Something heavy leans against a leaf that stands open: it goes shut, fast. */
+  shove(q: Door): void {
+    q.to = 0;
+    q.quiet = false;
+    this.moving.add(q);
+  }
+
   /**
    * One tick. `busy` tells whether somebody stays in the way of a leaf: it stops there and goes on when the way is free.
    * `shut` is called when a door falls into its lock.

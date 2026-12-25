@@ -39,6 +39,8 @@ export const PLACE_AT: Readonly<Record<Place, readonly [number, number, number]>
 };
 /** Vertical angle of view in the seat of a vehicle, degrees. */
 const SEAT_FOV = 66;
+/** The closest thing that is drawn, metres: walls stay a body's width away, on the way over a wall the eye comes closer to it. */
+const NEAR = { walk: 0.12, climb: 0.05 } as const;
 /** Resolution scales, from full to coarse. */
 const SCALES = [1, 0.85, 0.72, 0.61, 0.5] as const;
 /** Push of one round on the weapon in the hands. */
@@ -516,6 +518,7 @@ export class Play {
     if (over.p) climbAt(over.p, this.done, pose);
     else pose.pitch = pose.roll = pose.hands = 0;
     const cam = e.camera;
+    cam.near = over.p ? NEAR.climb : NEAR.walk;
     cam.position.set(view.x + Math.cos(view.yaw) * side, view.y - (1 - Math.abs(Math.cos(w))) * 0.02 * sway, view.z - Math.sin(view.yaw) * side);
     cam.rotation.order = 'YXZ';
     cam.rotation.set(clamp(view.pitch + pose.pitch, -1.5, 1.5), view.yaw, Math.sin(w) * 0.0035 * sway + jolt.roll + pose.roll + this.fallen * 0.9);

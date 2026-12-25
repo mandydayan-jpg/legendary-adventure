@@ -2,6 +2,7 @@ import type { Box } from './collision.ts';
 import { CollisionWorld } from './collision.ts';
 import { CONFIG, CORE_HALF, FLOOR_H, MAP_HALF } from './config.ts';
 import { DOOR_H, DOOR_W, Doors } from './doors.ts';
+import { Fleet } from './fleet.ts';
 import { Rng } from './math.ts';
 import { NavGrid } from './nav.ts';
 import type { Outskirts } from './outskirts.ts';
@@ -142,6 +143,8 @@ export interface Village {
   /** Paths lead through doors, whoever follows them opens them. */
   nav: NavGrid;
   doors: Doors;
+  /** The vehicles once they move. */
+  fleet: Fleet;
   /** Rooftops with a long view, street corners with cover and places behind windows, best first. */
   perches: Post[];
   ambushes: Post[];
@@ -875,6 +878,7 @@ function build(seed: number, clutter: number): Village {
     half: CORE_HALF, buildings: b.buildings, yardWalls: b.yardWalls, props: b.props, streets: [...STREETS], square: SQUARE, mounds, breaches, boxes, mats: Uint8Array.from(mats), vehicles, panes: [], outside, terrain, coll, nav,
     // Hung last: the places above were chosen with open doorways, like the light was baked.
     doors: new Doors(b.buildings, coll),
+    fleet: new Fleet(vehicles, boxes, coll),
     perches: spread(roofs, 24, 8), ambushes: spread(spots, 15, 22), windows: spread(windows, 9, 14),
   };
 }

@@ -262,6 +262,28 @@ export class CollisionWorld {
     return near;
   }
 
+  /** Numbers of the boxes at rest that touch a rectangle, without those that are gone. */
+  inside(x0: number, z0: number, x1: number, z1: number, out: number[]): number[] {
+    out.length = 0;
+    const d = this.data;
+    const id = ++this.stampId;
+    const ix1 = this.cellOf(x1);
+    const iz1 = this.cellOf(z1);
+    for (let iz = this.cellOf(z0); iz <= iz1; iz++)
+      for (let ix = this.cellOf(x0); ix <= ix1; ix++) {
+        const c = iz * this.n + ix;
+        const end = this.start[c + 1]!;
+        for (let k = this.start[c]!; k < end; k++) {
+          const i = this.items[k]!;
+          if (this.stamp[i] === id || this.gone[i]) continue;
+          this.stamp[i] = id;
+          const o = i * 6;
+          if (d[o]! < x1 && d[o + 3]! > x0 && d[o + 2]! < z1 && d[o + 5]! > z0) out.push(i);
+        }
+      }
+    return out;
+  }
+
   /** Calls f for every turning solid that is on and near a place. Stops and returns true as soon as f does. */
   private nearby(x: number, z: number, radius: number, f: (q: Solid) => boolean): boolean {
     if (!this.live.size) return false;
