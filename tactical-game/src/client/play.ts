@@ -6,6 +6,7 @@ import type { Climb } from '../shared/climb.ts';
 import { climbAt, posture } from '../shared/climb.ts';
 import type { Input } from '../shared/core.ts';
 import { BTN, CMD, DT, idleInput, spreadOf, wayOver } from '../shared/core.ts';
+import type { Drive } from '../shared/drive.ts';
 import { speedOf } from '../shared/drive.ts';
 import type { DoorHint, Fighter, Flight, GameEvent, RideHint } from '../shared/game.ts';
 import { Game, makeFlight } from '../shared/game.ts';
@@ -28,11 +29,12 @@ import type { Engine } from './render/engine.ts';
 import { wire } from './render/lamps.ts';
 import type { ViewModel } from './render/viewmodel.ts';
 import { Seat } from './seat.ts';
+import { FIRST } from './ride.ts';
 import type { Settings } from './settings.ts';
 import { saveSettings } from './settings.ts';
-import { flag, h, svg } from './ui/dom.ts';
+import { flag, h, svg, text } from './ui/dom.ts';
 import type { HudView, Tip } from './ui/hud.ts';
-import { Hud, touchButtons } from './ui/hud.ts';
+import { helm, Hud, JUMP_KEY, touchButtons } from './ui/hud.ts';
 import { ICON } from './ui/icons.ts';
 import type { Place } from './ui/menu.ts';
 import { fullscreen, hourText, Menu } from './ui/menu.ts';
@@ -102,6 +104,11 @@ export class Play {
   private readonly c: Controls;
   private readonly s: Settings;
   private readonly thumbs = touchButtons();
+  private readonly helm = helm();
+  /** What the driver does with the wheel and the pedals in this step, for the buttons that show it. */
+  private readonly feet = { go: 0, steer: 0, hand: false };
+  /** Seconds since a finger last turned the head of the driver. */
+  private rest = 0;
   private readonly pane = h('div.status-pane');
 
   private last = 0;
@@ -150,8 +157,6 @@ export class Play {
   private done = 0;
   /** Vehicle that the player could get into right now. */
   private near: RideHint | null = null;
-  /** How often the player has got into a vehicle: after a few times the hints stay away. */
-  private rides = 0;
   /** Wider view at speed, degrees. */
   private rush = 0;
   private hitCar = -1;
@@ -192,7 +197,7 @@ export class Play {
     this.e.shadows.scene.add(this.doors.shadows);
     void p.store.arms().then((set) => (this.climber = new Climber(this.e, set, p.view.u.uProbe)));
     const button = (icon: keyof typeof ICON, label: string, run: () => void): HTMLElement => h('button', { type: 'button', 'aria-label': label, onclick: run }, svg(ICON[icon]));
-    root.append(this.thumbs.root, h('div.corner', {}, button('menu', 'תפריט', () => this.act('menu')), button('status', 'סטטוס והתקדמות', () => this.act('status')), button('full', 'מסך מלא', () => fullscreen())), this.pane);
+    root.append(this.thumbs.root, this.helm.root, h('div.corner', {}, button('menu', 'תפריט', () => this.act('menu')), button('status', 'סטטוס והתקדמות', () => this.act('status')), button('full', 'מסך מלא', () => fullscreen())), this.pane);
     this.menu = new Menu(root, s, { changed: () => this.changed(), go: (to) => this.go(to), enter: () => this.enter(), aim: (on) => (this.wantAim = on), reset: () => this.reset(), quality: () => this.reload(), hear: () => this.sound.sample() }, this.status.root);
     this.c.onAction = (a) => this.act(a);
     this.c.onRelease = () => this.playing && this.open();
@@ -421,8 +426,15 @@ export class Play {
     const i: Input = c.sample();
     i.share = share;
     this.near = this.door = this.wall = null;
-    if (me.ride) Object.assign(i, seat.heading());
-    else {
+    c.seated = me.ride !== null;
+    if (me.ride) {
+      Object.assign(i, seat.heading());
+      // A thumb that already waits on the brake pedal does not call off the way in.
+      if (c.touch && me.ride.phase === 'enter') i.mz = Math.max(0, i.mz);
+      this.feet.go = i.mz;
+      this.feet.steer = i.mx;
+      this.feet.hand = (i.b & BTN.JUMP) !== 0;
+    } else {
       const { core } = me;
       i.yaw += jolt.yaw;
       i.pitch += jolt.pitch;
@@ -491,7 +503,6 @@ export class Play {
   private rode(act: Extract<GameEvent, { t: 'ride' }>['act']): void {
     const { seat, hud } = this;
     if (act === 'BEGIN') {
-      this.rides++;
       this.c.crouch = false;
       this.c.aimToggle = false;
     } else if (act === 'SIT') seat.jolt(0.05, -0.3, 0);
@@ -564,6 +575,12 @@ export class Play {
     cam.fov = lerp(this.hipFov(), wide, this.seat.share);
     this.c.zoom = 1;
     this.shownAds = 0;
+    // A thumb that looked round has to go back to the pedals. The head then turns to the road by itself.
+    const { c } = this;
+    this.rest = c.looking || this.seat.phase !== 'seat' ? 0 : this.rest + dt;
+    if (!c.touch || !d || this.rest < 0.8 || Math.abs(speedOf(d)) < 1.5) return;
+    c.yaw = toward(c.yaw, 0, 2.4, dt);
+    c.pitch = toward(c.pitch, FIRST, 2.4, dt);
   }
 
   /** Another weapon or sight is taken while the hands are out of the picture. */
@@ -686,7 +703,7 @@ export class Play {
     if (hand) return this.landing(hand);
     if (door) return { key, text: door.open ? 'סגירת הדלת' : me.core.crouch ? 'פתיחת הדלת בשקט' : 'פתיחת הדלת' };
     if (near) return near.why ? { text: { ROOM: 'דלת הנהג חסומה', FIRE: 'הרכב בוער, אי אפשר להיכנס', TAKEN: 'מישהו כבר יושב ליד ההגה' }[near.why], bad: true } : { key, text: 'כניסה לרכב' };
-    if (wall && this.climbs < 4) return { key: 'רווח', text: `${wall.high ? 'טיפוס על הקיר' : 'מעבר מעל הקיר'}${wall.quiet ? ' בשקט' : ''}` };
+    if (wall && this.climbs < 4) return { key: JUMP_KEY, text: `${wall.high ? 'טיפוס על הקיר' : 'מעבר מעל הקיר'}${wall.quiet ? ' בשקט' : ''}` };
     return this.landing(false);
   }
   /** Where the grenade or the round comes down, and whether the blast would reach the player there. */
@@ -701,14 +718,13 @@ export class Play {
   }
   /** On the way in and out and at the wheel: only what is needed right now. */
   private driving(key: string): Tip | null {
-    const { phase, t, back, leaving, vehicle } = this.me.ride!;
+    const { phase, t, leaving, vehicle } = this.me.ride!;
     const d = this.p.village.fleet.list[vehicle]!;
-    if (phase !== 'seat') return this.rides > 3 && !back ? null : { key, text: phase === 'enter' ? (back ? 'להמשיך להיכנס' : 'ביטול הכניסה') : back ? 'להמשיך לצאת' : 'ביטול היציאה' };
+    // The button for the way out says what a press does on the way.
+    if (phase !== 'seat') return null;
     if (this.game.vehicles[vehicle]!.stage >= STAGE.FIRE) return { key, text: 'הרכב בוער, לצאת מיד', bad: true };
     if (leaving) return { key, text: 'הרכב נעצר ליציאה. לחיצה נוספת מבטלת' };
-    if (d.engine === 'OFF' && t > 1) return { text: this.c.touch ? 'המנוע כבוי. הג\'ויסטיק קדימה מתניע' : 'המנוע כבוי. W מתניע' };
-    if (this.rides < 4 && t < 7) return { text: this.c.touch ? 'הג\'ויסטיק: קדימה גז, אחורה בלם, לצדדים הגה' : 'W גז, S בלם ואחורה, A ו-D הגה, רווח בלם יד' };
-    return Math.abs(speedOf(d)) < 0.6 && t > 1 ? { key, text: 'יציאה מהרכב' } : null;
+    return d.engine === 'OFF' && t > 1 ? { text: 'המנוע כבוי. לחיצה על הגז מתניעה' } : null;
   }
   private display(dt: number): void {
     const { me, hud, game: g, e, c, thumbs } = this;
@@ -724,12 +740,14 @@ export class Play {
     hud.showStick(c.stick);
     g.targets.forEach((t, i) => e.scatter.fold(i, t.down, cam.position));
     this.p.root.classList.toggle('is-touch', c.touch);
+    flag(this.p.root, 'free', c.free);
+    if (d) this.wheel(d);
     if (c.touch) {
-      const car = seated || this.near !== null;
+      const car = this.near !== null;
       flag(thumbs.launcher, 'gone', !me.kit.launcher);
       flag(thumbs.use, 'gone', !car && !this.door && !hint?.can);
       thumbs.use.dataset.kind = car ? 'vehicle' : this.door ? 'leaf' : 'charge';
-      flag(thumbs.jump, 'held', this.wall !== null || (seated && d.hand > 0));
+      flag(thumbs.jump, 'held', this.wall !== null);
       flag(thumbs.detonate, 'gone', !g.placed.some((q) => q.by === me.id && q.t < 0));
       flag(thumbs.crouch, 'held', c.crouch);
       flag(thumbs.ads, 'held', c.aimToggle);
@@ -739,6 +757,22 @@ export class Play {
     if (this.shown > 0 || !this.status.root.isConnected) return;
     this.shown = 0.25;
     this.status.update(this.facts(), hud.log);
+  }
+  /** The buttons of the driver: what a press does right now, and what is pressed by a finger, the mouse or a key. */
+  private wheel(d: Drive): void {
+    const { helm: w, feet, me } = this;
+    const { phase, t, leaving, back } = me.ride!;
+    const sits = phase === 'seat';
+    // They come up while the player sits down.
+    flag(this.p.root, 'driving', sits || (phase === 'enter' && t > 1.5 && !back));
+    flag(w.left, 'on', sits && feet.steer < -0.1);
+    flag(w.right, 'on', sits && feet.steer > 0.1);
+    flag(w.gas, 'on', feet.go > 0.1);
+    flag(w.brake, 'on', sits && feet.go < -0.1);
+    flag(w.hand, 'on', sits && (feet.hand || d.hand > 0));
+    text(w.brakeName, sits && speedOf(d) < 0.9 ? 'אחורה' : 'ברקס');
+    text(w.outName, sits ? (leaving ? 'ביטול' : 'יציאה') : back ? 'המשך' : 'ביטול');
+    text(w.outKey, this.s.useKey);
   }
   private facts(): Facts {
     const { e, me, game: g } = this;

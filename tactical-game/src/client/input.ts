@@ -15,13 +15,17 @@ const TAP: Readonly<Record<string, Action>> = {
 const MOUSE = 0.0021;
 const FINGER = 0.0046;
 const STICK = 58;
+/** What a finger or the mouse can hold down at the wheel, see [data-drive]. */
+type Pedal = 'gas' | 'brake' | 'steer';
+const PEDALS: readonly string[] = ['gas', 'brake', 'steer'];
+const isPedal = (k: string): k is Pedal => PEDALS.includes(k);
 const PITCH = 1.45;
 
 interface Finger {
-  kind: 'move' | 'look' | 'button';
+  kind: 'move' | 'look' | 'button' | Pedal;
   x: number;
   y: number;
-  /** Start of the stick. */
+  /** Start of the stick, or the middle between the two turn buttons and half of their width. */
   ox: number;
   oy: number;
   /** Buttons that stay down as long as the finger does, and whether it also turns the view. */
@@ -45,6 +49,8 @@ export class Controls {
   /** True when the browser refused to capture the mouse: then the view also turns while the pointer is near an edge. */
   free = false;
   touch: boolean;
+  /** In a vehicle there is no stick, a finger beside the buttons always turns the head. */
+  seated = false;
   /** Key for doors, vehicles and charges, chosen in the menu. */
   useKey = 'KeyE';
   onAction: (a: Action) => void = () => {};
@@ -82,7 +88,9 @@ export class Controls {
       this.onAction('sight');
     }, { passive: false });
     // Pinching, double taps and pulling the page would take the game out of the hands.
-    for (const t of ['touchstart', 'touchmove', 'gesturestart']) root.addEventListener(t, (e) => this.enabled && e.cancelable && e.preventDefault(), { passive: false });
+    // Buttons that wait for a click, for example the one for the menu, still have to get theirs.
+    for (const t of ['touchstart', 'touchmove', 'gesturestart'])
+      root.addEventListener(t, (e) => this.enabled && e.cancelable && !(e.target as Element).closest?.('.corner, .status-pane') && e.preventDefault(), { passive: false });
     document.addEventListener('pointerlockchange', () => {
       if (document.pointerLockElement === root) {
         this.free = false;
@@ -98,6 +106,11 @@ export class Controls {
 
   get locked(): boolean {
     return document.pointerLockElement === this.root;
+  }
+  /** A finger is turning the view right now. */
+  get looking(): boolean {
+    for (const f of this.fingers.values()) if (f.turns) return true;
+    return false;
   }
 
   /** Takes the mouse. Must be called from a click. */
@@ -174,7 +187,18 @@ export class Controls {
 
   private down(e: PointerEvent): void {
     if (!this.enabled) return;
-    if (e.pointerType === 'mouse') {
+    const target = e.target as HTMLElement;
+    const pedal = target.closest<HTMLElement>('[data-drive]');
+    if (pedal && isPedal(pedal.dataset.drive!)) {
+      e.preventDefault();
+      if (e.pointerType !== 'mouse') this.touch = true;
+      const r = pedal.getBoundingClientRect();
+      this.fingers.set(e.pointerId, { kind: pedal.dataset.drive as Pedal, x: e.clientX, y: e.clientY, ox: r.left + r.width / 2, oy: r.width / 2, b: 0, turns: false, el: null });
+      return;
+    }
+    const el = target.closest<HTMLElement>('[data-b],[data-act]');
+    // A mouse that is not captured presses the buttons of the driver like a finger does.
+    if (e.pointerType === 'mouse' && !el?.closest('.helm')) {
       this.touch = false;
       if (!this.locked && !this.free) {
         this.capture();
@@ -185,9 +209,9 @@ export class Controls {
       this.taps |= b;
       return;
     }
+    if (target.closest('.corner, .status-pane')) return;
     e.preventDefault();
-    this.touch = true;
-    const el = (e.target as HTMLElement).closest<HTMLElement>('[data-b],[data-act]');
+    if (e.pointerType !== 'mouse') this.touch = true;
     if (el?.dataset.act) {
       const a = el.dataset.act;
       if (a === 'crouch') this.crouch = !this.crouch;
@@ -197,13 +221,24 @@ export class Controls {
     const b = Number(el?.dataset.b ?? 0);
     this.taps |= b;
     el?.classList.add('on');
-    const left = e.clientX < innerWidth * 0.42 && !el;
+    const left = e.clientX < innerWidth * 0.42 && !el && !this.seated;
     const kind = el ? 'button' : left && ![...this.fingers.values()].some((f) => f.kind === 'move') ? 'move' : 'look';
     this.fingers.set(e.pointerId, { kind, x: e.clientX, y: e.clientY, ox: e.clientX, oy: e.clientY, b, turns: !el || el.dataset.turn !== undefined, el });
   }
 
   private moved(e: PointerEvent): void {
     if (!this.enabled) return;
+    const target = e.target as Element;
+    const f = this.fingers.get(e.pointerId);
+    if (f && isPedal(f.kind)) {
+      f.x = e.clientX;
+      f.y = e.clientY;
+      // A thumb slides from one pedal to the other without being lifted.
+      if (f.kind === 'steer') return;
+      const over = document.elementFromPoint(f.x, f.y)?.closest<HTMLElement>('[data-drive]')?.dataset.drive;
+      if (over === 'gas' || over === 'brake') f.kind = over;
+      return;
+    }
     if (e.pointerType === 'mouse') {
       if (!this.locked && !this.free) return;
       // Some browsers report a huge jump right after the mouse was captured.
@@ -214,12 +249,13 @@ export class Controls {
         const m = 0.07;
         const x = e.clientX / innerWidth;
         const y = e.clientY / innerHeight;
-        this.edgeX = x < m ? 1 - x / m : x > 1 - m ? -(1 - (1 - x) / m) : 0;
-        this.edgeY = y < m ? 1 - y / m : y > 1 - m ? -(1 - (1 - y) / m) : 0;
+        // On its way to a pedal near the edge the pointer does not turn the head.
+        const busy = target.closest?.('.helm');
+        this.edgeX = busy ? 0 : x < m ? 1 - x / m : x > 1 - m ? -(1 - (1 - x) / m) : 0;
+        this.edgeY = busy ? 0 : y < m ? 1 - y / m : y > 1 - m ? -(1 - (1 - y) / m) : 0;
       }
       return;
     }
-    const f = this.fingers.get(e.pointerId);
     if (!f) return;
     const dx = e.clientX - f.x;
     const dy = e.clientY - f.y;
@@ -240,7 +276,7 @@ export class Controls {
   }
 
   private up(e: PointerEvent): void {
-    if (e.pointerType === 'mouse') {
+    if (e.pointerType === 'mouse' && !this.fingers.has(e.pointerId)) {
       this.mouse &= ~(e.button === 0 ? BTN.FIRE : e.button === 2 ? BTN.ADS : 0);
       return;
     }
@@ -276,8 +312,15 @@ export class Controls {
       }
       b |= this.held(k);
     }
+    let go = 0;
     for (const f of this.fingers.values()) {
-      if (f.kind === 'move') {
+      if (f.kind === 'gas') go ||= 1;
+      else if (f.kind === 'brake') go = -1;
+      else if (f.kind === 'steer') {
+        // Each of the two buttons turns the wheel, farther out it turns more.
+        const x = (f.x - f.ox) / f.oy;
+        mx = Math.abs(x) < 0.03 ? 0 : Math.sign(x) * Math.min(1, 0.5 + Math.abs(x));
+      } else if (f.kind === 'move') {
         const dx = (f.x - f.ox) / STICK;
         const dy = (f.oy - f.y) / STICK;
         const l = Math.hypot(dx, dy);
@@ -289,6 +332,7 @@ export class Controls {
         if (l > 1.12 && dy > Math.abs(dx) * 1.3) b |= BTN.SPRINT;
       } else b |= f.b;
     }
+    if (go) mz = go;
     if (this.aimToggle) b |= BTN.ADS;
     if (b & BTN.SPRINT && mz > 0.5) {
       this.crouch = false;

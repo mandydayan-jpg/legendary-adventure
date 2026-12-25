@@ -41,6 +41,7 @@
       { "name": "כלל השריפה: נפץ צמוד או 200 פגיעות במכסה המנוע", "done": true, "proof": ["src/shared/vehicles.ts", "ENGINE_HITS_TO_BURN = 200"] },
       { "name": "השתקפות חיה במראות", "done": false, "missing": "המראות מציגות רק את הסביבה המטושטשת" },
       { "name": "נהיגה: מתלים, מנוע והילוכים, החלקה, היגוי לפי מהירות והתנגשות", "done": true, "proof": ["src/shared/drive.ts", "export function stepDrives"] },
+      { "name": "כפתורי נהיגה על המסך: גז, ברקס, ימינה, שמאלה, בלם יד ויציאה", "done": true, "proof": ["src/client/ui/hud.ts", "export function helm"] },
       { "name": "פנסים שנדלקים עם ההתנעה, עם אלומות ואור על הקרקע", "done": true, "proof": ["src/client/render/lamps.ts", "export class HeadLamps"] },
       { "name": "אדים, עשן ואש ברכב שנפגע", "done": true, "proof": ["src/client/render/effects.ts", "private fires"] },
       { "name": "סדאן, מסחרית, ג'יפון ורכב ממוגן", "done": false, "missing": "קיים רק דגם אחד, הטנדר" }

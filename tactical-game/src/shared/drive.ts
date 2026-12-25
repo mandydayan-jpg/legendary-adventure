@@ -74,6 +74,8 @@ export interface Drive {
   /** Seconds left of a change of gear, and since the last one. */
   shift: number;
   since: number;
+  /** Seconds that the vehicle still stands before the brake pedal takes it backwards. */
+  halt: number;
   /** Throttle that the gearbox goes by: it believes at once that somebody is in a hurry, and forgets it slowly. */
   haste: number;
   /** Seconds until the stability control works again after the handbrake, and its torque at the right and the left front wheel. */
@@ -157,6 +159,8 @@ const CONVERTER = { k: 0.0088, gain: 0.85 } as const;
 /** Seconds that the starter turns, that a change of gear takes, and that a gear is kept at least. */
 export const CRANK_SEC = 0.8;
 const SHIFT = { sec: 0.24, lever: 0.3, keep: 0.75 } as const;
+/** Someone who brakes wants to stand first. Only a foot that stays on the pedal for this long goes on backwards, seconds. */
+const HALT = 0.6;
 /** Speed that a crash has to take away in one tick to stall the engine. */
 export const STALL_M_S = 7.5;
 
@@ -222,7 +226,7 @@ export function stand(kind: VehicleKind, x: number, z: number, yaw: number, heig
 export function makeDrive(id: number, kind: VehicleKind, at: Pose, steer = 0): Drive {
   const d: Drive = {
     id, kind, at: { ...at }, was: { ...at }, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, wheels: [wheel(), wheel(), wheel(), wheel()], wheel: steer, wheelWas: steer, throttle: 0, brake: 0, hand: 1,
-    engine: 'OFF', crank: 0, revs: 0, gear: 0, shift: 0, since: 9, haste: 0, loose: 0, hold: [0, 0], trip: 0, crash: 0, crashAt: [0, 0, 0], still: 0, driver: 0,
+    engine: 'OFF', crank: 0, revs: 0, gear: 0, shift: 0, since: 9, halt: 0, haste: 0, loose: 0, hold: [0, 0], trip: 0, crash: 0, crashAt: [0, 0, 0], still: 0, driver: 0,
   };
   turnFront(d);
   return d;
@@ -469,8 +473,11 @@ function controls(d: Drive, i: Pedals, s: Spec): void {
   // Forward and back share one pedal pair: against the direction of travel it is the brake, from standing it changes the gear.
   const run = d.engine === 'RUN';
   if (run && here) {
+    if (go >= -0.05) d.halt = 0;
+    else if (v > 0.9) d.halt = HALT;
+    else if (v < 0.3) d.halt = Math.max(0, d.halt - DT);
     if (go > 0.05 && v > -0.9 && d.gear < 1) gearTo(d, 1, SHIFT.lever);
-    else if (go < -0.05 && v < 0.9 && d.gear > -1) gearTo(d, -1, SHIFT.lever);
+    else if (go < -0.05 && v < 0.9 && d.gear > -1 && d.halt <= 0) gearTo(d, -1, SHIFT.lever);
   } else if (!here && Math.abs(v) < 0.5) d.gear = 0;
   const along = go * (d.gear < 0 ? -1 : 1);
   const gas = run && d.gear !== 0 && d.shift <= 0 ? Math.max(0, along) : 0;

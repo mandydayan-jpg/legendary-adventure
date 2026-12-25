@@ -50,6 +50,8 @@ export interface HudView {
   /** At the wheel: km/h, gear and whether the handbrake is on. */
   drive: { speed: number; gear: string; hand: boolean } | null;
 }
+/** Name of the jump key on the prompts. */
+export const JUMP_KEY = 'רווח';
 /** What the prompt offers: the key and what it does. */
 export interface Tip {
   key?: string;
@@ -191,7 +193,7 @@ export class Hud {
     text(this.order, orderOf(f));
     this.hp.style.transform = `scaleX(${f.hp / 100})`;
     this.supp.style.transform = `scaleX(${f.supp / 100})`;
-    const posture = c.crouch ? 'crouch' : c.sprint ? 'sprint' : 'stand';
+    const posture = f.ride ? 'wheel' : c.crouch ? 'crouch' : c.sprint ? 'sprint' : 'stand';
     if (posture !== this.postureNow) {
       this.postureNow = posture;
       this.posture.replaceChildren(svg(ICON[posture]));
@@ -256,6 +258,12 @@ export class Hud {
       text(this.promptText, t.text);
       if (t.key && !v.touch) text(this.promptKey, t.key);
     }
+    // Without a keyboard the prompt itself is the button.
+    const press = v.touch && t?.key ? (t.key === v.use ? String(BTN.USE) : t.key === JUMP_KEY ? String(BTN.JUMP) : '') : '';
+    if ((this.prompt.dataset.b ?? '') !== press) {
+      if (press) this.prompt.dataset.b = press;
+      else delete this.prompt.dataset.b;
+    }
     flag(this.promptKey, 'gone', !t?.key || v.touch);
     flag(this.prompt, 'on', t !== null);
     if (t) flag(this.prompt, 'low', t.low === true);
@@ -298,6 +306,7 @@ function ill(icon: IconName, name: string): { el: HTMLElement; sec: HTMLElement;
 export function orderOf(f: Fighter): string {
   const c = f.core;
   if (!f.alive) return 'ממתין לחילוץ';
+  if (f.ride) return { enter: 'נכנס לרכב', seat: 'נוהג', exit: 'יוצא מהרכב' }[f.ride.phase];
   if (c.placeT > 0) return 'מצמיד מטען';
   if (c.throwT > 0) return 'מכין רימון';
   if (c.reloadT > 0) return 'טוען';
@@ -317,13 +326,32 @@ export function touchButtons(): Record<'root' | 'launcher' | 'use' | 'detonate' 
   const crouch = b('t-crouch', 'crouch', 'כריעה', { 'data-act': 'crouch' });
   const ads = b('t-ads', 'ads', 'כוונת', { 'data-act': 'ads', 'data-turn': true });
   const nade = b('t-nade', 'frag', 'זריקת רימון', { 'data-b': BTN.THROW, 'data-turn': true });
-  const jump = b('t-jump', 'jump', 'קפיצה או טיפוס, ברכב בלם יד', { 'data-b': BTN.JUMP });
-  jump.append(svg(ICON.handbrake));
+  const jump = b('t-jump', 'jump', 'קפיצה או טיפוס', { 'data-b': BTN.JUMP });
   const root = h('div.touch', {},
     b('t-fire', 'fire', 'ירי', { 'data-b': BTN.FIRE, 'data-turn': true }), b('t-fire2', 'fire', 'ירי', { 'data-b': BTN.FIRE, 'data-turn': true }), ads,
     b('t-reload', 'reload', 'טעינה', { 'data-b': BTN.RELOAD }), crouch, jump, nade, b('t-next', 'smoke', 'החלפת רימון', { 'data-act': 'nade' }), launcher, use, detonate,
   );
   return { root, launcher, use, detonate, crouch, ads, nade, jump };
+}
+
+/**
+ * What a driver needs: turns under the left thumb, pedals, handbrake and the way out under the right one. The mouse can press them too while it is free.
+ * On a keyboard the same drawings name the keys, and they light up with them.
+ */
+export type Helm = Record<'root' | 'left' | 'right' | 'gas' | 'brake' | 'hand' | 'out' | 'brakeName' | 'outName' | 'outKey', HTMLElement>;
+export function helm(): Helm {
+  const b = (cls: string, icon: IconName, label: string, key: string, name: HTMLElement | null, a: Record<string, string | number> = {}): HTMLElement =>
+    h(`button.${cls}`, { type: 'button', 'aria-label': label, tabindex: -1, ...a }, svg(ICON[icon]), name, h('kbd', {}, key));
+  const brakeName = h('span', {}, 'ברקס');
+  const outName = h('span', {}, 'יציאה');
+  const left = b('turn', 'left', 'פנייה שמאלה', 'A', null);
+  const right = b('turn', 'right', 'פנייה ימינה', 'D', null);
+  const gas = b('gas', 'gas', 'גז', 'W', h('span', {}, 'גז'), { 'data-drive': 'gas' });
+  const brake = b('brake', 'brake', 'ברקס, ובעמידה נסיעה אחורה', 'S', brakeName, { 'data-drive': 'brake' });
+  const hand = b('small.hand', 'handbrake', 'בלם יד', JUMP_KEY, h('span', {}, 'בלם יד'), { 'data-b': BTN.JUMP });
+  const out = b('small.out', 'door', 'יציאה מהרכב', 'E', outName, { 'data-b': BTN.USE });
+  const root = h('div.helm', {}, h('div.turns', { 'data-drive': 'steer' }, left, right), h('div.pedals', {}, hand, out, brake, gas));
+  return { root, left, right, gas, brake, hand, out, brakeName, outName, outKey: out.lastChild as HTMLElement };
 }
 
 export const SIGHT_TEXT: Readonly<Record<SightId, string>> = {

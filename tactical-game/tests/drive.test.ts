@@ -142,6 +142,29 @@ describe('physics of a vehicle', () => {
     expect(kph(y.d)).toBeGreaterThan(-50);
   });
 
+  it('stands for a moment under a foot that stays on the brake, and a new press goes back at once', () => {
+    const y = yard();
+    y.until(40);
+    while (speedOf(y.d) > 0.3) y.step({ go: -1 });
+    let stood = 0;
+    const { z } = y.d.at;
+    let moved = 0;
+    for (; y.d.gear > 0 && stood < 90; stood++) {
+      y.step({ go: -1 });
+      moved = Math.max(moved, Math.abs(y.d.at.z - z));
+    }
+    said['standing before it goes back'] = `${n(stood * DT, 2)} s, the springs move it by ${n(moved * 100)} cm in that time`;
+    expect(moved).toBeLessThan(0.08);
+    expect(stood * DT).toBeGreaterThan(0.5);
+    expect(stood * DT).toBeLessThan(0.75);
+    const q = yard();
+    q.until(40);
+    while (speedOf(q.d) > 0.3) q.step({ go: -1 });
+    q.step({ go: 0 });
+    q.step({ go: -1 });
+    expect(q.d.gear).toBe(-1);
+  });
+
   it('steers far when slow and little when fast', () => {
     expect(lockAt(0)).toBe(1);
     let last = 1;
