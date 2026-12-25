@@ -79,6 +79,8 @@ export class Engine {
   /** Resolution scale, lowered when frames take too long. */
   scale = 1;
   time = 0;
+  /** Behind the menu the smoke hangs still, like everything else. */
+  still = false;
   private frame = 0;
   private chunks: Chunk[] = [];
   private level!: { surface: THREE.Material; loose: THREE.Material; prop: THREE.Material; leaves: THREE.Material; depth: THREE.Material; leafDepth: THREE.Material };
@@ -323,6 +325,19 @@ export class Engine {
     this.scatter.update(this.camera.position);
   }
 
+  /** After a jump in place, hour or weather nothing of the old picture may linger: neither the exposure nor what shiny things mirror. */
+  cut(): void {
+    this.envReady = false;
+    this.envFace = 0;
+    this.post.cut();
+  }
+
+  /** Lets the next picture build the programs of everything that is only seen now and then. */
+  prime(): void {
+    this.air.prime();
+    this.lamps.prime();
+  }
+
   render(dt: number): void {
     const { r, camera } = this;
     this.time += dt;
@@ -379,14 +394,14 @@ export class Engine {
   /** Beams, glare, smoke and fire over the finished world, in half of its size. */
   private drawAir(dt: number): void {
     const { air, lamps, camera, post, look } = this;
-    air.update(dt, camera.position, look, WIND);
+    air.update(this.still ? 0 : dt, camera.position, look, WIND);
     lamps.look(this.r, this.cars, camera, this.sky.state, post.hdr.depthTexture, post.width, post.height);
-    if (!lamps.seen && !air.count) return;
-    air.material.uniforms.uDepth!.value = post.hdr.depthTexture;
-    (air.material.uniforms.uClip!.value as THREE.Vector4).set(0, 0, camera.near, camera.far);
+    if (!lamps.seen && !air.seen) return;
+    air.depth.value = post.hdr.depthTexture;
+    air.clip.value.set(post.width >> 1, post.height >> 1, camera.near, camera.far);
     post.drawAir((r) => {
       if (lamps.seen) r.render(lamps.air, camera);
-      if (air.count) r.render(air.scene, camera);
+      if (air.seen) r.render(air.scene, camera);
     });
   }
 

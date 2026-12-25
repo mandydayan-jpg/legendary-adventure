@@ -132,6 +132,8 @@ export interface Village {
   mounds: Mound[];
   breaches: Breach[];
   boxes: Box[];
+  /** The first so many solids are walls, floors and stairs that look exactly like their box. */
+  walls: number;
   /** Material of every solid, see MAT. */
   mats: Uint8Array;
   vehicles: Vehicle[];
@@ -757,6 +759,7 @@ function build(seed: number, clutter: number): Village {
     if (bl.stairs) add(MAT.STONE, ...stairBoxes(bl.stairs));
   }
   add(MAT.PLASTER, ...b.yardWalls);
+  const plain = boxes.length;
   // Simple cars and vans are still in the baked map, but no longer drawn or solid: real vehicles stand in their places, see below.
   const old = b.props.filter((q) => q.k === 'car' || q.k === 'van');
   for (const q of b.props) if (!old.includes(q)) add(PROP_MAT[q.k] ?? MAT.STONE, ...propBoxes(q));
@@ -875,7 +878,7 @@ function build(seed: number, clutter: number): Village {
     if (r.n >= 3) spots.push({ p: { x, y: 0, z, yaw: facing(r.dx, r.dz) }, n: r.n });
   }
   return {
-    half: CORE_HALF, buildings: b.buildings, yardWalls: b.yardWalls, props: b.props, streets: [...STREETS], square: SQUARE, mounds, breaches, boxes, mats: Uint8Array.from(mats), vehicles, panes: [], outside, terrain, coll, nav,
+    half: CORE_HALF, buildings: b.buildings, yardWalls: b.yardWalls, props: b.props, streets: [...STREETS], square: SQUARE, mounds, breaches, boxes, walls: plain, mats: Uint8Array.from(mats), vehicles, panes: [], outside, terrain, coll, nav,
     // Hung last: the places above were chosen with open doorways, like the light was baked.
     doors: new Doors(b.buildings, coll),
     fleet: new Fleet(vehicles, boxes, coll),

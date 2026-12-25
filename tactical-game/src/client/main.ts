@@ -71,8 +71,8 @@ async function boot(): Promise<void> {
   const q = QUALITY[tier];
   const small = tier < 2;
   // One bar for all files. The sizes are those of the files for this quality.
-  const want = [small ? 11.5e6 : 26e6, small ? 1.1e6 : 2.9e6, small ? 1.7e6 : 1.95e6];
-  const got = [0, 0, 0];
+  const want = [small ? 11.5e6 : 26e6, small ? 1.1e6 : 2.9e6, small ? 1.7e6 : 1.95e6, small ? 0.2e6 : 0.6e6];
+  const got = want.map(() => 0);
   const count = (i: number) => (_: number, bytes: number): void => {
     got[i] = Math.min(bytes, want[i]!);
     const all = got.reduce((a, b) => a + b, 0);
@@ -95,7 +95,7 @@ async function boot(): Promise<void> {
   const view = new ViewModel(engine, store);
   const cars = new Cars(engine, carFiles, (x, z) => village.terrain.at(x, z));
   let play: Play | null = null;
-  await Promise.all([engine.load('assets/level/', count(0), village.outside, OLD_VEHICLES), view.equip(kitOf(settings.role, settings.sights[settings.role]))]);
+  await Promise.all([engine.load('assets/level/', count(0), village.outside, OLD_VEHICLES), view.equip(kitOf(settings.role, settings.sights[settings.role])), engine.air.load(engine.r, new Loader('assets/fx/', count(3)), small)]);
   text(line, 'מכין את השטח');
   for (const v of village.vehicles) {
     await cars.add({ model: 'pickup', x: v.x, z: v.z, yaw: v.r * Math.PI * 0.5, ...lookOf(v) });
@@ -105,11 +105,16 @@ async function boot(): Promise<void> {
   Object.assign(window, { kav: play });
   play.resize();
   engine.warm(START.x, START.z);
+  await store.set('gear');
   await breathe();
+  play.prime(true);
   play.start();
   // The first pictures build the shaders and let the eye adapt, so they stay behind the cover.
-  for (let i = 0; i < 6; i++) await breathe();
-  engine.post.cut();
+  for (let i = 0; i < 6; i++) {
+    await breathe();
+    if (i === 2) play.prime(false);
+  }
+  engine.cut();
   await breathe();
   bar.style.transform = 'scaleX(1)';
   cover.classList.add('done');

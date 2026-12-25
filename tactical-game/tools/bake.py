@@ -1,7 +1,8 @@
 """Light bake of the level with Cycles, split so that the client can move the sun and switch the lamps on:
 channel 0 = uniform sky with all bounces, 1-4 = light bounced from the sun at four hours of the day, 5 = lamps. Direct sun is not baked.
 Targets: lightmap of the large surfaces, vertices of loose geometry, light cubes for every placed part and a grid of cubes for everything that moves.
-usage: [THREADS=3] python bake.py [samples] [pixels per metre] [channels]   (channels: digits, '' only lays out the lightmap)"""
+usage: [THREADS=3] python bake.py [samples] [pixels per metre] [channels] [name]
+channels: digits, '' only lays out the lightmap. name: only measures the light cubes of parts whose name begins like this again."""
 import json, sys, time
 import numpy as np
 from bl import bpy, OUT, reset
@@ -11,6 +12,7 @@ import scene as S
 SPP = int(sys.argv[1]) if len(sys.argv) > 1 else 64
 DENS = float(sys.argv[2]) if len(sys.argv) > 2 else 11.5
 CHANNELS = [int(c) for c in sys.argv[3]] if len(sys.argv) > 3 else [0, 1, 2, 3, 4, 5]
+ONLY = sys.argv[4] if len(sys.argv) > 4 else ''
 PAD = S.PAD
 T0 = time.time()
 
@@ -197,7 +199,11 @@ def main():
     n = 80
     ys = [.9, 3.6, 7.6, 13]
     G = np.stack(np.meshgrid((np.arange(n) + .5) * 2 * S.HALF / n - S.HALF, ys, (np.arange(n) + .5) * 2 * S.HALF / n - S.HALF, indexing='ij'), -1).reshape(-1, 3)
-    PP, PI, PN = cubes(np.concatenate([pts, G]))
+    every = np.concatenate([pts, G])
+    pick = np.arange(len(every))
+    if ONLY:
+        pick = np.concatenate([np.arange(first[k], first[k] + int(np.prod(count[k]))) for k, i in enumerate(inst) if names[int(i[0])].startswith(ONLY)])
+    PP, PI, PN = cubes(every[pick])
     op = mesh('cubes', PP, PI, PN, np.full((len(PP), 3), .3))
     op.data.materials.append(md)
     for a in ('visible_diffuse', 'visible_glossy', 'visible_shadow', 'visible_transmission'):
@@ -225,7 +231,7 @@ def main():
         lob.append(o)
     log(len(lob), 'lamps')
     lum = np.array([.2126, .7152, .0722])
-    np.savez(f'{OUT}/bake_meta.npz', xy=xy, dens=dens, W=W, H=H, lm=lm, pad=PAD, used=uv_, first=first, count=count, grid=grid, points=len(pts), ys=np.array(ys), n=n)
+    np.savez(f'{OUT}/bake_meta.npz', xy=xy, dens=dens, W=W, H=H, lm=lm, pad=PAD, used=uv_, first=first, count=count, grid=grid, points=len(pts), pts=pts.astype(np.float32), ys=np.array(ys), n=n)
     for ch in CHANNELS:
         bg.inputs[1].default_value = 1.0 if ch == 0 else 0.0
         so.hide_render = not 1 <= ch <= 4
@@ -236,6 +242,16 @@ def main():
             so.rotation_euler = Vector((d[0], -d[2], d[1])).to_track_quat('Z', 'Y').to_euler()
         direct = ch in (0, 5)
         spp = SPP if ch else max(4, SPP * 3 // 4)
+        if ONLY:
+            ov.hide_render = True
+            oc.hide_render = False
+            q = (bake_verts(op, direct, True, spp * 8) @ lum).reshape(-1, 6, 3).mean(2)
+            with np.load(f'{OUT}/light_{ch}.npz') as old:
+                a, b, all_ = old['lm'], old['loose'], old['cubes'].copy()
+            log(f'channel {ch}: {len(pick)} cubes, mean', all_[pick].mean().round(4), '->', q.mean().round(4))
+            all_[pick] = q
+            np.savez(f'{OUT}/light_{ch}.npz', lm=a, loose=b, cubes=all_)
+            continue
         ov.hide_render = False
         oc.hide_render = True
         a = bake_image(ol, W, H, direct, True, spp) @ lum

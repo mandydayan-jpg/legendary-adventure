@@ -187,6 +187,9 @@ def part_cubes(inst, names, lib, M):
             a[2], b[2], c[2] = .12, .12, 1
             if n.startswith(('ac_box', 'awning', 'lamp')):
                 a[2] = b[2] = max(.3, hi[2] * .8)
+        elif n.startswith('breach_'):
+            # In the opening that it fills. The ends of its box are inside the wall around it.
+            a[:2], b[:2] = lo[:2] * .6 + hi[:2] * [0, .2], hi[:2] * .6 + hi[:2] * [0, .2]
         m = np.where(c == 1, (a + b) / 2, a)
         q = np.where(c == 1, (a + b) / 2, b)
         g = np.stack(np.meshgrid(*[np.linspace(m[j], q[j], c[j]) for j in range(3)], indexing='ij'), -1).reshape(-1, 3)

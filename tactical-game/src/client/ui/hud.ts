@@ -55,6 +55,8 @@ export interface Tip {
   key?: string;
   text: string;
   bad?: boolean;
+  /** Below, where it does not cover the marker on the ground. */
+  low?: boolean;
 }
 
 const COMPASS = [['צפון', 0], ['30', 30], ['60', 60], ['מזרח', 90], ['120', 120], ['150', 150], ['דרום', 180], ['210', 210], ['240', 240], ['מערב', 270], ['300', 300], ['330', 330]] as const;
@@ -92,6 +94,8 @@ export class Hud {
   private readonly promptText = h('span');
   private readonly prompt = h('div.prompt', {}, this.promptKey, this.promptText);
   private readonly ring = h('div.ring');
+  /** What fragments have done to the player, with the seconds that are left. */
+  private readonly ills = { shock: ill('shock', 'הלם'), slow: ill('slow', 'האטה'), wound: ill('wound', 'פציעה') };
   private readonly note = h('div.note');
   private readonly lines = h('div.log', { 'aria-live': 'off' });
   private readonly dead = h('div.dead', {}, h('b', {}, 'נפגעת'), h('span'));
@@ -113,7 +117,7 @@ export class Hud {
       h('div.compass', {}, h('div.window', {}, this.strip), this.heading),
       h('div.who', {}, this.emblem, h('div.lines', {}, h('div.row', {}, this.role, this.state), h('div.bar.hp', {}, this.hp), h('div.bar.supp', {}, this.supp), h('div.row', {}, this.posture, this.order))),
       h('div.arm', {}, h('div.row.count', {}, this.ammo, this.spare), h('div.names', {}, this.weapon, this.sight), this.slots),
-      this.drive, this.cross, this.mark, this.from, this.ring, this.prompt, this.note, this.lines, this.dead, this.stick,
+      this.drive, this.cross, this.mark, this.from, this.ring, h('div.ills', {}, ...Object.values(this.ills).map((q) => q.el)), this.prompt, this.note, this.lines, this.dead, this.stick,
     );
     parent.append(this.root);
   }
@@ -173,8 +177,17 @@ export class Hud {
       this.emblem.replaceChildren(emblem(p));
       text(this.role, p.name);
     }
-    text(this.state, !f.alive ? 'פגוע' : f.stun > 0.3 ? 'מסונוור' : f.supp > 45 ? 'מדוכא' : f.hp < 60 ? 'פצוע' : 'כשיר');
-    flag(this.state, 'bad', !f.alive || f.supp > 45 || f.hp < 60 || f.stun > 0.3);
+    text(this.state, !f.alive ? 'פגוע' : f.stun > 0.3 ? 'מסונוור' : f.shock > 0.3 ? 'בהלם' : f.supp > 45 ? 'מדוכא' : f.hp < 60 ? 'פצוע' : 'כשיר');
+    flag(this.state, 'bad', !f.alive || f.supp > 45 || f.hp < 60 || f.stun > 0.3 || f.shock > 0.3);
+    for (const k of ['shock', 'slow', 'wound'] as const) {
+      const q = this.ills[k];
+      const left = f.alive ? f[k] : 0;
+      if (left > q.max || left <= 0) q.max = left;
+      flag(q.el, 'on', left > 0);
+      if (left <= 0) continue;
+      text(q.sec, left.toFixed(1));
+      q.el.style.setProperty('--k', (left / q.max).toFixed(3));
+    }
     text(this.order, orderOf(f));
     this.hp.style.transform = `scaleX(${f.hp / 100})`;
     this.supp.style.transform = `scaleX(${f.supp / 100})`;
@@ -245,6 +258,7 @@ export class Hud {
     }
     flag(this.promptKey, 'gone', !t?.key || v.touch);
     flag(this.prompt, 'on', t !== null);
+    if (t) flag(this.prompt, 'low', t.low === true);
     flag(this.prompt, 'bad', t?.bad === true);
   }
   /** The one thing that matters most here. */
@@ -252,7 +266,7 @@ export class Hud {
     const mine = g.placed.filter((p) => p.by === f.id);
     const soon = mine.filter((p) => p.t >= 0).sort((a, b) => a.t - b.t)[0];
     if (soon) return { text: `מטען חי: ${soon.t.toFixed(1)} שניות, להתרחק`, bad: true };
-    if (f.core.throwT > 0) return v.tip ?? { text: 'שחרור הכפתור זורק את הרימון' };
+    if (f.core.throwT > 0) return v.tip ?? { text: 'שחרור הכפתור זורק את הרימון', low: true };
     const q = v.hint;
     if (q) {
       const what = q.breach.kind === 'DOOR' ? 'דלת נעולה' : 'קיר בלוקים חלש';
@@ -272,6 +286,12 @@ export class Hud {
     const k = l > 58 ? 58 / l : 1;
     (this.stick.firstChild as HTMLElement).style.transform = `translate(${(s.x - s.ox) * k}px, ${(s.y - s.oy) * k}px)`;
   }
+}
+
+/** One effect on the body: what it is, how long it lasts, and a line that runs out. */
+function ill(icon: IconName, name: string): { el: HTMLElement; sec: HTMLElement; max: number } {
+  const sec = h('b.num');
+  return { el: h('div.ill', {}, svg(ICON[icon]), h('span', {}, name), sec, h('i')), sec, max: 0 };
 }
 
 /** What someone is busy with, in words. */

@@ -1,4 +1,4 @@
-"""Packs geometry, light and textures for the browser. usage: python pack.py geo|light|tex|all
+"""Packs geometry, light and textures for the browser. usage: python pack.py geo|light|cubes|tex|all (cubes: only the light of the parts, light.bin)
 Binary container: magic 'TGP1', uint32 header length, JSON header {name: [type, offset, count]}, then the arrays (4 byte aligned), all gzipped."""
 import gzip, io, json, os, struct, sys
 from concurrent.futures import ThreadPoolExecutor
@@ -235,9 +235,41 @@ def light():
     Image.open(f'{OUT}/drift.png').save(f'{DST}/drift.avif', quality=56, subsampling='4:4:4', speed=5)
     print('drift', os.path.getsize(f'{DST}/drift.avif') // 1024, 'KB')
     print('mask', os.path.getsize(f'{DST}/mask.avif') // 1024, 'KB splat', os.path.getsize(f'{DST}/splat.avif') // 1024, 'KB')
+    cubes()
+
+
+def mend(cu, b):
+    """Places that ended up inside something solid saw no light at all, and the part there would be black.
+    They take it from the lit places of the same part, otherwise from the darkest of its neighbours."""
+    from scipy.spatial import cKDTree
+    p, k = b['pts'], int(b['points'])
+    lit = cu[:k, :, 0].max(1) >= .008
+    own = np.repeat(np.arange(len(b['count'])), b['count'].astype(int).prod(1))
+    at = np.nonzero(lit)[0]
+    tree = cKDTree(p[at])
+    out, done = cu.copy(), 0
+    for i in np.nonzero(~lit)[0]:
+        same = np.nonzero((own == own[i]) & lit)[0]
+        if len(same):
+            j = same[np.argmin(np.linalg.norm(p[same] - p[i], axis=1))]
+        else:
+            q = [at[m] for d, m in zip(*tree.query(p[i], 4, distance_upper_bound=1.3)) if np.isfinite(d)]
+            if not q:
+                continue
+            j = min(q, key=lambda m: cu[m, :, 0].mean())
+        out[i] = cu[j]
+        done += 1
+    print('places without light', int((~lit).sum()), 'mended', done)
+    return out
+
+
+def cubes():
+    b = np.load(f'{OUT}/bake_meta.npz')
+    L = [np.load(f'{OUT}/light_{k}.npz') for k in range(6)]
     k = int(b['points'])
     n = int(b['n'])
-    cu = np.stack([enc(l['cubes'].astype(np.float32), i) for i, l in enumerate(L)], -1)
+    q = mend(np.stack([l['cubes'].astype(np.float32) for l in L], -1), b)
+    cu = np.stack([enc(q[..., i], i) for i in range(6)], -1)
     arr = dict(loose=np.stack([enc(l['loose'].astype(np.float32), i) for i, l in enumerate(L)], -1).reshape(-1), cubes=cu[:k].reshape(-1), grid=cu[k:].reshape(-1))
     container(f'{DST}/light.bin', arr, dict(max=MAX.tolist(), n=n, ys=b['ys'].tolist(), points=k))
 
@@ -296,6 +328,8 @@ if __name__ == '__main__':
         geo()
     if w in ('light', 'all'):
         light()
+    if w == 'cubes':
+        cubes()
     if w in ('tex', 'all'):
         tex()
     if w == 'props':

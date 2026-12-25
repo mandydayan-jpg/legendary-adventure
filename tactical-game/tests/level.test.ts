@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { CityMeta } from '../src/client/render/city.ts';
-import { CHUNKS } from '../src/client/render/city.ts';
+import { CHUNKS, City } from '../src/client/render/city.ts';
+import { Marks } from '../src/client/render/marks.ts';
+import type { Box } from '../src/shared/collision.ts';
 import { generateVillage } from '../src/shared/village.ts';
 import { read } from './fixtures/pack.ts';
 
@@ -141,5 +143,48 @@ describe('doors of the drawn village', () => {
     });
     expect(leaves).toBeGreaterThan(200);
     expect(doors.list.every((d) => d.at === 0 && d.to === 0)).toBe(true);
+  });
+});
+
+describe('weak walls and locked doors', () => {
+  const light = read<object>('level/light.bin');
+  const city = new City(geo, light as ConstructorParameters<typeof City>[1]);
+  /** Light of the sky and of the sun that a drawn piece carries, 0-255, at its best corner. */
+  const lit = (i: number): number => {
+    let best = 0;
+    for (const m of city.single(i).data) for (let k = 0; k < m.l0.length; k++) best = Math.max(best, m.l0[k]!);
+    return best;
+  };
+
+  it('are lit, before and after the blast', () => {
+    const dark: string[] = [];
+    let seen = 0;
+    geo.meta.parts.forEach((q, part) => {
+      if (!q.n.startsWith('breach_')) return;
+      for (let i = 0; i < a.i_part!.length; i++) {
+        if (a.i_part![i] !== part) continue;
+        seen++;
+        if (lit(i) < 20) dark.push(`${q.n} ${i}`);
+      }
+    });
+    // 16 walls, 8 doors and the 16 rims that a blast leaves.
+    expect(seen).toBe(40);
+    expect(dark).toEqual([]);
+  });
+});
+
+describe('marks of bullets and blasts', () => {
+  const v = generateVillage();
+  const takes = (solid: number): boolean => Marks.prototype.takes.call({ v } as unknown as Marks, solid);
+
+  it('stay on ground, walls, floors and stairs, and off everything that can move, open or vanish', () => {
+    expect(takes(-1)).toBe(true);
+    const same = (p: Box, q: Box): boolean => p.x0 === q.x0 && p.x1 === q.x1 && p.y0 === q.y0 && p.y1 === q.y1 && p.z0 === q.z0 && p.z1 === q.z1;
+    for (const b of v.buildings) for (const w of b.walls) expect(takes(v.boxes.findIndex((q) => same(q, w)))).toBe(true);
+    for (const b of v.breaches) expect(takes(b.solid)).toBe(false);
+    expect(v.vehicles.length).toBeGreaterThan(20);
+    for (const q of v.vehicles) for (const i of q.body) expect(takes(i)).toBe(false);
+    // Doors and vehicles that move are solids behind the last box.
+    expect(takes(v.boxes.length)).toBe(false);
   });
 });

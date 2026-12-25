@@ -318,11 +318,11 @@ void main() {
   rough = mix(rough, .93, D);
   coat *= 1. - .92 * D;
 
-  // Fire leaves bare, rusty and sooty metal.
-  float ch = uState.z * smoothstep(.0, .35, uState.z * 1.25 - .35 + .5 * a.r);
+  // Fire leaves sooty metal, brown where it got hottest and pale with ash on top. It began in the engine and reached the tail last.
+  float ch = uState.z * smoothstep(.0, .35, uState.z * 1.25 - .35 + .5 * a.r) * mix(.58, 1., smoothstep(-2.9, -.9, o.y + (a.r - .5) * 1.6));
   if (ch > 0.) {
-    vec3 soot = mix(vec3(.018, .016, .015), vec3(.17, .075, .035), smoothstep(.42, .74, q.r * .45 + a.g * .55) * step(.5, float(kind != ${KIND.TYRE})));
-    soot = mix(soot, vec3(.33, .31, .29), smoothstep(.66, .82, a.b) * .55);
+    vec3 soot = mix(vec3(.022, .020, .019), vec3(.082, .050, .034), smoothstep(.30, .85, q.r * .45 + a.g * .55) * step(.5, float(kind != ${KIND.TYRE})));
+    soot = mix(soot, vec3(.19, .175, .16), smoothstep(.45, 1., a.b * .7 + q.r * .3) * smoothstep(-.1, .8, m.z) * .7);
     c = mix(c, soot, ch);
     metal *= 1. - ch;
     rough = mix(rough, .9, ch);

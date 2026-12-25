@@ -244,6 +244,7 @@ export class HeadLamps {
   private readonly hl: THREE.Vector4;
   private last = -9;
   private shown = false;
+  private first = false;
 
   constructor(mats: Materials, q: Quality) {
     this.mats = mats;
@@ -300,6 +301,11 @@ export class HeadLamps {
   /** There is something to draw in the air. */
   get seen(): boolean {
     return this.shown;
+  }
+
+  /** The next picture draws beams and glare without anything being seen, so that the first ignition does not have to wait for their programs. */
+  prime(): void {
+    this.first = true;
   }
 
   /** Before anything is drawn with their light: strength, axes and the depth map. shapes: everything that throws shadows. */
@@ -381,6 +387,10 @@ export class HeadLamps {
         }
       }
     }
+    const { first } = this;
+    this.first = false;
+    if (first && n === 0) for (const a of [this.at, this.glow, this.kind]) a.setXYZW(0, 0, 0, 0, 0);
+    if (first) n = Math.max(n, 1);
     this.geo.instanceCount = n;
     this.sprites.visible = n > 0;
     if (n > 0)
@@ -390,7 +400,7 @@ export class HeadLamps {
         a.needsUpdate = true;
       }
     // By day the light of the sun drowns the beams.
-    this.beam.visible = hl.x > 24;
+    this.beam.visible = hl.x > 24 || first;
     this.shown = n > 0 || this.beam.visible;
     if (!this.shown) return;
     this.haze.uniforms.uDepth!.value = this.flare.uniforms.uDepth!.value = depth;

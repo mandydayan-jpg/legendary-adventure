@@ -7,19 +7,21 @@ import { climbAt, posture } from '../shared/climb.ts';
 import type { Input } from '../shared/core.ts';
 import { BTN, CMD, DT, idleInput, spreadOf, wayOver } from '../shared/core.ts';
 import { speedOf } from '../shared/drive.ts';
-import type { DoorHint, Fighter, GameEvent, RideHint } from '../shared/game.ts';
-import { Game } from '../shared/game.ts';
+import type { DoorHint, Fighter, Flight, GameEvent, RideHint } from '../shared/game.ts';
+import { Game, makeFlight } from '../shared/game.ts';
 import { clamp, lerp } from '../shared/math.ts';
 import { FIRING_LINE, START } from '../shared/outskirts.ts';
 import { EXIT } from '../shared/ride.ts';
 import { BURN_SEC, ENGINE_HITS_TO_BURN, STAGE, STAGE_NAMES } from '../shared/vehicles.ts';
 import type { Village } from '../shared/village.ts';
 import type { Action, Controls } from './input.ts';
+import { Arc } from './render/arc.ts';
 import type { Armoury } from './render/armoury.ts';
 import type { Loader } from './render/assets.ts';
 import type { Cars } from './render/cars.ts';
 import { Climber } from './render/climber.ts';
 import { DoorView } from './render/doors.ts';
+import { Effects } from './render/effects.ts';
 import type { Engine } from './render/engine.ts';
 import { wire } from './render/lamps.ts';
 import type { ViewModel } from './render/viewmodel.ts';
@@ -123,6 +125,14 @@ export class Play {
   private changing = false;
   private stow = 0;
 
+  /** Smoke, fire, sparks, marks and everything that flies. */
+  private readonly fx: Effects;
+  /** The way of the grenade in the hand or of the round in the launcher: what is drawn, what the rules say about it now, and how clearly it shows. */
+  private readonly arc: Arc;
+  private readonly flight = makeFlight();
+  private way: Flight | null = null;
+  private clear = 0;
+
   private readonly doors: DoorView;
   private door: DoorHint | null = null;
   /** What the jump key would climb right now, and how often the player has done it: after a few times the hint stays away. */
@@ -170,6 +180,8 @@ export class Play {
     this.seat = new Seat(this.e, this.game, this.me, this.c, p.cars, p.carFiles, p.store);
     this.hud = new Hud(root);
     this.doors = new DoorView(this.e, village.doors.list);
+    this.fx = new Effects(this.e, this.game, village, p.store);
+    this.arc = new Arc(this.e, this.flight.path.length / 3);
     this.e.cars = p.cars.list;
     this.e.scene.add(this.doors.group);
     this.e.shadows.scene.add(this.doors.shadows);
@@ -193,6 +205,12 @@ export class Play {
   stop(): void {
     this.p.engine.r.setAnimationLoop(null);
   }
+  /** Behind the cover: draws everything that comes later, so that no shot and no blast has to wait for its shaders. */
+  prime(on: boolean): void {
+    this.fx.prime(on);
+    this.arc.prime(on);
+    if (on) this.e.prime();
+  }
   resize(): void {
     const { root } = this.p;
     this.e.resize(root.clientWidth, root.clientHeight, devicePixelRatio);
@@ -201,6 +219,7 @@ export class Play {
   // ---------------------------------------------------------------- choices
   private changed(): void {
     const { s, e, game, me } = this;
+    if (e.hour !== s.hour || e.weather !== s.weather) e.cut();
     e.hour = game.hour = s.hour;
     e.weather = game.weather = s.weather;
     e.rain = s.weather === 'RAIN' ? 1 : 0;
@@ -303,7 +322,7 @@ export class Play {
     this.arrive(deg * RAD);
     this.walk(DT);
     this.e.warm(x, z);
-    this.e.post.cut();
+    this.e.cut();
   }
   /** The village as it was at the beginning: doors closed, breaches, glass, vehicles and targets whole. */
   private reset(): void {
@@ -312,6 +331,7 @@ export class Play {
     this.game.restore();
     this.seat.leave();
     for (const b of this.p.village.breaches) this.e.setPanel(b.id, true);
+    this.fx.clear();
     // Someone who stands in a doorway or in a vehicle is put back at the beginning.
     const at = this.game.floor(x, z);
     if (seated || this.game.coll.blocked(x, at, z, 0.3, 1.8)) this.go('south');
@@ -331,6 +351,7 @@ export class Play {
     this.over.p = core.climb;
     this.over.a = this.over.b = core.climbT;
     this.seat.keep();
+    this.fx.keep();
   }
 
   // ---------------------------------------------------------------- one picture
@@ -368,6 +389,9 @@ export class Play {
     this.doors.update(this.e.camera.position, k);
     this.p.cars.update();
     this.seat.draw(dt);
+    this.fx.update(running ? dt : 0, k);
+    this.lead(dt, running);
+    this.e.still = !running;
     this.e.render(dt);
     this.display(dt);
   }
@@ -509,6 +533,18 @@ export class Play {
     this.climber?.update(over.p, pose.hands, cam);
   }
 
+  /** Shows where the grenade in the hand or the round in the launcher would go from this very picture. */
+  private lead(dt: number, running: boolean): void {
+    const { me, game, arc } = this;
+    const { core: c } = me;
+    const hand = c.throwT > 0;
+    const ready = running && me.alive && this.seat.phase === 'walk' && !c.climb && (hand || (c.mode === 1 && c.reloadT <= 0 && !c.sprint && this.stow < 0.1));
+    this.way = ready ? game.predict(me, this.view, !hand, this.flight) : null;
+    this.clear = step(this.clear, this.way ? 1 : 0, dt / (this.way ? 0.14 : 0.25));
+    // What has just been thrown leaves its line behind for a moment.
+    arc.show(this.way ?? (this.clear > 0 ? this.flight : null), this.clear);
+  }
+
   private sit(dt: number): void {
     const cam = this.e.camera;
     const d = this.seat.drive;
@@ -552,7 +588,7 @@ export class Play {
     fx.ads = this.stow < 1 ? this.shownAds : 0;
     if (this.stow >= 1) fx.scope = 0;
     fx.cabin = this.seat.share;
-    fx.suppression = me.supp / 100;
+    fx.suppression = Math.max(me.supp / 100, Math.min(1, me.shock / me.shockMax));
     fx.hurt = me.alive ? clamp(1 - me.hp / 100, 0, 1) : 1;
     fx.flash = me.stun > 0 ? clamp(me.stun / me.stunMax, 0, 1) ** 1.4 : 0;
   }
@@ -561,6 +597,7 @@ export class Play {
     const { hud, me, e, game: g } = this;
     const { view } = this.p;
     const cam = e.camera.position;
+    this.fx.on(q);
     switch (q.t) {
       case 'shot':
       case 'launch': {
@@ -598,14 +635,10 @@ export class Play {
       case 'placed':
         hud.event(g.time, q.trigger ? 'מטען הוצמד, ממתין להפעלה מרחוק' : `מטען הוצמד, ${CHARGE.timerSec} שניות`, 'BLUE');
         break;
-      case 'beep':
-        e.flash(q.x, q.y, q.z, [1, 0.1, 0.05], q.last ? 5 : 2.5, 6, 0.12);
-        break;
       case 'boom': {
         const d = Math.hypot(q.x - cam.x, q.y - cam.y, q.z - cam.z);
         const loud = q.kind === 'STUN' ? 0.35 : 1;
         this.shake = Math.max(this.shake, loud * clamp(1.15 - d / 34, 0, 1));
-        e.flash(q.x, q.y + 0.4, q.z, q.kind === 'STUN' ? [1, 1, 1] : [1, 0.62, 0.3], q.kind === 'STUN' ? 160 : 90, 42, 0.2);
         break;
       }
       case 'ride':
@@ -637,10 +670,22 @@ export class Play {
     const key = this.s.useKey;
     const { door, near, wall, me } = this;
     if (me.ride) return this.driving(key);
+    const hand = me.core.throwT > 0;
+    if (hand) return this.landing(hand);
     if (door) return { key, text: door.open ? 'סגירת הדלת' : me.core.crouch ? 'פתיחת הדלת בשקט' : 'פתיחת הדלת' };
     if (near) return near.why ? { text: { ROOM: 'דלת הנהג חסומה', FIRE: 'הרכב בוער, אי אפשר להיכנס', TAKEN: 'מישהו כבר יושב ליד ההגה' }[near.why], bad: true } : { key, text: 'כניסה לרכב' };
     if (wall && this.climbs < 4) return { key: 'רווח', text: `${wall.high ? 'טיפוס על הקיר' : 'מעבר מעל הקיר'}${wall.quiet ? ' בשקט' : ''}` };
-    return null;
+    return this.landing(false);
+  }
+  /** Where the grenade or the round comes down, and whether the blast would reach the player there. */
+  private landing(hand: boolean): Tip | null {
+    const { way, me: { core } } = this;
+    if (!way) return null;
+    const to = way.hit ?? way.end;
+    const m = Math.hypot(to.x - core.x, to.z - core.z).toFixed(0);
+    const where = way.hit ? `נחיתה: ${m} מטר` : `נפתח באוויר: ${m} מטר`;
+    if (way.danger) return { text: `${where}. ${way.danger === 2 ? 'הפיצוץ יהרוג גם אותך' : 'הפיצוץ יפצע גם אותך'}`, bad: true, low: true };
+    return { text: hand ? `שחרור הכפתור זורק. ${where}` : where, low: true };
   }
   /** On the way in and out and at the wheel: only what is needed right now. */
   private driving(key: string): Tip | null {
