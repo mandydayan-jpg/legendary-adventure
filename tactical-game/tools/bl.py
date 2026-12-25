@@ -17,6 +17,10 @@ def reset():
     sc.render.engine = 'CYCLES'
     sc.cycles.device = 'CPU'
     sc.cycles.use_denoising = False
+    if 'THREADS' in os.environ:
+        # Leaves the other cores to whoever works on this computer.
+        sc.render.threads_mode = 'FIXED'
+        sc.render.threads = int(os.environ['THREADS'])
     return sc
 
 

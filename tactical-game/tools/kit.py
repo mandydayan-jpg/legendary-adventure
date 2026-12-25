@@ -28,13 +28,14 @@ IRON = hexc(0x6a6259)
 WW, WH, D = 1.25, 1.15, .2
 
 
-def frame(g, w, h, z, t=.05, dp=.05, tint=ALU, layer='paint_metal', mull=0, trans=0):
-    """Window frame made of flat bars, seen from outside."""
+def frame(g, w, h, z, t=.05, dp=.05, tint=ALU, layer='paint_metal', mull=0, trans=0, back=''):
+    """Window frame made of flat bars, seen from outside; with back='n' from the room as well."""
     x0, x1 = -w / 2, w / 2
-    g.box(x0, 0, z - dp, x0 + t, h, z, layer, tint, 'nwud')
-    g.box(x1 - t, 0, z - dp, x1, h, z, layer, tint, 'neud')
-    g.box(x0 + t, 0, z - dp, x1 - t, t, z, layer, tint, 'nwed')
-    g.box(x0 + t, h - t, z - dp, x1 - t, h, z, layer, tint, 'nweu')
+    s = 'n'.replace(back or '-', '')
+    g.box(x0, 0, z - dp, x0 + t, h, z, layer, tint, s + 'wud')
+    g.box(x1 - t, 0, z - dp, x1, h, z, layer, tint, s + 'eud')
+    g.box(x0 + t, 0, z - dp, x1 - t, t, z, layer, tint, s + 'wed')
+    g.box(x0 + t, h - t, z - dp, x1 - t, h, z, layer, tint, s + 'weu')
     for i in range(mull):
         c = x0 + w * (i + 1) / (mull + 1)
         g.box(c - t / 2, t, z - dp, c + t / 2, h - t, z + .008, layer, tint, 'nud')
@@ -58,6 +59,16 @@ def bars(g, w, h, z, step=.115, r=.008, tint=IRON):
 
 def pane(g, x0, x1, y0, y1, z, layer='glass', tint=W, **k):
     g.quad((x0, y0, z), (x1, y0, z), (x1, y1, z), (x0, y1, z), layer, tint, **k)
+
+
+def hollow(g, depth, tint, w=WW, h=WH):
+    """Dark space behind an opening of a sealed house: a back and four sides that face inwards, so that no slanting view passes beside it."""
+    x0, x1, y0, y1, a, b = -w / 2 - .04, w / 2 + .04, -.04, h + .04, -D + .01, -depth
+    pane(g, x0, x1, y0, y1, b, 'cloth', tint)
+    g.quad((x0, y0, a), (x0, y0, b), (x0, y1, b), (x0, y1, a), 'cloth', tint)
+    g.quad((x1, y0, b), (x1, y0, a), (x1, y1, a), (x1, y1, b), 'cloth', tint)
+    g.quad((x0, y1, a), (x0, y1, b), (x1, y1, b), (x1, y1, a), 'cloth', tint)
+    g.quad((x0, y0, b), (x0, y0, a), (x1, y0, a), (x1, y0, b), 'cloth', tint)
 
 
 def farwin(layer='glass', tint=W, z=-.12, w=WW, h=WH, s=True):
@@ -86,7 +97,7 @@ def _():
     frame(g, WW, WH, -.1)
     pane(g, 0, WW / 2 - .05, .05, WH - .05, -.125)
     g.box(-.03, .05, -.145, .02, WH - .05, -.112, 'paint_metal', ALU, 'nud')
-    pane(g, -WW / 2, 0, 0, WH, -.55, 'cloth', (.02, .02, .022))
+    hollow(g, .55, (.02, .02, .022))
     pane(g, -WW / 2 + .02, -.18, .02, WH - .04, -.3, 'cloth', hexc(0x8d7a5e))
     return g, farwin(tint=(.6, .6, .6))
 
@@ -148,7 +159,7 @@ def _():
     g = G()
     sill(g, WW)
     frame(g, WW, WH, -.1, tint=tuple(np.array(ALU) * .5))
-    pane(g, -WW / 2 - .1, WW / 2 + .1, -.1, WH + .1, -.9, 'cloth', (.012, .012, .014))
+    hollow(g, .9, (.012, .012, .014))
     for _ in range(9):
         side = rng.integers(0, 4)
         t = rng.uniform(-.42, .42)
@@ -180,14 +191,17 @@ def _():
 def _():
     g = G()
     sill(g, WW)
-    pane(g, -WW / 2, WW / 2, 0, WH, -.6, 'cloth', (.015, .015, .017))
+    hollow(g, .6, (.015, .015, .017))
     rng = np.random.default_rng(8)
     y = .04
     while y < WH - .1:
         h = rng.uniform(.15, .22)
         g.obox((rng.uniform(-.03, .03), y + h / 2, .02), (WW + rng.uniform(.1, .25), h, .025), rotm(rz=rng.uniform(-.06, .06)), 'planks')
         y += h + rng.uniform(.01, .07)
-    return g, farwin('planks', z=.02, s=False)
+    # The planks lie on the wall. From the side the view goes behind them, so the opening itself is closed as well.
+    far = farwin('planks', z=.02, s=False)
+    pane(far, -WW / 2, WW / 2, 0, WH, -.06, 'cloth', (.015, .015, .017))
+    return g, far
 
 
 @part('win_curtain')
@@ -245,7 +259,7 @@ def _():
     """Empty window hole of an enterable room: bent frame, a few bars."""
     g = G()
     g.box(-WW / 2 - .05, -.05, -.32, WW / 2 + .05, 0, .06, 'concrete')
-    frame(g, WW, 1.15, -.1, .04, .04, tuple(np.array(ALU) * .6))
+    frame(g, WW, 1.15, -.1, .04, .04, tuple(np.array(ALU) * .6), back='n')
     return g
 
 
@@ -324,6 +338,9 @@ def _():
     g.box(-.05, 0, 0, .05, .16, .05, 'paint_metal', IRON, 'n')
     g.tube([(0, .1, .04), (0, .22, .2), (0, .22, .42)], .016, 6, 'paint_metal', IRON)
     g.lathe([(.11, -.05), (.09, .02), (.03, .06), (.0, .07)], 10, 'paint_metal', IRON, (0, .19, .44))
+    # The inside of the shade and the bulb are what one sees from the street.
+    g.lathe([(.0, .064), (.028, .054), (.086, .016), (.106, -.05)], 10, 'paint_metal', tuple(np.array(IRON) * 1.5), (0, .19, .44))
+    g.lathe([(.0, -.046), (.024, -.036), (.03, -.012), (.018, .022), (.0, .05)], 8, 'plaster', (1.5, 1.42, 1.25), (0, .19, .44))
     return g
 
 
@@ -583,12 +600,12 @@ def _():
         for s in range(steps):
             a, b = s / steps, (s + 1) / steps
             za, ya, zb, yb = z0 + (z1 - z0) * a, y0 + (y1 - y0) * a, z0 + (z1 - z0) * b, y0 + (y1 - y0) * b
-            sg = 1 if i < n / 2 else -1
-            g.quad((-w, ya, za), (w, ya, za), (w, yb, zb), (-w, yb, zb), 'concrete_panel', (.95, .93, .9), layer2='dirt', blend=np.clip([.55 - ya * .5, .55 - ya * .5, .55 - yb * .5, .55 - yb * .5], .05, 1)) if sg > 0 else \
-                g.quad((w, ya, za), (-w, ya, za), (-w, yb, zb), (w, yb, zb), 'concrete_panel', (.95, .93, .9), layer2='dirt', blend=np.clip([.55 - ya * .5, .55 - ya * .5, .55 - yb * .5, .55 - yb * .5], .05, 1))
+            # The outline runs up one side and down the other, so the same order of corners faces outwards on both.
+            g.quad((-w, ya, za), (w, ya, za), (w, yb, zb), (-w, yb, zb), 'concrete_panel', (.95, .93, .9), layer2='dirt', blend=np.clip([.55 - ya * .5, .55 - ya * .5, .55 - yb * .5, .55 - yb * .5], .05, 1))
     for x, sg in ((w, 1), (-w, -1)):
         P = np.array([(x, y, z) for z, y in p])
-        o = [[0, i, i + 1] for i in range(1, n - 1)]
+        # The outline is not convex: strips between its two sides.
+        o = [t for a, b, c, d in ((0, 1, 2, 9), (9, 2, 3, 8), (8, 3, 4, 7), (7, 4, 5, 6)) for t in ([a, b, c], [a, c, d])]
         q = np.cross(P[1] - P[0], P[2] - P[0])[0] * sg
         g.add(P, (sg, 0, 0), P[:, [2, 1]], o if q > 0 else [[a, c, b] for a, b, c in o], 'concrete')
     for x in (-.4, .4):
@@ -721,6 +738,8 @@ def stall(seed, a, b):
         N = np.array(N, float)
         N /= np.linalg.norm(N, axis=1, keepdims=True)
         g.add(P, N, U, I, 'hessian' if s < 0 else 'cloth', W if s < 0 else hexc(a))
+        # Its other side, seen between the legs.
+        g.add(np.array(P) - [0, 0, s * .004], -N, U, [[x, z, y] for x, y, z in I], 'hessian' if s < 0 else 'cloth', W if s < 0 else hexc(a))
     # Crates with produce.
     cols = [0x9c3b22, 0xb8822e, 0x5e7034, 0x7a5a34, 0xa8a08c, 0x6e3a2c]
     for i in range(5):
@@ -970,16 +989,20 @@ def _():
     g = G()
     for x in (-.24, .24):
         g.box(x - .03, 0, -.05, x + .03, 1.75, 0, 'wood', W, 'd')
-    g.box(-.3, .62, 0, .3, 1.8, .025, 'plywood', (1.5, 1.45, 1.35))
+    g.box(-.3, .62, 0, .3, 1.8, .028, 'plywood', (1.5, 1.45, 1.35))
     dark = (.1, .1, .1)
-    n = 14
-    def disc(cx, cy, rx, ry, z, t):
+    n, z = 20, .028
+    # All paint lies in the plane of the board: every shape is cut out of what it covers.
+    def disc(cx, cy, rx, ry, t):
         P = np.array([(cx, cy, z)] + [(cx + math.cos(2 * math.pi * i / n) * rx, cy + math.sin(2 * math.pi * i / n) * ry, z) for i in range(n)])
         g.add(P, (0, 0, 1), P[:, :2], [[0, i + 1, (i + 1) % n + 1] for i in range(n)], 'plaster', t)
-    g.quad((-.23, .7, .028), (.23, .7, .028), (.23, 1.38, .028), (-.23, 1.38, .028), 'plaster', dark)
-    disc(0, 1.56, .12, .15, .028, dark)
+    g.quad((-.23, .7, z), (.23, .7, z), (.23, 1.38, z), (-.23, 1.38, z), 'plaster', dark)
+    disc(0, 1.56, .12, .15, dark)
     for r, t in ((.17, (1.6, 1.5, 1.3)), (.145, dark), (.1, (1.6, 1.5, 1.3)), (.075, dark), (.035, (1.6, .3, .06))):
-        disc(0, 1.12, r, r, .029 + (.17 - r) * .02, t)
+        disc(0, 1.12, r, r, t)
+    g = g.flat(last=True)
+    # Behind the seams of the pieces.
+    g.quad((-.29, .63, .004), (.29, .63, .004), (.29, 1.79, .004), (-.29, 1.79, .004), 'plaster', (.4, .38, .34))
     f = G().box(-.3, .62, 0, .3, 1.8, .025, 'plaster', (.5, .47, .42))
     f.box(-.27, 0, -.04, .27, .62, 0, 'wood')
     return g, f
@@ -1084,6 +1107,12 @@ def _():
         g.cyl((-.24, y, -i + .1), (.24, y, -i + .1), .014, n=5, layer='rust')
     g.obox((0, .1, o + .5), (1.7, .06, 1.5), rotm(rx=.05), 'plywood')
     return g
+
+
+# No part draws two faces on the same plane.
+for p_ in PARTS.values():
+    p_.near = p_.near.flat()
+    p_.far = p_.far and p_.far.flat()
 
 
 if __name__ == '__main__':

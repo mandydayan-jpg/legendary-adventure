@@ -10,6 +10,8 @@ FH, PAR, HALF = M['FLOOR_H'], M['PARAPET'], M['half']
 nz = Noise(int(M['seed']) + 100)
 UP = np.array([0, 1.0, 0])
 SIDES = {'s': ((1, 0, 0), (0, 0, 1), 0), 'n': ((-1, 0, 0), (0, 0, -1), 180), 'e': ((0, 0, -1), (1, 0, 0), 90), 'w': ((0, 0, 1), (-1, 0, 0), 270)}
+# Faces that meet at an edge have different cells there. Each one reaches this far over the edge, so that no gap can open between them.
+LIP = .002
 
 
 def shade(c, k):
@@ -35,9 +37,11 @@ class City:
         s = (s, s, s) if isinstance(s, (int, float)) else s
         self.inst.append((name, x, y, z, yaw, pitch, roll, *s, *tint))
 
-    def panel(self, o, u, v, W, H, layer='plaster', tint=(1, 1, 1), layer2=None, blend=None, holes=(), step=1.55, cells=None, cuts=((), ()), reg=None, at=(0, 0), k=1.0):
+    def panel(self, o, u, v, W, H, layer='plaster', tint=(1, 1, 1), layer2=None, blend=None, holes=(), step=1.55, cells=None, cuts=((), ()), reg=None, at=(0, 0), k=1.0, lip=(0, 0, 0, 0), seams=()):
         """Flat rectangle with holes. o: corner, u and v: edge directions (u x v points out). cells(s, t) may return
-        (layer, tint, layer2) for the cell with that centre. Everything shares one lightmap region."""
+        (layer, tint, layer2) for the cell with that centre. Everything shares one lightmap region.
+        lip: how far the four edges (start and end of u, start and end of v) reach over the rectangle.
+        seams: rectangles (s0, t0, s1, t1) along borders to another face on the same plane, a strip behind them closes the gap."""
         o, u, v = (np.asarray(a, float) for a in (o, u, v))
         if W < .03 or H < .03:
             return None
@@ -58,12 +62,16 @@ class City:
         S, T = axis(W, cuts[0], 0, 2), axis(H, cuts[1], 1, 3)
         ns, nt = len(S), len(T)
         gs, gt = np.meshgrid(S, T)
-        P = o + gs[..., None] * u + gt[..., None] * v
+        es, et = np.zeros(ns), np.zeros(nt)
+        es[0], es[-1], et[0], et[-1] = -lip[0], lip[1], -lip[2], lip[3]
+        P = o + (gs + es)[..., None] * u + (gt + et[:, None])[..., None] * v
         P = P.reshape(-1, 3)
         cs, ct = np.meshgrid((S[1:] + S[:-1]) / 2, (T[1:] + T[:-1]) / 2)
         ok = np.ones(cs.shape, bool)
         for h in holes:
             ok &= ~((cs > h[0]) & (cs < h[2]) & (ct > h[1]) & (ct < h[3]))
+        if not ok.any():
+            return None
         if reg is None:
             reg = self.region(W, H, k)
         lm = np.stack([gs + at[0], gt + at[1]], -1).reshape(-1, 2)
@@ -81,29 +89,37 @@ class City:
             used, inv = np.unique(I, return_inverse=True)
             self.reg_of[len(self.g.parts)] = reg
             self.g.add(P[used], n, uv[used], inv.reshape(-1, 3), la, ti, l2, B[used], lm[used])
+        for h in seams:
+            q = np.array([(h[0], h[1]), (h[2], h[1]), (h[2], h[3]), (h[0], h[3])])
+            p = o + q[:, :1] * u + q[:, 1:] * v - n * (.003 if h[2] - h[0] < .021 else .006)
+            self.reg_of[len(self.g.parts)] = reg
+            self.g.add(p, n, boxuv(p, np.broadcast_to(n, p.shape)), [[0, 1, 2], [0, 2, 3]], layer, tint, layer2, .3, np.clip(q, 0, [W, H]) + at)
         return reg
 
-    def box(self, b, layer, tint=(1, 1, 1), skip='', layer2=None, blend=None, k=1.0, step=1.55):
-        """Lightmapped box from a collision box."""
+    def box(self, b, layer, tint=(1, 1, 1), skip='', layer2=None, blend=None, k=1.0, step=1.55, joints=None):
+        """Lightmapped box from a collision box. joints: see joints()."""
         x0, y0, z0, x1, y1, z1 = b['x0'], b['y0'], b['z0'], b['x1'], b['y1'], b['z1']
-        kw = dict(layer=layer, tint=tint, layer2=layer2, blend=blend, k=k, step=step)
-        if 's' not in skip: self.panel((x0, y0, z1), (1, 0, 0), UP, x1 - x0, y1 - y0, **kw)
-        if 'n' not in skip: self.panel((x1, y0, z0), (-1, 0, 0), UP, x1 - x0, y1 - y0, **kw)
-        if 'e' not in skip: self.panel((x1, y0, z1), (0, 0, -1), UP, z1 - z0, y1 - y0, **kw)
-        if 'w' not in skip: self.panel((x0, y0, z0), (0, 0, 1), UP, z1 - z0, y1 - y0, **kw)
-        if 'u' not in skip: self.panel((x0, y1, z1), (1, 0, 0), (0, 0, -1), x1 - x0, z1 - z0, **kw)
-        if 'd' not in skip: self.panel((x0, y0, z0), (1, 0, 0), (0, 0, 1), x1 - x0, z1 - z0, **kw)
+        f = {
+            's': ((x0, y0, z1), (1, 0, 0), UP, x1 - x0, y1 - y0), 'n': ((x1, y0, z0), (-1, 0, 0), UP, x1 - x0, y1 - y0),
+            'e': ((x1, y0, z1), (0, 0, -1), UP, z1 - z0, y1 - y0), 'w': ((x0, y0, z0), (0, 0, 1), UP, z1 - z0, y1 - y0),
+            'u': ((x0, y1, z1), (1, 0, 0), (0, 0, -1), x1 - x0, z1 - z0), 'd': ((x0, y0, z0), (1, 0, 0), (0, 0, 1), x1 - x0, z1 - z0),
+        }
+        for key, q in f.items():
+            if key not in skip:
+                self.panel(*q, layer=layer, tint=tint, layer2=layer2, blend=blend, k=k, step=step, **{'lip': (LIP,) * 4, **(joints or {}).get(key, {})})
 
     def reveal(self, o, u, n, hole, depth, layer, tint, bottom=True):
-        """Inner faces of a hole in a wall."""
+        """Inner faces of a hole in a wall. They stand out of the wall by a hair, that closes the seam to its cells."""
         o, u, n = (np.asarray(a, float) for a in (o, u, n))
-        p = lambda s, t, d: o + u * s + UP * t - n * d
+        p = lambda s, t, d: o + u * s + UP * t - n * (d or -LIP)
         s0, t0, s1, t1 = hole
         self.g.quad(p(s0, t0, 0), p(s0, t0, depth), p(s0, t1, depth), p(s0, t1, 0), layer, tint)
         self.g.quad(p(s1, t0, depth), p(s1, t0, 0), p(s1, t1, 0), p(s1, t1, depth), layer, tint)
         self.g.quad(p(s0, t1, 0), p(s0, t1, depth), p(s1, t1, depth), p(s1, t1, 0), layer, tint)
         if bottom:
-            self.g.quad(p(s0, t0, depth), p(s0, t0, 0), p(s1, t0, 0), p(s1, t0, depth), layer, tint)
+            # Under the sill of the window that stands in the hole, never on the same plane.
+            b = t0 - .004
+            self.g.quad(p(s0, b, depth), p(s0, b, 0), p(s1, b, 0), p(s1, b, depth), layer, tint)
 
     def blast(self, o, u, n, hole, reg, layer, tint, seed, room=True):
         """Shell hole: jagged opening inside the rectangular hole of a panel, broken edge, dark room behind."""
@@ -141,7 +157,7 @@ class City:
         for i in range(k):
             j = (i + 1) % k
             m0 = (inn[i][0] + rng.uniform(-.05, .05), inn[i][1] + rng.uniform(-.05, .05))
-            self.g.quad(w(inn[j]), w(inn[i]), w(inn[i], dp), w(inn[j], dp), 'block', shade((1, 1, 1), rng.uniform(.6, .95)))
+            self.g.quad(w(inn[i]), w(inn[j]), w(inn[j], dp), w(inn[i], dp), 'block', shade((1, 1, 1), rng.uniform(.6, .95)))
             if rng.random() < .3:
                 a, b = np.array(inn[i]), np.array([cx, cy])
                 d = (b - a) / np.linalg.norm(b - a)
@@ -255,10 +271,9 @@ def building(c, b, rng):
                 breach(c, q, p, yaw)
             elif q['door']:
                 c.put('door_frame', *p, yaw)
+                # The leaves move, the game draws them (src/client/render/doors.ts). These numbers stay drawn, everything after them keeps its place.
                 if r.random() < .5:
-                    # Door leaf standing open against the inside of the wall.
-                    e = at(mid - .85, 0, -.36)
-                    c.put(['door_green', 'door_blue', 'door_brown'][r.integers(0, 3)], *(e - n * .5 + u * .02), yaw + 90 + r.uniform(-14, 10), (.86, 1, 1))
+                    r.integers(0, 3), r.uniform(-14, 10)
             else:
                 c.put('win_bars' if r.random() < .45 else 'win_frame', *p, yaw)
                 if r.random() < .3:
@@ -307,6 +322,9 @@ def building(c, b, rng):
                         hole = (mid - 1.2, .02, mid + 1.2, 2.32)
                         holes.append(hole)
                         c.reveal(o, u, n, hole, .2, 'render', (1, 1, 1), False)
+                        # Nothing behind the shutter: the house is sealed.
+                        p = lambda s, t: at(s, t, -.198)
+                        c.g.quad(p(hole[0], 0), p(hole[2], 0), p(hole[2], hole[3]), p(hole[0], hole[3]), 'burned', (.25, .25, .25))
                         c.put('shop_a' if r.random() < .55 else 'shop_b', *at(mid, .02, -.12), yaw)
                         if r.random() < .6:
                             c.put(f'awning_{r.integers(0, 5)}', *at(mid, 2.95, .01), yaw, (min(1, gap / 2.9), 1, 1))
@@ -377,7 +395,7 @@ def building(c, b, rng):
                 v += np.clip(.8 - d * .75, 0, .8)
             return v
         n_st = len(c.stains)
-        reg = c.panel(o, u, UP, W, top, holes=holes, cells=cells, cuts=(cs if st['raw'] else [], ct), blend=blend)
+        reg = c.panel(o, u, UP, W, top, holes=holes, cells=cells, cuts=(cs if st['raw'] else [], ct), blend=blend, lip=(LIP,) * 4)
         for i in range(len(c.stains)):
             if c.stains[i][0] is None:
                 c.stains[i] = (reg, *c.stains[i][1:])
@@ -405,11 +423,13 @@ def building(c, b, rng):
         for a0_, a1_, y, f, w in balc:
             t = st['tint'] if not st['raw'] else (1, 1, 1)
             la = st['layer'] if not st['raw'] else 'concrete'
-            c.box(f, 'concrete', (.95, .93, .9), {'s': 'n', 'n': 's', 'e': 'w', 'w': 'e'}[side], layer2='plaster_stain', blend=lambda P, s, t: nz(P, .8) * 1.2 - .2, k=.8)
             solid = r.random() < .5
+            # Floor and solid parapet have their outer faces on one plane.
+            jf, jw = joints([f, w]) if solid else (None, None)
+            c.box(f, 'concrete', (.95, .93, .9), {'s': 'n', 'n': 's', 'e': 'w', 'w': 'e'}[side], layer2='plaster_stain', blend=lambda P, s, t: nz(P, .8) * 1.2 - .2, k=.8, joints=jf)
             ln = a1_ - a0_
             if solid:
-                c.box(w, la, t, 'd', layer2=st['layer2'], blend=lambda P, s, t: nz(P, .6) * 1.3 - .3 + st['dmg'], k=.8)
+                c.box(w, la, t, 'd', layer2=st['layer2'], blend=lambda P, s, t: nz(P, .6) * 1.3 - .3 + st['dmg'], k=.8, joints=jw)
                 for e in (a0_ + .05, a1_ - .05):
                     p = at(e, y, .52)
                     c.put('rail', *p, yaw + 90, (1.05, 1, 1))
@@ -483,7 +503,8 @@ def interior(c, b, st, rng):
     # Thresholds under the doors.
     for q in b['openings']:
         if q['door']:
-            c.g.quad((q['x0'], .016, q['z1']), (q['x1'], .016, q['z1']), (q['x1'], .016, q['z0']), (q['x0'], .016, q['z0']), 'slab')
+            y = .023
+            c.g.quad((q['x0'], y, q['z1']), (q['x1'], y, q['z1']), (q['x1'], y, q['z0']), (q['x0'], y, q['z0']), 'slab')
     if kind == 'open':
         c.panel((ix0 - E, H - .002, iz0 - E), (1, 0, 0), (0, 0, 1), ix1 - ix0 + 2 * E, iz1 - iz0 + 2 * E, 'concrete', (1, 1, 1), 'plaster_stain', lambda P, s, t: nz(P, .5) * 1.4 - .3)
     # Partition: two faces and its doorway.
@@ -506,6 +527,18 @@ def interior(c, b, st, rng):
             h2 = (W - h1[2], 0, W - h1[0], q['y1'])
             c.panel((ix1, 0, b0), (-1, 0, 0), UP, W, H, cells=cells, cuts=((), (1.2,)), holes=[h2], blend=bl)
             c.reveal((ix0, 0, b1), (1, 0, 0), (0, 0, 1), h1, .18, 'plaster', up, False)
+    # Ends of the partitions: where one stands behind a window or a door, the eye would look into it.
+    for q in inner:
+        if q['x1'] - q['x0'] < .3:
+            for z, s in ((iz0, 1), (iz1, -1)):
+                a, e = (q['x1'], q['x0']) if s > 0 else (q['x0'], q['x1'])
+                for y0, y1, t in ((0, 1.2, low), (1.2, H, up)):
+                    c.g.quad((a, y0, z), (e, y0, z), (e, y1, z), (a, y1, z), 'plaster', t)
+        else:
+            for x, s in ((ix0, 1), (ix1, -1)):
+                a, e = (q['z0'], q['z1']) if s > 0 else (q['z1'], q['z0'])
+                for y0, y1, t in ((0, 1.2, low), (1.2, H, up)):
+                    c.g.quad((x, y0, a), (x, y0, e), (x, y1, e), (x, y1, a), 'plaster', t)
     if kind == 'open':
         r = np.random.default_rng(b['seed'] % 7919)
         for cx, cz in (((ix0 * 3 + ix1) / 4, (iz0 + iz1) / 2), ((ix0 + ix1 * 3) / 4, (iz0 + iz1) / 2)) if ix1 - ix0 >= iz1 - iz0 else (((ix0 + ix1) / 2, (iz0 * 3 + iz1) / 4), ((ix0 + ix1) / 2, (iz0 + iz1 * 3) / 4)):
@@ -525,7 +558,9 @@ def interior(c, b, st, rng):
         r = np.random.default_rng(b['seed'] % 7919)
         for q in b['walls'][:-1]:
             if q['y1'] > FH - .05:
-                c.box(q, 'block', skip='snewd', layer2='debris', blend=lambda P, s, t: P[:, 0] * 0 + .5, k=.7)
+                # The pieces of a wall lie in one line and share their corners.
+                wide = q['x1'] - q['x0'] > q['z1'] - q['z0']
+                c.box(q, 'block', skip='snewd', layer2='debris', blend=lambda P, s, t: P[:, 0] * 0 + .5, k=.7, joints={'u': dict(lip=(0, 0, LIP, LIP) if wide else (LIP, LIP, 0, 0))})
         s = b['walls'][-1]
         cut = s['z1']
         c.panel((s['x0'], s['y1'], cut), (1, 0, 0), (0, 0, -1), s['x1'] - s['x0'], cut - s['z0'], 'render', (1, 1, 1), 'debris', lambda P, a, t: nz(P, .5) * 1.5 - .25)
@@ -535,7 +570,7 @@ def interior(c, b, st, rng):
             c.panel(o + UP * s['y0'], u, UP, W, s['y1'] - s['y0'], 'concrete', k=.7)
         # Broken edge with hanging reinforcement.
         n_ = int((s['x1'] - s['x0']) / .45)
-        e = cut + np.concatenate([[0], r.uniform(-.05, .4, n_ - 1), [0]])
+        e = cut + np.maximum(np.concatenate([[0], r.uniform(-.05, .4, n_ - 1), [0]]), .006)
         xs = np.linspace(s['x0'], s['x1'], n_ + 1)
         for i in range(n_):
             y0, y1 = s['y0'], s['y1']
@@ -572,11 +607,11 @@ def roof(c, b, st, rng):
     x0, z0, x1, z1, h = b['x0'], b['z0'], b['x1'], b['z1'], b['h']
     r = np.random.default_rng(b['seed'] % 6007)
     la = ['render', 'bitumen', 'slab'][r.integers(0, 3)]
-    c.panel((x0 + .25, h + .005, z1 - .25), (1, 0, 0), (0, 0, -1), x1 - x0 - .5, z1 - z0 - .5, la, (1, 1, 1), 'dirt', lambda P, s, t: nz(P, .35) * 1.5 - .3, step=2.2)
-    for p in b['parapets']:
+    c.panel((x0 + .25, h + .005, z1 - .25), (1, 0, 0), (0, 0, -1), x1 - x0 - .5, z1 - z0 - .5, la, (1, 1, 1), 'dirt', lambda P, s, t: nz(P, .35) * 1.5 - .3, step=2.2, lip=(.02,) * 4)
+    for p, joint in zip(b['parapets'], joints(b['parapets'])):
         # The outer face belongs to the facade.
         skip = 'd' + ('w' if p['x0'] <= x0 + .01 else '') + ('e' if p['x1'] >= x1 - .01 else '') + ('n' if p['z0'] <= z0 + .01 else '') + ('s' if p['z1'] >= z1 - .01 else '')
-        c.box(p, 'render' if st['raw'] else 'plaster', (1, 1, 1) if st['raw'] else shade(st['tint'], .9), skip, layer2='plaster_stain', blend=lambda P, s, t: nz(P, .6) * 1.4 - .2, k=.7, step=2.2)
+        c.box(p, 'render' if st['raw'] else 'plaster', (1, 1, 1) if st['raw'] else shade(st['tint'], .9), skip, layer2='plaster_stain', blend=lambda P, s, t: nz(P, .6) * 1.4 - .2, k=.7, step=2.2, joints=joint)
     if r.random() < .55 and x1 - x0 > 6 and z1 - z0 > 6:
         for x in np.linspace(x0 + .25, x1 - .25, max(2, round((x1 - x0) / 4) + 1)):
             for z in np.linspace(z0 + .25, z1 - .25, max(2, round((z1 - z0) / 4) + 1)):
@@ -626,7 +661,14 @@ def stairs(c, b, st):
         d = nz([p], .7)[0] * .9
         quad([p + UP * y1, q + UP * y1, q + UP * y1 + f, p + UP * y1 + f][::-1], [(i * N, 0), (i * N + N, 0), (i * N + N, W), (i * N, W)][::-1], 'slab', (1.1, 1.08, 1.05), tr, 'dirt', [d, d, d + .2, d + .2])
         quad([p + UP * y0 + f, p + UP * y0, p + UP * y1, p + UP * y1 + f][::-1], [(y0, W), (y0, 0), (y1, 0), (y1, W)][::-1], 'concrete', (1, 1, 1), ri, 'dirt', .3)
-        quad([p + f, q + f, q + f + UP * y1, p + f + UP * y1][::-1], [(i * N, 0), (i * N + N, 0), (i * N + N, y1), (i * N, y1)][::-1], 'plaster' if not st['raw'] else 'block', t, sd, st['layer2'], [.6, .6, .3, .3])
+        # Side of this step. It has a corner where the step below ends, so that both share the same edge.
+        s0 = i * N
+        k = 5 if i else 4
+        I = np.array([[0, 1, 4], [4, 1, 2], [4, 2, 3]] if i else [[0, 1, 2], [0, 2, 3]])
+        c.reg_of[len(c.g.parts)] = sd
+        P = np.array([p + f, q + f, q + f + UP * y1, p + f + UP * y1, p + f + UP * y0])[:k]
+        c.g.add(P, out, boxuv(P, np.broadcast_to(out, P.shape)), I[:, ::-1] if flip else I, 'plaster' if not st['raw'] else 'block', t, st['layer2'], np.array([.6, .6, .3, .3, .5])[:k],
+                np.array([(s0, 0), (s0 + N, 0), (s0 + N, y1), (s0, y1), (s0, y0)])[:k])
     # Back of the flight.
     e = o + a * run
     top = n * R
@@ -641,9 +683,99 @@ def stairs(c, b, st):
     c.g.tube([p0 - UP * .42, p1 - UP * .42], .014, 5, 'rust')
 
 
+def joints(boxes, houses=()):
+    """Where two boxes have a face on the same plane, one of them must give way: the larger face stays, the other gets a hole.
+    Otherwise both are drawn at the same depth and the picture jumps between them. Facades of houses always stay.
+    Returns for every box: face -> what panel() needs (holes, cuts, lip, seams)."""
+    def rect(b, f):
+        # Plane, then the extent in the axes of the panel: horizontal and vertical (or z for the top).
+        if f == 'u':
+            return b['y1'], b['x0'], b['x1'], b['z0'], b['z1']
+        a, e = ('x', 'z') if f in 'sn' else ('z', 'x')
+        return b[e + ('1' if f in 'se' else '0')], b[a + '0'], b[a + '1'], b['y0'], b['y1']
+
+    def local(b, f, q):
+        # A rectangle in the coordinates of the panel that box() makes for this face.
+        _, a0, a1, t0, t1 = rect(b, f)
+        s = (q[0] - a0, q[1] - a0) if f in 'swu' else (a1 - q[1], a1 - q[0])
+        t = (t1 - q[3], t1 - q[2]) if f == 'u' else (q[2] - t0, q[3] - t0)
+        return s[0], t[0], s[1], t[1]
+
+    def give(i, f, o):
+        # Face f of box i ends where the rectangle o of the other one begins.
+        r = rect(boxes[i], f)
+        w, d = r[2] - r[1], r[4] - r[3]
+        h = local(boxes[i], f, o)
+        e = out[i].setdefault(f, dict(holes=[], cuts=([], []), lip=[LIP] * 4, seams=[]))
+        if min(h[2] - h[0], h[3] - h[1]) > .001:
+            e['holes'].append((h[0] - LIP, h[1] - LIP, h[2] + LIP, h[3] + LIP))
+        t0, t1, s0, s1 = max(h[1], 0), min(h[3], d), max(h[0], 0), min(h[2], w)
+        for k, at, size in ((0, h[2], w), (1, h[0], w)):
+            # Border on the left or right side of what remains.
+            if (-.004, .004)[k] < at < size + (-.004, .004)[k] and t1 - t0 > .004:
+                e['seams'].append((at - .01, t0, at + .01, t1))
+                if abs(at - (0 if k == 0 else size)) < .004:
+                    e['lip'][k] = -LIP
+        for k, at, size in ((2, h[3], d), (3, h[1], d)):
+            if (-.004, .004)[k - 2] < at < size + (-.004, .004)[k - 2] and s1 - s0 > .004:
+                e['seams'].append((s0, at - .01, s1, at + .01))
+                if abs(at - (0 if k == 2 else size)) < .004:
+                    e['lip'][k] = -LIP
+    out = [{} for _ in boxes]
+    area = lambda r: round((r[2] - r[1]) * (r[4] - r[3]), 6)
+    for i, a in enumerate(boxes):
+        for j, b in [*((j, boxes[j]) for j in range(i)), *((-1, h) for h in houses)]:
+            if a['x0'] > b['x1'] + .01 or b['x0'] > a['x1'] + .01 or a['z0'] > b['z1'] + .01 or b['z0'] > a['z1'] + .01:
+                continue
+            for f in 'snewu':
+                p, q = rect(a, f), rect(b, f)
+                o = (max(p[1], q[1]), min(p[2], q[2]), max(p[3], q[3]), min(p[4], q[4]))
+                if abs(p[0] - q[0]) > .003 or min(o[1] - o[0], o[3] - o[2]) < -.004 or max(o[1] - o[0], o[3] - o[2]) < .004:
+                    continue
+                give(*((i, f, o) if j < 0 or area(p) <= area(q) else (j, f, o)))
+    # Faces reach a little over their edges, so that corners are closed. In the middle of another box's face that would show as a thin dark line.
+    for i, a in enumerate(boxes):
+        for f, sides in EDGES.items():
+            flat = 'y1' if f == 'u' else {'s': 'z1', 'n': 'z0', 'e': 'x1', 'w': 'x0'}[f]
+            for k, side in enumerate(sides):
+                if side == 'y0':
+                    continue
+                along = next(c for c in 'xyz' if c not in (flat[0], side[0]))
+                size, hidden = a[along + '1'] - a[along + '0'], 0
+                for j, b in [*enumerate(boxes), *((-1, h) for h in houses)]:
+                    if j == i or abs(a[side] - b[side]) > .003 or not b[flat[0] + '0'] + .004 < a[flat] < b[flat[0] + '1'] - .004:
+                        continue
+                    hidden += max(0, min(a[along + '1'], b[along + '1']) - max(a[along + '0'], b[along + '0']))
+                if hidden > .004:
+                    e = out[i].setdefault(f, dict(holes=[], cuts=([], []), lip=[LIP] * 4, seams=[]))
+                    e['lip'][k] = -LIP if hidden > size - .02 else 0
+    return out
+
+
+# The edges of every face in the order of panel(): start and end of u, start and end of v.
+EDGES = dict(s=('x0', 'x1', 'y0', 'y1'), n=('x1', 'x0', 'y0', 'y1'), e=('z1', 'z0', 'y0', 'y1'), w=('z0', 'z1', 'y0', 'y1'), u=('x0', 'x1', 'z1', 'z0'))
+
+
+def trimmed(slabs):
+    """Coping stones of two walls that meet: the later one ends where the first one lies."""
+    out = []
+    for x0, y0, z0, x1, y1, z1, ax, t in slabs:
+        for p in out:
+            if abs(p[4] - y1) > .03 or min(p[3], x1) - max(p[0], x0) < .001 or min(p[5], z1) - max(p[2], z0) < .001:
+                continue
+            if ax:
+                x0, x1 = (x0, p[0] - .012) if p[0] - x0 >= x1 - p[3] else (p[3] + .012, x1)
+            else:
+                z0, z1 = (z0, p[2] - .012) if p[2] - z0 >= z1 - p[5] else (p[5] + .012, z1)
+        if min(x1 - x0, z1 - z0) > .09:
+            out.append((x0, y0, z0, x1, y1, z1, ax, t))
+    return out
+
+
 def walls(c):
     r = np.random.default_rng(3)
-    for w in M['yardWalls']:
+    slabs, meet = [], joints(M['yardWalls'], [dict(b, y0=0, y1=b['h'] + (0 if b['kind'] == 'shell' else PAR)) for b in M['buildings']])
+    for w, joint in zip(M['yardWalls'], meet):
         dx, dz = w['x1'] - w['x0'], w['z1'] - w['z0']
         h = w['y1']
         cx, cz = (w['x0'] + w['x1']) / 2, (w['z0'] + w['z1']) / 2
@@ -651,7 +783,7 @@ def walls(c):
         t = (1, 1, 1) if raw else shade(hexc(CREAMS[r.integers(0, len(CREAMS))]), 1.35)
         la = 'block' if raw else 'plaster'
         l2 = 'render' if raw else ['plaster_crack', 'block'][r.integers(0, 2)]
-        c.box(w, la, t, 'd', layer2=l2, blend=lambda P, s, t: nz(P, .45) * 1.4 - .3 + np.clip(.3 - P[:, 1] * .3, 0, .3), k=.8)
+        c.box(w, la, t, 'd', layer2=l2, blend=lambda P, s, t: nz(P, .45) * 1.4 - .3 + np.clip(.3 - P[:, 1] * .3, 0, .3), k=.8, joints=joint)
         # Coping with gaps.
         ln = max(dx, dz)
         k = int(ln / .8)
@@ -661,7 +793,10 @@ def walls(c):
             q = -ln / 2 + (i + .5) * ln / k
             x, z = (cx + q, cz) if dx > dz else (cx, cz + q)
             s = (ln / k * .97 / 2, .035, .19) if dx > dz else (.19, .035, ln / k * .97 / 2)
-            c.g.box(x - s[0], h - .005, z - s[2], x + s[0], h + .065, z + s[2], 'concrete', shade((1, 1, 1), r.uniform(.8, 1.1)), 'd')
+            slabs.append((x - s[0], h - .005, z - s[2], x + s[0], h + .065, z + s[2], dx > dz, shade((1, 1, 1), r.uniform(.8, 1.1))))
+    # They reach over the wall, so their underside is seen from below.
+    for *b, _, t in trimmed(slabs):
+        c.g.box(*b, 'concrete', t)
     for q in M['breaches']:
         b = q['box']
         if q['kind'] == 'WALL' and b['y1'] < 2.2:

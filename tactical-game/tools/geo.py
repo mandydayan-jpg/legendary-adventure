@@ -41,6 +41,30 @@ class G:
             return None
         return [np.concatenate([p[i] for p in self.parts]) for i in range(9)]
 
+    def flat(self, last=False):
+        """The same mesh without doubled faces, see flat.py."""
+        from flat import flatten
+        q = self.merged()
+        if q is None:
+            return self
+        P, N, U, A, B2, B, T, M, I = q
+        keep, new = flatten(P, I, last)
+        if not new:
+            return self
+        out = G()
+        used, inv = np.unique(keep, return_inverse=True)
+        add = [[] for _ in range(8)]
+        idx, k = [], len(used)
+        for t, w in new:
+            c = I[t]
+            for j, a in enumerate((P, N, U, A, B2, B, T, M)):
+                add[j].append(np.full(len(w), a[c[0]], a.dtype) if j in (3, 4) else (w @ a[c]).astype(a.dtype))
+            idx += [[k, k + i, k + i + 1] for i in range(1, len(w) - 1)]
+            k += len(w)
+        out.parts.append((*(np.concatenate([a[used], *v]) for a, v in zip((P, N, U, A, B2, B, T, M), add)), np.concatenate([inv.reshape(-1, 3), np.array(idx, np.int64)])))
+        out.n = k
+        return out
+
     # ------------------------------------------------------------ primitives
     def quad(self, a, b, c, d, layer, tint=(1, 1, 1), uv=None, **k):
         """Corners counter-clockwise seen from the front."""

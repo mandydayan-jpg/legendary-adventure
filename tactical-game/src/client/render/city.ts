@@ -33,8 +33,6 @@ interface LightMeta {
   points: number;
 }
 
-/** Leaves that the level pipeline left standing open are this much narrower than the doors of closed houses. DoorView draws all doors that can be opened. */
-const OPEN_LEAF = 0.86;
 export const CHUNKS = 8;
 export const CHUNK = (CORE_HALF * 2) / CHUNKS;
 export const CHANNELS = 6;
@@ -170,7 +168,7 @@ export class City {
     };
     for (let i = i0; i < i1; i++) {
       const p = list[a.i_part![i]!]!;
-      if ((far && (p.fine || size(p, i) < 0.75)) || (!alone && this.dyn.has(i)) || this.skip.has(p.n) || (p.n.startsWith('door_') && Math.abs(a.i_scale![i * 3]! - OPEN_LEAF) < 0.002)) continue;
+      if ((far && (p.fine || size(p, i) < 0.75)) || (!alone && this.dyn.has(i)) || this.skip.has(p.n)) continue;
       const lod = far && p.lod[1]!.length ? p.lod[1]! : p.lod[0]!;
       use.push(i);
       for (const [k, , v, , t] of lod) {

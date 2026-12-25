@@ -13,6 +13,7 @@ export interface Quality {
   aniso: number;
   /** Nested shadow maps. The last one is wide, holds only things that do not move and is drawn again when the sun or the player has moved on. */
   shadows: readonly { half: number; size: number; every: number }[];
+  /** Samples at the edges of shadows. From five on, places away from an edge take only five. */
   shadowTaps: number;
   /** Farthest visible ground, small parts of the village and plants, in metres. */
   viewM: number;
@@ -45,11 +46,11 @@ export const QUALITY: Readonly<Record<Tier, Quality>> = {
     shadows: [{ half: D.weakPhone.shadowNearM, size: 1024, every: 1 }, { half: D.weakPhone.shadowFarM, size: 1024, every: 1 }],
   },
   1: {
-    tier: 1, rich: false, textureSize: 512, propTexture: false, lightmap: false, aniso: 4, shadowTaps: 5, envSize: 64, envEvery: 4, mirror: 0, ao: false, samples: 2, maxPixelRatio: 1.5, minScale: 0.55, particles: 480, casings: 48, tiles: 112, ...view(D.phone),
+    tier: 1, rich: false, textureSize: 512, propTexture: false, lightmap: false, aniso: 4, shadowTaps: 8, envSize: 64, envEvery: 4, mirror: 0, ao: false, samples: 2, maxPixelRatio: 1.5, minScale: 0.55, particles: 480, casings: 48, tiles: 112, ...view(D.phone),
     shadows: [{ half: D.phone.shadowNearM, size: 1536, every: 1 }, { half: D.phone.shadowFarM, size: 2048, every: 1 }],
   },
   2: {
-    tier: 2, rich: true, textureSize: 1024, propTexture: true, lightmap: true, aniso: 8, shadowTaps: 9, envSize: 256, envEvery: 2, mirror: 0.5, ao: true, samples: 4, maxPixelRatio: 2, minScale: 0.6, particles: 1000, casings: 128, tiles: 200, ...view(D.desktop),
+    tier: 2, rich: true, textureSize: 1024, propTexture: true, lightmap: true, aniso: 8, shadowTaps: 16, envSize: 256, envEvery: 2, mirror: 0.5, ao: true, samples: 4, maxPixelRatio: 2, minScale: 0.6, particles: 1000, casings: 128, tiles: 200, ...view(D.desktop),
     shadows: [{ half: D.desktop.shadowNearM, size: 2048, every: 1 }, { half: 52, size: 2048, every: 2 }, { half: D.desktop.shadowFarM, size: 4096, every: 1 }],
   },
 };

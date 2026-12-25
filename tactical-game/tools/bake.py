@@ -1,7 +1,7 @@
 """Light bake of the level with Cycles, split so that the client can move the sun and switch the lamps on:
 channel 0 = uniform sky with all bounces, 1-4 = light bounced from the sun at four hours of the day, 5 = lamps. Direct sun is not baked.
 Targets: lightmap of the large surfaces, vertices of loose geometry, light cubes for every placed part and a grid of cubes for everything that moves.
-usage: python bake.py [samples] [pixels per metre] [channels]"""
+usage: [THREADS=3] python bake.py [samples] [pixels per metre] [channels]   (channels: digits, '' only lays out the lightmap)"""
 import json, sys, time
 import numpy as np
 from bl import bpy, OUT, reset

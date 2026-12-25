@@ -495,7 +495,7 @@ void main() {
   s.rough = clamp(mix(rough, .3, damp * .7), .08, 1.);
   s.metal = 0.;
   s.ao = 1.;
-  vec3 col = water < 1. ? shade(s, vP, b) : vec3(0.);
+  vec3 col = shade(s, vP, b);
   if (water > 0.) {
     vec2 w2 = (texture(uNoise, q * .35 + uAir.w * .012).rg - texture(uNoise, q * .29 - uAir.w * .009).gr) * .035;
 #ifdef RICH

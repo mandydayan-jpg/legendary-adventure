@@ -34,16 +34,27 @@ export const LIGHTING = /* glsl */ `
 #define PI 3.14159265
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(.06711056, .00583715)))); }
 
+/** Softened lookup. Where the middle and four samples on the rim agree, no edge of a shadow is near. Only at an edge all the others are taken. */
 float shTap(sampler2DShadow s, vec3 p, float r, float rot) {
   float a = 0.;
+#if SHADOW_TAPS > 4
+  vec2 d = vec2(cos(rot), sin(rot)) * r;
+  float m = textureLod(s, p, 0.);
+  a = m + textureLod(s, vec3(p.xy + d, p.z), 0.) + textureLod(s, vec3(p.xy - d, p.z), 0.) + textureLod(s, vec3(p.x - d.y, p.y + d.x, p.z), 0.) + textureLod(s, vec3(p.x + d.y, p.y - d.x, p.z), 0.);
+  if (a < .001 || a > 4.999) return m;
+  a = 0.;
+#endif
   for (int i = 0; i < SHADOW_TAPS; i++) {
     float t = float(i) + .5;
     float q = sqrt(t / float(SHADOW_TAPS)) * r;
     float w = t * 2.39996 + rot;
-    a += texture(s, vec3(p.xy + vec2(cos(w), sin(w)) * q, p.z));
+    a += textureLod(s, vec3(p.xy + vec2(cos(w), sin(w)) * q, p.z), 0.);
   }
   return a / float(SHADOW_TAPS);
 }
+/** Place in a shadow map, a step along the normal in front of the surface: as far as the filter reaches, so that at no angle of the sun a wall throws dots of shadow on itself.
+    t: metres per texel, r: radius of the filter in texels, sn: sine of the angle between the normal and the sun. */
+vec3 shAt(mat4 m, vec3 P, vec3 N, float t, float r, float sn) { return (m * vec4(P + N * t * (.5 + (r + .2) * sn), 1.)).xyz; }
 float inBox(vec3 p, float m) {
   vec3 d = .5 - abs(p - .5);
   return min(min(d.x, d.y), d.z) / m;
@@ -53,30 +64,35 @@ float sunShadow(vec3 P, vec3 N) {
   if (uSunCol.g <= 0.) return 0.;
   float nl = clamp(dot(N, uSunDir), 0., 1.);
   if (nl <= 0.) return 0.;
-  float slope = 1.2 + 2.2 * (1. - nl);
+  // Light that only grazes a wall fades out before it stops, otherwise two walls in nearly one line would be light and dark.
+  float graze = smoothstep(0., .07, nl);
+  float sn = sqrt(1. - nl * nl);
   float rot = ign(gl_FragCoord.xy) * 6.2832;
 #if SHADOW_MAPS > 0
-  vec3 p0 = (uShM0 * vec4(P + N * uShT.x * slope, 1.)).xyz;
+  float r0 = max(uShT.w / uShT.x, 1.1);
+  vec3 p0 = shAt(uShM0, P, N, uShT.x, r0, sn);
   float k0 = inBox(p0, .06);
-  if (k0 >= 1.) return shTap(uSh0, p0, max(uShT.w / uShT.x, 1.1) * uShN.x, rot);
+  if (k0 >= 1.) return graze * shTap(uSh0, p0, r0 * uShN.x, rot);
 #endif
 #if SHADOW_MAPS > 1
-  vec3 p1 = (uShM1 * vec4(P + N * uShT.y * slope, 1.)).xyz;
+  float r1 = max(uShT.w / uShT.y, 1.1);
+  vec3 p1 = shAt(uShM1, P, N, uShT.y, r1, sn);
   float k1 = inBox(p1, .05);
   if (k1 >= 1.) {
-    float s1 = shTap(uSh1, p1, max(uShT.w / uShT.y, 1.1) * uShN.y, rot);
-    return k0 > 0. ? mix(s1, shTap(uSh0, p0, max(uShT.w / uShT.x, 1.1) * uShN.x, rot), k0) : s1;
+    float s1 = shTap(uSh1, p1, r1 * uShN.y, rot);
+    return graze * (k0 > 0. ? mix(s1, shTap(uSh0, p0, r0 * uShN.x, rot), k0) : s1);
   }
 #endif
-  vec3 p2 = (uShM2 * vec4(P + N * uShT.z * slope, 1.)).xyz;
-  if (inBox(p2, .002) < 1.) return 1.;
-  float s2 = shTap(uSh2, p2, max(uShT.w / uShT.z, .9) * uShN.z, rot);
+  float r2 = max(uShT.w / uShT.z, .9);
+  vec3 p2 = shAt(uShM2, P, N, uShT.z, r2, sn);
+  if (inBox(p2, .002) < 1.) return graze;
+  float s2 = shTap(uSh2, p2, r2 * uShN.z, rot);
 #if SHADOW_MAPS > 1
-  if (k1 > 0.) s2 = mix(s2, shTap(uSh1, p1, max(uShT.w / uShT.y, 1.1) * uShN.y, rot), k1);
+  if (k1 > 0.) s2 = mix(s2, shTap(uSh1, p1, r1 * uShN.y, rot), k1);
 #elif SHADOW_MAPS > 0
-  if (k0 > 0.) s2 = mix(s2, shTap(uSh0, p0, max(uShT.w / uShT.x, 1.1) * uShN.x, rot), k0);
+  if (k0 > 0.) s2 = mix(s2, shTap(uSh0, p0, r0 * uShN.x, rot), k0);
 #endif
-  return s2;
+  return graze * s2;
 }
 
 #if defined(VIEW) || defined(CABIN)
@@ -156,12 +172,19 @@ vec3 pointLights(Surf s, vec3 P, vec3 V, vec3 F0, vec3 dif) {
   return o;
 }
 
+/** Highlights on edges and on relief finer than a pixel would sparkle with every movement. The surface counts as rougher there, as far as its normals differ inside of one pixel. */
+float calm(float a, vec3 N) {
+  vec3 u = dFdx(N), v = dFdy(N);
+  return sqrt(a * a + min(.5 * (dot(u, u) + dot(v, v)), .18));
+}
+
 vec3 shade(Surf s, vec3 P, Baked b) {
   vec3 V = normalize(cameraPosition - P);
   float nv = max(dot(s.N, V), 1e-3);
   vec3 F0 = mix(vec3(.04), s.albedo, s.metal);
   vec3 dif = s.albedo * (1. - s.metal);
-  float a = max(s.rough * s.rough, .0025);
+  float a = calm(max(s.rough * s.rough, .0025), s.N);
+  s.rough = sqrt(a);
   vec3 amb = ambient(b, s.N, s.G) * s.ao;
   vec3 c = dif * amb;
   float nl = max(dot(s.N, uSunDir), 0.);

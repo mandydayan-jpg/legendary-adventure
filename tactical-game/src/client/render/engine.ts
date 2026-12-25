@@ -46,7 +46,8 @@ export interface EngineStats {
 export class Engine {
   readonly r: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
-  readonly camera = new THREE.PerspectiveCamera(65, 1, 0.05, 1500);
+  /** The nearest thing is 12 cm away: every centimetre more here makes far surfaces easier to tell apart in the depth buffer. */
+  readonly camera = new THREE.PerspectiveCamera(65, 1, 0.12, 1500);
   readonly mats: Materials;
   readonly post: Post;
   readonly noise: THREE.Texture;
