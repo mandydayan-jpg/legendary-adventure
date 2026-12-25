@@ -27,6 +27,7 @@ import { DoorView } from './render/doors.ts';
 import { Effects } from './render/effects.ts';
 import type { Engine } from './render/engine.ts';
 import { wire } from './render/lamps.ts';
+import { OwnArms } from './render/own.ts';
 import type { ViewModel } from './render/viewmodel.ts';
 import { Seat } from './seat.ts';
 import { FIRST } from './ride.ts';
@@ -149,6 +150,8 @@ export class Play {
   /** What the jump key would climb right now, and how often the player has done it: after a few times the hint stays away. */
   private wall: Climb | null = null;
   private climbs = 0;
+  /** The own arms where they stand in the world: on a wall, on the door of a vehicle. */
+  private own: OwnArms | null = null;
   private climber: Climber | null = null;
   /** The climb in this picture, its time one step ago and now. */
   private readonly over: { p: Climb | null; a: number; b: number } = { p: null, a: 0, b: 0 };
@@ -195,7 +198,10 @@ export class Play {
     this.e.cars = p.cars.list;
     this.e.scene.add(this.doors.group);
     this.e.shadows.scene.add(this.doors.shadows);
-    void p.store.arms().then((set) => (this.climber = new Climber(this.e, set, p.view.u.uProbe)));
+    void p.store.arms().then((set) => {
+      this.own = this.seat.own = new OwnArms(this.e, set, p.view.u.uProbe);
+      this.climber = new Climber(this.own);
+    });
     const button = (icon: keyof typeof ICON, label: string, run: () => void): HTMLElement => h('button', { type: 'button', 'aria-label': label, onclick: run }, svg(ICON[icon]));
     root.append(this.thumbs.root, this.helm.root, h('div.corner', {}, button('menu', 'תפריט', () => this.act('menu')), button('status', 'סטטוס והתקדמות', () => this.act('status')), button('full', 'מסך מלא', () => fullscreen())), this.pane);
     this.menu = new Menu(root, s, { changed: () => this.changed(), go: (to) => this.go(to), enter: () => this.enter(), aim: (on) => (this.wantAim = on), reset: () => this.reset(), quality: () => this.reload(), hear: () => this.sound.sample() }, this.status.root);
@@ -394,6 +400,7 @@ export class Play {
     const { cars, village: { fleet } } = this.p;
     cars.follow(fleet.list, k);
     this.e.lamps.car = wire(fleet.list, cars.list, this.e.camera.position, dt);
+    this.own?.hide();
     this.seat.update(running ? dt : 0, k, this.jolt);
     if (this.seat.phase === 'walk') this.walk(dt);
     else this.sit(dt);

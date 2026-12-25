@@ -125,7 +125,7 @@ class Problem:
         s = SPEC[name]
         self.q, self.side = s[side], side
         self.h = Hand(arm or Arm())
-        self.F = Field(*weapon(s['parts'], side == 'R'), *self.q['box'], cache=f"{CACHE}/{name}_{side}.npz")
+        self.F = self.field(name, s)
         # Hollows where no finger goes in, for example the windows of a handguard.
         for kind, *a in self.q.get('solid', ()):
             getattr(self.F, kind)(*a)
@@ -150,6 +150,10 @@ class Problem:
         self.turns = self.q.get('turns')
         self.lengths = self.h.arm
         self.table = None
+
+    def field(self, name, s):
+        """Distance to what the hand holds. handles.py puts a door in its place."""
+        return Field(*weapon(s['parts'], self.side == 'R'), *self.q['box'], cache=f"{CACHE}/{name}_{self.side}.npz")
 
     def start(self, p):
         """p: turns about hand axis, thumb side and palm in degrees, shift in millimetres."""

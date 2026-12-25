@@ -14,9 +14,11 @@ import { plan } from './render/dials.ts';
 import type { BodySet } from './render/driver.ts';
 import { Driver, driverEye, loadBody } from './render/driver.ts';
 import type { Engine } from './render/engine.ts';
+import { OuterArm } from './render/handles.ts';
+import type { OwnArms } from './render/own.ts';
 import { FULL_LOCK } from './render/steering.ts';
 import type { Look, Phase } from './ride.ts';
-import { doorAt, eyeAt, FIRST, handsAt, LAST, lookAt, seatAt } from './ride.ts';
+import { doorAt, eyeAt, FIRST, HANDS, LAST, leanAt, lookAt, seatAt, wayAt } from './ride.ts';
 
 const RAD = Math.PI / 180;
 /** How far a sitting driver can look round. */
@@ -42,6 +44,9 @@ export class Seat {
   cab: Cockpit | null = null;
   /** Why the last cabin could not be loaded. */
   problem = '';
+  /** Arms that stand in the world, once they are loaded: the left one opens the door from outside. */
+  own: OwnArms | null = null;
+  private outer: OuterArm | null = null;
   private driver: Driver | null = null;
   private readonly e: Engine;
   private readonly g: Game;
@@ -115,6 +120,7 @@ export class Seat {
       this.car = car;
       this.cab = cab;
       this.driver = driver;
+      this.outer = new OuterArm(arms.rigs.L, car.model.meta.door.hinge);
       cab.visible = true;
       car.simple = false;
     } catch (err) {
@@ -242,9 +248,15 @@ export class Seat {
     this.dome += ((phase === 'walk' ? 0 : open) - this.dome) * (1 - Math.exp(-dt * (open > this.dome ? 14 : 2.2)));
     cab.dome = this.dome;
     const share = seatAt(phase, t);
-    const hands = handsAt(phase, t);
     driver.visible = share > 0.8;
-    driver.reach = hands;
+    const body = driver.pose;
+    body.lean = leanAt(phase, t);
+    body.left = HANDS.left(phase, t);
+    body.right = HANDS.right(phase, t);
+    body.lever = HANDS.lever(phase, t);
+    // With both hands on the wheel the door does not matter.
+    body.open = body.left < 1 ? car.open : 0;
+    body.shift.set(0, 0, 0);
     if (phase === 'walk') return;
 
     const cam = e.camera;
@@ -275,11 +287,12 @@ export class Seat {
       else V.copy(this.inside);
       OUT.set(x, y + eyeHeight(0), z).applyMatrix4(M.copy(car.group.matrixWorld).invert());
       eyeAt(phase, t, OUT, V, P);
+      // The body settles together with the head, so nobody sits there before he has arrived. Turns of the head do not move it.
+      driverEye(cab.meta, 0, FIRST, V);
+      wayAt(phase, t, OUT, V, body.shift).sub(V).clampLength(0, 0.4);
+      const hold = HANDS.outer(phase, t);
+      if (this.own && this.outer && hold > 0.01) this.own.show('L', this.outer.solve(car.open, hold, P, L.yaw - look.yaw, L.pitch - look.pitch).rows, car.group.matrixWorld);
     }
-    // The body settles together with the head, so nobody sits there before he has arrived.
-    driverEye(cab.meta, 0, FIRST, V);
-    driver.group.position.set(0, 0, 0);
-    if (phase !== 'seat' && hands <= 0) driver.group.position.copy(P).sub(V).clampLength(0, 0.4);
     P.add(head.at);
     P.y += (Math.sin(s * 71) * 0.0011 + Math.sin(s * 43 + 1) * 0.0016) * shake;
     P.x += Math.sin(s * 57 + 2) * 0.0009 * shake;

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import steering from '../../../data/steering.json' with { type: 'json' };
+import { torso as bend } from '../ride.ts';
 import type { ArmPose, Side } from './arms.ts';
 import type { ArmSet } from './armoury.ts';
 import { gearTextures } from './armoury.ts';
@@ -7,10 +8,11 @@ import type { Loader, Pack } from './assets.ts';
 import type { Cockpit } from './cockpit.ts';
 import { FRONT } from './cockpit.ts';
 import type { Engine } from './engine.ts';
+import { HandleHand } from './handles.ts';
 import type { GearTextures } from './materials.ts';
 import { OwnShadow } from './shadows.ts';
-import type { WheelMeta } from './steering.ts';
-import { WheelArms } from './steering.ts';
+import type { Start, WheelAxes, WheelMeta } from './steering.ts';
+import { basis, WheelArms } from './steering.ts';
 
 export interface BodyMeta {
   c: [number, number, number];
@@ -33,17 +35,21 @@ export function bodyGeometry(p: Pack<BodyMeta>): THREE.BufferGeometry {
   const src = p.a.p!;
   const pos = new Float32Array(verts * 3);
   const joint = new Uint8Array(verts * 4);
+  const weight = new Uint8Array(p.a.w!);
   for (let i = 0; i < verts; i++) {
     for (let j = 0; j < 3; j++) pos[i * 3 + j] = c[j]! + (s * src[i * 4 + j]!) / 32767;
-    joint[i * 4 + 1] = 1;
-    joint[i * 4 + 2] = 2;
+    joint.set([0, 1, 2, TORSO], i * 4);
+    // Everything above the hips leans with the torso, the lap and the legs stay where they are. The spine bends over the height of the belly.
+    const up = THREE.MathUtils.smoothstep(pos[i * 3 + 1]!, SPINE.low, SPINE.high) * THREE.MathUtils.smoothstep(pos[i * 3 + 2]!, SPINE.lap, SPINE.back);
+    weight[i * 4 + 3] = Math.round(weight[i * 4]! * up);
+    weight[i * 4]! -= weight[i * 4 + 3]!;
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.BufferAttribute(p.a.n!, 4, true));
   g.setAttribute('uv', new THREE.BufferAttribute(p.a.u!, 2, true));
   g.setAttribute('aJoint', new THREE.BufferAttribute(joint, 4));
-  g.setAttribute('aWeight', new THREE.BufferAttribute(p.a.w!, 4, true));
+  g.setAttribute('aWeight', new THREE.BufferAttribute(weight, 4, true));
   const light = new THREE.InterleavedBuffer(p.a.l!, 8);
   g.setAttribute('aIn0', new THREE.InterleavedBufferAttribute(light, 4, 0, true));
   g.setAttribute('aIn1', new THREE.InterleavedBufferAttribute(light, 4, 4, true));
@@ -56,9 +62,15 @@ export async function loadBody(e: Engine, load: Loader): Promise<BodySet> {
   return { geometry: bodyGeometry(p), tex, meta: p.meta };
 }
 
-/** Moves the shoulders of the shirt along with the upper arms: one bone that stays, one for each arm. */
+/** Bones of the body: legs and seat, both upper arms, everything above the hips. */
+const BONES = 4;
+const TORSO = 3;
+/** Heights between which the spine bends, and how far in front of the belly the legs begin, metres in the axes of the vehicle. */
+const SPINE = { low: 0.88, high: 1.16, lap: -0.21, back: -0.13 } as const;
+
+/** Moves the shoulders of the shirt along with the upper arms, and the shirt with the leaning back. */
 export class Shoulders {
-  readonly rows = new Float32Array(36);
+  readonly rows = new Float32Array(BONES * 12);
   private readonly back: Readonly<Record<Side, THREE.Matrix4>>;
   constructor(meta: BodyMeta, wheel: WheelMeta) {
     const m = new THREE.Matrix4().set(...([...meta.arm, 0, 0, 0, 1] as Parameters<THREE.Matrix4['set']>));
@@ -66,17 +78,24 @@ export class Shoulders {
     const flip = new THREE.Matrix4().makeScale(-1, 1, 1);
     const r = new THREE.Matrix4().makeTranslation(2 * wheel.hub[0], 0, 0).multiply(flip).multiply(m).multiply(flip);
     this.back = { L: m.clone().invert(), R: r.invert() };
-    this.rows.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]);
+    this.place(new THREE.Matrix4(), new THREE.Matrix4());
+  }
+  private put(bone: number, m: THREE.Matrix4): void {
+    const e = m.elements;
+    for (let row = 0; row < 3; row++) for (let col = 0; col < 4; col++) this.rows[bone * 12 + row * 4 + col] = e[col * 4 + row]!;
+  }
+  /** Where the lap and the torso are, against the upright driver on his seat. */
+  place(seat: THREE.Matrix4, torso: THREE.Matrix4): void {
+    this.put(0, seat);
+    this.put(TORSO, torso);
   }
   /** Way of the upper arm from where the shoulder was sewn. */
   moved(side: Side, pose: ArmPose, out: THREE.Matrix4): THREE.Matrix4 {
     return out.compose(pose.t[0]!, pose.q[0]!, ONE).multiply(this.back[side]);
   }
   follow(poses: Readonly<Record<Side, { pose: ArmPose }>>): void {
-    for (const [side, bone] of [['L', 1], ['R', 2]] as const) {
-      const e = this.moved(side, poses[side].pose, M4).elements;
-      for (let row = 0; row < 3; row++) for (let col = 0; col < 4; col++) this.rows[bone * 12 + row * 4 + col] = e[col * 4 + row]!;
-    }
+    this.put(1, this.moved('L', poses.L.pose, M4));
+    this.put(2, this.moved('R', poses.R.pose, M4));
   }
 }
 const ONE = new THREE.Vector3(1, 1, 1);
@@ -93,32 +112,82 @@ export function driverEye(m: { look: readonly number[]; neck: readonly number[] 
 }
 const TURN = new THREE.Euler();
 
-/** The driver as he sees himself: gloves and sleeves on the steering wheel, chest, shoulders, legs and boots on the seat, lit through the windows.
- * Where the arms are is worked out in steering.ts. Seen from outside there is nobody in the vehicle yet, a head and a helmet are not implemented. */
-export class Driver {
+/** Left hand of someone who has just come in and still has it outside beside the seat: wrist from the eye, fingers and palm, in the axes of the vehicle. */
+const TRAIL = { wrist: [-0.36, -0.5, -0.12], fingers: [-0.45, -0.2, -1], palm: [0.5, -0.85, 0] } as const;
+
+/** Degrees that the elbow goes out while the hand pulls the door. */
+const ELBOW = 55;
+
+/** Arms and body of the driver between the door and the steering wheel. Nothing here draws, the tests run the same code as the game. */
+export class DriverPose {
   readonly arms: WheelArms;
+  /** Way of the whole body from its place on the seat, metres: he settles together with the head. */
+  readonly shift = new THREE.Vector3();
+  /** 1 = leans out to the open door. */
+  lean = 0;
+  /** Hands on the wheel, 0-1. The left one comes from the lever of the door, the right one from the thigh. */
+  left = 1;
+  right = 1;
+  /** Left hand on the lever, 0 = still beside the seat, and how far the door is open, radians. */
+  lever = 0;
+  open = 0;
+  readonly seat = new THREE.Matrix4();
+  readonly torso = new THREE.Matrix4();
+  readonly hand: HandleHand;
+  private readonly trail: Start;
+  private readonly from: Start = { wrist: new THREE.Vector3(), hand: new THREE.Quaternion() };
+
+  constructor(axes: WheelAxes, meta: WheelMeta, rigs: ArmSet['rigs'], hinge: readonly [number, number]) {
+    this.arms = new WheelArms(axes, meta, rigs);
+    this.hand = new HandleHand(rigs.L, 'INNER', hinge);
+    const { d, n } = rigs.L;
+    this.trail = { wrist: new THREE.Vector3(...TRAIL.wrist).add(V.set(...meta.eye)), hand: basis(new THREE.Vector3(...TRAIL.fingers), new THREE.Vector3(...TRAIL.palm)).multiply(basis(d.clone(), n.clone()).invert()) };
+  }
+
+  solve(): void {
+    const { arms, shift, lean, left, right, lever, open, seat, torso, trail, from } = this;
+    seat.makeTranslation(shift);
+    bend(lean, torso).premultiply(seat);
+    arms.body.copy(torso);
+    arms.arms.R.on = right;
+    const a = arms.arms.L;
+    a.on = left;
+    a.from = null;
+    if (left < 1) {
+      from.wrist.copy(trail.wrist).applyMatrix4(torso);
+      from.hand.copy(trail.hand).premultiply(Q.setFromRotationMatrix(torso));
+      a.from = this.hand.solve(open, lever, from);
+    }
+    a.free = ELBOW * lever * (1 - left);
+    arms.solve();
+  }
+}
+
+/** The driver as he sees himself: gloves and sleeves on the steering wheel or on the door, chest, shoulders, legs and boots on the seat, lit through the windows.
+ * Seen from outside there is nobody in the vehicle yet, a head and a helmet are not implemented. */
+export class Driver {
+  readonly pose: DriverPose;
   readonly group = new THREE.Group();
   private readonly cab: Cockpit;
   private readonly shoulders: Shoulders;
   private readonly probe = Array.from({ length: 6 }, () => new THREE.Vector3());
   private readonly side = Array.from({ length: 6 }, () => new THREE.Vector3());
   private readonly materials: THREE.Material[] = [];
-  private turn = Number.NaN;
-  /** 1 = both hands hold the wheel, 0 = they lie on the thighs. */
-  reach = 1;
+  /** Everything the pose depends on, as it was when it was worked out the last time. */
+  private readonly last = new Float64Array(9).fill(Number.NaN);
 
   constructor(e: Engine, cab: Cockpit, set: ArmSet, body: BodySet) {
     this.cab = cab;
-    this.arms = new WheelArms(cab.axes, cab.meta, set.rigs);
+    this.pose = new DriverPose(cab.axes, cab.meta, set.rigs, cab.car.model.meta.door.hinge);
     this.shoulders = new Shoulders(body.meta, cab.meta);
     const inside = cab.shade ? { cabin: cab.shade } : {};
     for (const side of ['L', 'R'] as const) {
       const rig = set.rigs[side];
-      const uBone = { value: this.arms.arms[side].pose.rows };
+      const uBone = { value: this.pose.arms.arms[side].pose.rows };
       this.add(e, set.geometry[side], e.mats.gear(set.tex, { bones: rig.bones, mode: 'PROBE', ...inside }, { uBone, uWeave: set.weave, uProbe: { value: this.probe } }), rig.bones, uBone);
     }
     const uBone = { value: this.shoulders.rows };
-    this.add(e, body.geometry, e.mats.gear(body.tex, { bones: 3, mode: 'SHARES', cloth: body.meta.mm, ...inside }, { uBone, uWeave: set.weave, uSide: { value: this.side }, uEvery: { value: steering.fill } }), 3, uBone);
+    this.add(e, body.geometry, e.mats.gear(body.tex, { bones: BONES, mode: 'SHARES', cloth: body.meta.mm, ...inside }, { uBone, uWeave: set.weave, uSide: { value: this.side }, uEvery: { value: steering.fill } }), BONES, uBone);
     cab.group.add(this.group);
     this.update();
   }
@@ -138,15 +207,19 @@ export class Driver {
     if (this.cab.shade) this.group.add(shade);
   }
 
-  /** Puts the hands on the wheel as it stands now. Call it before the engine draws. */
+  /** Puts body and hands where they are now. Call it before the engine draws. */
   update(): void {
     this.light();
-    const turn = this.cab.axes.wheel.rotation.z;
-    if (turn === this.turn && this.arms.reach === this.reach) return;
-    this.turn = turn;
-    this.arms.reach = this.reach;
-    this.arms.solve();
-    this.shoulders.follow(this.arms.arms);
+    const { pose: p, last } = this;
+    let same = true;
+    [this.cab.axes.wheel.rotation.z, p.shift.x, p.shift.y, p.shift.z, p.lean, p.left, p.right, p.lever, p.open].forEach((v, i) => {
+      same &&= last[i] === v;
+      last[i] = v;
+    });
+    if (same) return;
+    p.solve();
+    this.shoulders.place(p.seat, p.torso);
+    this.shoulders.follow(p.arms.arms);
     this.cab.touch();
   }
 
@@ -191,5 +264,7 @@ export class Driver {
     for (const m of this.materials) m.dispose();
   }
 }
+const V = new THREE.Vector3();
+const Q = new THREE.Quaternion();
 const R3 = new THREE.Matrix3();
 const IN = Array.from({ length: 6 }, () => new THREE.Vector3());

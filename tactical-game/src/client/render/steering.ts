@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import steering from '../../../data/steering.json' with { type: 'json' };
 import type { ArmRig, Side } from './arms.ts';
 import { ArmPose, Grip } from './arms.ts';
-import { reachOf, swingTo } from './ik.ts';
+import { REACH, reachOf, swingTo } from './ik.ts';
 
 /** Steering wheel on its column and the arms that follow it. Nothing here draws, the tests run the same code as the game. */
 
@@ -69,16 +69,31 @@ export const WAY = {
   turn: 1, close: 0.85,
   /** Curl of the fingers before they close, as a share of the hold. */
   curl: 0.12,
+  /** Share of the way until fingers that held something else have let go of it. */
+  free: 0.3,
 };
 
+/** Where a hand is before it goes to the wheel, in the axes of the vehicle. */
+export interface Start {
+  wrist: THREE.Vector3;
+  hand: THREE.Quaternion;
+  /** Fingers that hold something let go of it first. */
+  joints?: THREE.Quaternion[];
+}
 export interface WheelArm {
   pose: ArmPose;
   /** The hold seen from its anchor on the rim. */
   held: Grip;
   /** The same in the axes of the vehicle. */
   now: Grip;
-  /** The hand on the thigh, in the axes of the vehicle. */
-  lap: { wrist: THREE.Vector3; hand: THREE.Quaternion };
+  /** The hand on the thigh of the upright driver. */
+  lap: Start;
+  /** Something else that the hand holds before, for example the lever of the door. */
+  from: Start | null;
+  /** 1 = the hand holds the wheel, 0 = it is still where it starts. */
+  on: number;
+  /** Degrees that the elbow may go out from its pole target while the hand holds something else. */
+  free: number;
   shoulder: THREE.Vector3;
   /** The elbow always points to this place. */
   pole: THREE.Vector3;
@@ -92,8 +107,8 @@ export interface WheelArm {
  */
 export class WheelArms {
   readonly arms: Readonly<Record<Side, WheelArm>>;
-  /** 1 = both hands hold the wheel, 0 = they lie on the thighs, in between they are on their way. */
-  reach = 1;
+  /** Moves shoulders, elbows and thighs of the upright driver along with his body. */
+  readonly body = new THREE.Matrix4();
   private readonly axes: WheelAxes;
 
   constructor(axes: WheelAxes, meta: WheelMeta, rigs: Readonly<Record<Side, ArmRig>>) {
@@ -110,9 +125,14 @@ export class WheelArms {
       now.copy(held);
       const k = side === 'R' ? -1 : 1;
       const lap = { wrist: at(WAY.wrist), hand: basis(new THREE.Vector3(WAY.fingers[0]! * k, WAY.fingers[1], WAY.fingers[2]), new THREE.Vector3(WAY.palm[0]! * k, WAY.palm[1], WAY.palm[2])).multiply(basis(rig.d.clone(), rig.n.clone()).invert()) };
-      return { pose: new ArmPose(rig), held, now, lap, shoulder: at(steering.shoulder), pole: at(steering.pole), reach: reachOf(rig.upper, rig.fore, steering.bend) };
+      return { pose: new ArmPose(rig), held, now, lap, from: null, on: 1, free: 0, shoulder: at(steering.shoulder), pole: at(steering.pole), reach: reachOf(rig.upper, rig.fore, steering.bend) };
     };
     this.arms = { L: make('L'), R: make('R') };
+  }
+
+  /** Both hands at once: 1 = they hold the wheel, 0 = they lie on the thighs, in between they are on their way. */
+  set reach(k: number) {
+    this.arms.L.on = this.arms.R.on = k;
   }
 
   /** Puts both arms on the wheel as it stands now. */
@@ -129,24 +149,35 @@ export class WheelArms {
       a.now.wrist.copy(a.held.wrist).applyQuaternion(Q).add(V.setFromMatrixPosition(M));
       a.now.hand.copy(Q).multiply(a.held.hand);
       a.now.joints.forEach((q, i) => q.copy(a.held.joints[i]!));
-      if (this.reach < 1) this.approach(a);
-      const swing = swingTo(a.shoulder, a.now.wrist, a.pole, side === 'L');
-      a.pose.solve(a.now, a.shoulder, swing, [swing, swing], a.reach);
+      if (a.on < 1) this.approach(a);
+      S.copy(a.shoulder).applyMatrix4(this.body);
+      const swing = swingTo(S, a.now.wrist, V.copy(a.pole).applyMatrix4(this.body), side === 'L');
+      // An arm that reaches for something else may get straighter than one that steers.
+      a.pose.solve(a.now, S, swing, [swing, swing + a.free], a.from ? a.reach + (REACH - a.reach) * (1 - a.on) : a.reach);
     }
   }
 
-  /** Moves a hand back from its hold towards the thigh. M is still the place of its anchor. */
+  /** Moves a hand back from its hold towards where it starts. M is still the place of its anchor. */
   private approach(a: WheelArm): void {
-    const k = this.reach;
+    const k = a.on;
     const q = 1 - k;
+    if (!a.from) {
+      LAP.wrist.copy(a.lap.wrist).applyMatrix4(this.body);
+      LAP.hand.copy(a.lap.hand).premultiply(P.setFromRotationMatrix(this.body));
+    }
+    const from = a.from ?? LAP;
     const { wrist, hand, joints } = a.now;
     const e = M.elements;
     V.set(e[0]! * WAY.out + e[8]! * WAY.back, e[1]! * WAY.out + e[9]! * WAY.back, e[2]! * WAY.out + e[10]! * WAY.back).add(wrist);
-    wrist.multiplyScalar(k * k).addScaledVector(V, 2 * q * k).addScaledVector(a.lap.wrist, q * q);
+    wrist.multiplyScalar(k * k).addScaledVector(V, 2 * q * k).addScaledVector(from.wrist, q * q);
     // slerpQuaternions overwrites its own quaternion first, so the hold is the start and the way is counted from the other end.
-    hand.slerp(a.lap.hand, 1 - Math.min(1, k * WAY.turn));
+    hand.slerp(from.hand, 1 - Math.min(1, k * WAY.turn));
     const f = WAY.curl + (1 - WAY.curl) * THREE.MathUtils.smoothstep(k, WAY.close, 1);
-    for (const j of joints) j.slerp(OPEN, 1 - f);
+    const loose = from.joints ? 1 - THREE.MathUtils.smoothstep(k, 0, WAY.free) : 0;
+    joints.forEach((j, i) => {
+      j.slerp(OPEN, 1 - f);
+      if (loose > 0) j.slerp(from.joints![i]!, loose);
+    });
   }
 }
 /** Turn that has x along the fingers and z out of the palm. */
@@ -155,6 +186,8 @@ export function basis(fingers: THREE.Vector3, palm: THREE.Vector3): THREE.Quater
   const z = palm.addScaledVector(x, -palm.dot(x)).normalize();
   return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, new THREE.Vector3().crossVectors(z, x), z));
 }
+const LAP: Start = { wrist: new THREE.Vector3(), hand: new THREE.Quaternion() };
+const S = new THREE.Vector3();
 const OPEN = new THREE.Quaternion();
 const ALONG = new THREE.Vector3(0, 1, 0);
 const M = new THREE.Matrix4();

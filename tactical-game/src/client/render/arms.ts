@@ -24,6 +24,12 @@ export interface ArmsMeta {
   rig: RigMeta;
 }
 export type Side = 'R' | 'L';
+/** A worked out hold: wrist, turn of the hand and of the finger joints that differ from the resting hand. */
+export interface HoldData {
+  wrist: readonly number[];
+  hand: readonly number[];
+  bones: Readonly<Record<string, readonly number[]>>;
+}
 
 /** A hand on a weapon: wrist and turn of the hand in the space of the weapon, turns of the finger joints about their own heads. */
 export class Grip {
@@ -45,8 +51,9 @@ export class Grip {
   }
 }
 
-const UPPER = 0;
-const FORE = 1;
+/** Bones of the upper arm and of the forearm, the first two of every arm. */
+export const UPPER = 0;
+export const FORE = 1;
 const TWIST = 2;
 const HAND = 3;
 const FIRST_FINGER = 4;
@@ -92,12 +99,15 @@ export class ArmRig {
   }
 
   grip(weapon: string): Grip {
-    const src = (grips as unknown as Record<string, Partial<Record<Side, { wrist: V3; hand: number[]; bones: Record<string, number[]> }>>>)[weapon]?.[this.side];
+    const src = (grips as unknown as Record<string, Partial<Record<Side, HoldData>>>)[weapon]?.[this.side];
     if (!src) throw new Error(`no ${this.side} hand for ${weapon}`);
+    return this.gripOf(src);
+  }
+  gripOf(src: HoldData): Grip {
     const g = new Grip(this.bones);
-    g.wrist.fromArray(src.wrist);
-    g.hand.fromArray(src.hand).normalize();
-    this.names.forEach((n, i) => src.bones[n] && g.joints[i]!.fromArray(src.bones[n]).normalize());
+    g.wrist.fromArray([...src.wrist]);
+    g.hand.fromArray([...src.hand]).normalize();
+    this.names.forEach((n, i) => src.bones[n] && g.joints[i]!.fromArray([...src.bones[n]]).normalize());
     return g;
   }
 

@@ -41,6 +41,7 @@ function free(t: Float32Array, p: THREE.Vector3): number {
   return best;
 }
 const seat = driverEye(cabin.meta, 0, 0, new THREE.Vector3());
+const UP = new THREE.Vector3(0, 1, 0);
 /** Corner of the near plane at 66 degrees and 16:9, metres from the eye. */
 const CORNER = 0.035 * Math.hypot(1, Math.tan(33 * (Math.PI / 180)), (Math.tan(33 * (Math.PI / 180)) * 16) / 9);
 
@@ -61,10 +62,9 @@ describe('way into the vehicle and out of it', () => {
             const d = free(f, p);
             if (d < still) [still, when] = [d, `${phase} ${t.toFixed(2)} s`];
           }
-          // The door turns with everything on it, so the eye is turned back instead.
+          // The door turns to the right about the upward axis with everything on it, so the eye is turned back to the left instead.
           const w = doorAt(phase, t) * car.meta.door.open * (Math.PI / 180);
-          const [x, z] = [p.x - hx, p.z - hz];
-          const q = new THREE.Vector3(hx + x * Math.cos(w) - z * Math.sin(w), p.y, hz + x * Math.sin(w) + z * Math.cos(w));
+          const q = p.clone().sub(new THREE.Vector3(hx, 0, hz)).applyAxisAngle(UP, w).add(new THREE.Vector3(hx, 0, hz));
           for (const f of swing) door = Math.min(door, free(f, q));
         }
       }
