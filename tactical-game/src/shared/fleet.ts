@@ -1,10 +1,13 @@
 import type { Box, CollisionWorld, Solid } from './collision.ts';
 import type { Drive, Ground, Moving, Pedals, Pose } from './drive.ts';
 import { makeDrive, stand, stepDrives, yawOf } from './drive.ts';
+import { FULL_LOCK } from './ride.ts';
 import type { CarBox } from './vehicles.ts';
 import { SHAPES } from './vehicles.ts';
 import type { Vehicle } from './village.ts';
 
+/** Turn that the steering wheel was left in when the vehicle was parked. The first one stands straight. */
+const leftIn = (v: Vehicle): number => (v.id === 0 ? 0 : ((((Math.floor(v.look * 997) * 13) % 44) - 22) / 33) * FULL_LOCK);
 /** Seconds without movement after which a vehicle that nobody drives is left alone. */
 const REST_SEC = 0.6;
 
@@ -35,7 +38,7 @@ export class Fleet {
       this.engine[v.engine] = 1;
     }
     this.parked = vehicles.map((v) => stand(v.kind, v.x, v.z, (v.r * Math.PI) / 2, (x, z) => coll.terrain!.at(x, z)));
-    this.list = vehicles.map((v) => makeDrive(v.id, v.kind, this.parked[v.id]!));
+    this.list = vehicles.map((v) => makeDrive(v.id, v.kind, this.parked[v.id]!, leftIn(v)));
     this.moving = vehicles.map(() => null);
     this.loose = new Uint8Array(vehicles.length);
   }
@@ -43,7 +46,7 @@ export class Fleet {
   /** Every vehicle back where it was parked, with its engine off. */
   reset(): void {
     this.vehicles.forEach((v, i) => {
-      Object.assign(this.list[i]!, makeDrive(v.id, v.kind, this.parked[i]!));
+      Object.assign(this.list[i]!, makeDrive(v.id, v.kind, this.parked[i]!, leftIn(v)));
       for (const s of [v.engine, ...v.body]) this.coll.gone[s] = 0;
       for (const s of this.moving[i] ?? []) s.on = false;
       this.loose[i] = 0;

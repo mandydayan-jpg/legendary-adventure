@@ -5,13 +5,15 @@ import { CHARGE, GRENADES, kitOf, ROLES, SHELLS, SIGHTS, WEAPONS } from '../shar
 import type { Climb } from '../shared/climb.ts';
 import { climbAt, posture } from '../shared/climb.ts';
 import type { Input } from '../shared/core.ts';
-import { BTN, CMD, DT, eyeHeight, idleInput, spreadOf, wayOver } from '../shared/core.ts';
-import type { DoorHint, Fighter, GameEvent } from '../shared/game.ts';
+import { BTN, CMD, DT, idleInput, spreadOf, wayOver } from '../shared/core.ts';
+import { speedOf } from '../shared/drive.ts';
+import type { DoorHint, Fighter, GameEvent, RideHint } from '../shared/game.ts';
 import { Game } from '../shared/game.ts';
 import { clamp, lerp } from '../shared/math.ts';
 import { FIRING_LINE, START } from '../shared/outskirts.ts';
+import { EXIT } from '../shared/ride.ts';
 import { BURN_SEC, ENGINE_HITS_TO_BURN, STAGE, STAGE_NAMES } from '../shared/vehicles.ts';
-import type { Vehicle, Village } from '../shared/village.ts';
+import type { Village } from '../shared/village.ts';
 import type { Action, Controls } from './input.ts';
 import type { Armoury } from './render/armoury.ts';
 import type { Loader } from './render/assets.ts';
@@ -20,7 +22,7 @@ import { Climber } from './render/climber.ts';
 import { DoorView } from './render/doors.ts';
 import type { Engine } from './render/engine.ts';
 import type { ViewModel } from './render/viewmodel.ts';
-import { FIRST, Seat } from './seat.ts';
+import { Seat } from './seat.ts';
 import type { Settings } from './settings.ts';
 import { saveSettings } from './settings.ts';
 import { flag, h, svg } from './ui/dom.ts';
@@ -120,10 +122,6 @@ export class Play {
   private changing = false;
   private stow = 0;
 
-  private used = false;
-  /** This press of the action key was for a vehicle: the rules must not see it any more until it is let go. */
-  private spent = false;
-  private turn = 0;
   private readonly doors: DoorView;
   private door: DoorHint | null = null;
   /** What the jump key would climb right now, and how often the player has done it: after a few times the hint stays away. */
@@ -135,9 +133,12 @@ export class Play {
   private readonly pose = posture();
   /** Share of the climb that is done, 0-1. */
   private done = 0;
-  private near: { v: Vehicle; free: boolean } | null = null;
-  private landing: { x: number; y: number; z: number; yaw: number } | null = null;
-  private sat = 0;
+  /** Vehicle that the player could get into right now. */
+  private near: RideHint | null = null;
+  /** How often the player has got into a vehicle: after a few times the hints stay away. */
+  private rides = 0;
+  /** Wider view at speed, degrees. */
+  private rush = 0;
   private hitCar = -1;
 
   private ms = 16.7;
@@ -165,7 +166,7 @@ export class Play {
     this.me = this.game.addBlue(s.role, 'אני', START.x, START.z, START.yaw);
     this.game.equip(this.me, kitOf(s.role, s.sights[s.role]), s.role);
     this.game.events = [];
-    this.seat = new Seat(this.e, village, this.game, p.cars.list, p.carFiles, p.store);
+    this.seat = new Seat(this.e, this.game, this.me, this.c, p.cars, p.carFiles, p.store);
     this.hud = new Hud(root);
     this.doors = new DoorView(this.e, village.doors.list);
     this.e.scene.add(this.doors.group);
@@ -258,7 +259,7 @@ export class Play {
       return;
     }
     // The hands are busy inside of a vehicle.
-    if (this.seat.phase !== 'walk' || !me.alive) return;
+    if (me.ride || !me.alive) return;
     if (a.startsWith('role')) this.take(ROLES[Number(a.slice(4)) - 1]!.id);
     else if (a === 'sight') this.nextSight();
     else if (a === 'nade') {
@@ -295,9 +296,8 @@ export class Play {
   }
   private go(to: Place): void {
     const [x, z, deg] = PLACE_AT[to];
-    this.seat.leave();
-    this.sitting(false);
     this.game.place(this.me, x, z, deg * RAD);
+    this.seat.leave();
     this.arrive(deg * RAD);
     this.walk(DT);
     this.e.warm(x, z);
@@ -306,10 +306,9 @@ export class Play {
   /** The village as it was at the beginning: doors closed, breaches, glass, vehicles and targets whole. */
   private reset(): void {
     const { x, z } = this.me.core;
-    const seated = this.seat.phase !== 'walk';
-    this.seat.leave();
-    this.sitting(false);
+    const seated = this.me.ride !== null;
     this.game.restore();
+    this.seat.leave();
     for (const b of this.p.village.breaches) this.e.setPanel(b.id, true);
     // Someone who stands in a doorway or in a vehicle is put back at the beginning.
     const at = this.game.floor(x, z);
@@ -329,6 +328,7 @@ export class Play {
     this.adsBefore = core.ads;
     this.over.p = core.climb;
     this.over.a = this.over.b = core.climbT;
+    this.seat.keep();
   }
 
   // ---------------------------------------------------------------- one picture
@@ -350,20 +350,18 @@ export class Play {
         this.tick(this.spare < DT ? this.spare / DT : 1);
       }
     }
-    this.wetness(dt);
+    // The rules stand still behind the menu, but rain that is chosen there wets the streets at once.
+    if (!running) this.game.soak(dt);
+    this.e.wet = this.game.wet;
     this.weapon(dt);
-    if (this.seat.phase === 'seat') Seat.limit(this.c);
-    const phase = this.seat.update(running ? dt : 0, this.turn, this.c.yaw, this.c.pitch);
-    if (phase === 'seat') {
-      this.c.yaw = 0;
-      this.c.pitch = FIRST;
-      this.sat = 0;
-    } else if (phase === 'walk') this.out();
+    const k = this.spare / DT;
+    this.p.cars.follow(this.p.village.fleet.list, k);
+    this.seat.update(running ? dt : 0, k, this.jolt);
     if (this.seat.phase === 'walk') this.walk(dt);
     else this.sit(dt);
     this.hands(dt);
     this.damage();
-    this.doors.update(this.e.camera.position, this.spare / DT);
+    this.doors.update(this.e.camera.position, k);
     this.p.cars.update();
     this.seat.draw(dt);
     this.e.render(dt);
@@ -383,50 +381,42 @@ export class Play {
   private tick(share: number): void {
     const { game: g, me, seat, c, jolt } = this;
     this.keep();
-    let i: Input = c.sample();
-    i.yaw += jolt.yaw;
-    i.pitch += jolt.pitch;
+    const i: Input = c.sample();
     i.share = share;
-    // Nothing is fired or aimed while the hands change the weapon or the sight.
-    if (this.stow > 0.1) i.b &= ~(BTN.FIRE | BTN.ADS);
-    const use = (i.b & BTN.USE) !== 0;
-    const pressed = use && !this.used;
-    this.used = use;
-    if (!use) this.spent = false;
-    this.turn = 0;
     this.near = this.door = this.wall = null;
-    if (seat.phase === 'walk') {
+    if (me.ride) Object.assign(i, seat.heading());
+    else {
       const { core } = me;
+      i.yaw += jolt.yaw;
+      i.pitch += jolt.pitch;
+      // Nothing is fired or aimed while the hands change the weapon or the sight.
+      if (this.stow > 0.1) i.b &= ~(BTN.FIRE | BTN.ADS);
       const free = me.alive && !core.air && !core.climb;
       // One key for everything: a door in reach comes first, then a place for a charge, then a vehicle.
       this.door = g.doorHint(me);
-      if (free && !this.door && !g.useHint(me)?.can) this.near = seat.door(core.x, core.z, i.yaw);
-      if (this.near && pressed) {
-        this.spent = true;
-        this.getIn(this.near);
+      if (free && !this.door && !g.useHint(me)?.can) this.near = g.rideHint(me);
+      if (this.near && !this.near.why && !seat.ready(this.near.vehicle)) {
+        // The cabin is still on its way from the server. A key that is held down opens the door as soon as it is there.
+        void seat.prepare(this.near.vehicle);
+        if (i.b & BTN.USE) this.hud.say(seat.problem || 'הדלת נפתחת, עוד רגע');
+        i.b &= ~BTN.USE;
       }
       if (free && !this.door && !this.near && core.climbRest <= 0) this.wall = wayOver(core, i, Game.mods(me), WEAPONS[me.kit.weapon].weightKg, g.coll);
       if (g.tick % 15 === 0) this.approach();
-    } else {
-      this.turn = -i.mx;
-      if (seat.phase === 'seat') {
-        if (i.mz && this.sat > 1) this.hud.say('[NOT IMPLEMENTED] נהיגה: ההגה מסתובב, הרכב עומד', 1.2);
-        if (pressed) {
-          this.spent = true;
-          this.getOut();
-        }
-      }
+      seat.walked.set(core.vx, 0, core.vz);
     }
-    if (this.spent) i.b &= ~BTN.USE;
-    if (seat.phase !== 'walk') i = idleInput(me.yaw);
+    const { ride } = me;
+    const phase = ride?.phase;
     g.events = [];
     g.step((f) => (f === me ? i : idleInput(f.yaw)));
+    seat.after();
+    if (me.ride?.phase !== phase) {
+      // Another frame of reference for the view is no movement of it.
+      this.lastYaw = c.yaw;
+      this.lastPitch = c.pitch;
+    }
     this.climbed();
     for (const q of g.events) this.on(q);
-    if (!me.alive && seat.phase !== 'walk') {
-      seat.leave();
-      this.sitting(false);
-    }
   }
   /** Times of the climb for the pictures of this step: one that has begun starts at its beginning, one that is over runs to its end. */
   private climbed(): void {
@@ -447,42 +437,28 @@ export class Play {
   /** The cabin of a vehicle is built when someone comes close to it. */
   private approach(): void {
     const { x, z } = this.me.core;
-    let best: Vehicle | null = null;
+    let best = -1;
     let bestD = 9;
-    for (const v of this.p.village.vehicles) {
-      const d = Math.hypot(v.x - x, v.z - z);
-      if (d < bestD && this.game.vehicles[v.id]!.stage < STAGE.FIRE) {
-        best = v;
+    for (const { id, at } of this.p.village.fleet.list) {
+      const d = Math.hypot(at.x - x, at.z - z);
+      if (d < bestD && this.game.vehicles[id]!.stage < STAGE.FIRE) {
+        best = id;
         bestD = d;
       }
     }
-    if (best) void this.seat.prepare(best.id);
+    if (best >= 0) void this.seat.prepare(best);
   }
-  private getIn({ v, free }: { v: Vehicle; free: boolean }): void {
-    if (this.game.vehicles[v.id]!.stage >= STAGE.FIRE) this.hud.say('הרכב בוער, אי אפשר להיכנס');
-    else if (!free) this.hud.say('אין מקום לפתוח את הדלת');
-    else if (this.seat.enter(v)) this.sitting(true);
-    else this.hud.say(this.seat.problem || 'הדלת נפתחת, עוד רגע');
-  }
-  private getOut(): void {
-    this.landing = this.seat.exit(eyeHeight(0));
-    if (!this.landing) this.hud.say('אין מקום לצאת, הדלת חסומה');
-  }
-  /** Both feet are back on the ground. */
-  private out(): void {
-    const q = this.landing;
-    if (q) {
+  /** What happens on the way in and out, as far as the player feels or reads it. */
+  private rode(act: Extract<GameEvent, { t: 'ride' }>['act']): void {
+    const { seat, hud } = this;
+    if (act === 'BEGIN') {
+      this.rides++;
       this.c.crouch = false;
-      this.me.core.crouch = 0;
-      this.game.place(this.me, q.x, q.z, q.yaw, q.y);
-      this.arrive(q.yaw);
-    }
-    this.landing = null;
-    this.sitting(false);
-  }
-  private sitting(on: boolean): void {
-    this.p.root.classList.toggle('seated', on);
-    this.sat = 0;
+      this.c.aimToggle = false;
+    } else if (act === 'SIT') seat.jolt(0.05, -0.3, 0);
+    else if (act === 'GROUND') seat.jolt(-0.1, -0.34, 0);
+    else if (act === 'STUCK') hud.say('אין מקום לצאת, הדלת חסומה', 2.4);
+    else if (act === 'ESCAPE') hud.say('יצאת מהצד השני, הדלת חסומה', 2.4);
   }
   /** Paint and glass of vehicles that burn. */
   private damage(): void {
@@ -530,9 +506,10 @@ export class Play {
   }
 
   private sit(dt: number): void {
-    this.sat += dt;
     const cam = this.e.camera;
-    const wide = cam.aspect >= 1 ? SEAT_FOV : 84;
+    const d = this.seat.drive;
+    this.rush = toward(this.rush, d ? 5 * clamp((Math.abs(speedOf(d)) - 8) / 28, 0, 1) : 0, 2.5, dt);
+    const wide = (cam.aspect >= 1 ? SEAT_FOV : 84) + this.rush;
     cam.fov = lerp(this.hipFov(), wide, this.seat.share);
     this.c.zoom = 1;
     this.shownAds = 0;
@@ -541,11 +518,12 @@ export class Play {
   /** Another weapon or sight is taken while the hands are out of the picture. */
   private weapon(dt: number): void {
     const { view } = this.p;
-    const { phase } = this.seat;
+    const { phase, t } = this.seat;
     // Both hands are needed for a high wall, until the chest is above it.
     const pull = this.over.p?.high === true && this.pose.hands > (this.done < 0.4 ? 0.02 : 0.9);
-    const down = this.wanted !== null || this.changing || !this.me.alive || pull || (phase !== 'walk' && !(phase === 'exit' && this.seat.t > 1.25));
-    this.stow = step(this.stow, down ? 1 : 0, dt / (down ? 0.2 : 0.32));
+    const down = this.wanted !== null || this.changing || !this.me.alive || pull || (phase !== 'walk' && !(phase === 'exit' && t > EXIT.step[1]));
+    // On the way to a vehicle there is time to put it down, on the way over a wall there is none.
+    this.stow = step(this.stow, down ? 1 : 0, dt / (phase === 'enter' ? 0.34 : down ? 0.2 : 0.32));
     if (this.stow < 1 || !this.wanted || this.changing) return;
     const kit = this.wanted;
     this.wanted = null;
@@ -574,11 +552,6 @@ export class Play {
     fx.hurt = me.alive ? clamp(1 - me.hp / 100, 0, 1) : 1;
     fx.flash = me.stun > 0 ? clamp(me.stun / me.stunMax, 0, 1) ** 1.4 : 0;
   }
-  /** Streets get wet within a few seconds of rain and dry slowly. */
-  private wetness(dt: number): void {
-    this.e.wet = toward(this.e.wet, this.e.rain, this.e.rain ? 0.8 : 0.25, dt);
-  }
-
   // ---------------------------------------------------------------- what happened
   private on(q: GameEvent): void {
     const { hud, me, e, game: g } = this;
@@ -631,6 +604,17 @@ export class Play {
         e.flash(q.x, q.y + 0.4, q.z, q.kind === 'STUN' ? [1, 1, 1] : [1, 0.62, 0.3], q.kind === 'STUN' ? 160 : 90, 42, 0.2);
         break;
       }
+      case 'ride':
+        if (q.id === me.id) this.rode(q.act);
+        break;
+      case 'ignition':
+        if (q.state === 'OFF' && me.ride?.vehicle === q.vehicle && me.ride.phase === 'seat') hud.say('המנוע כבה');
+        break;
+      case 'crash': {
+        if (me.ride?.vehicle === q.vehicle) this.shake = Math.max(this.shake, clamp(q.v / 9, 0, 1));
+        if (q.v > 2.5) hud.event(g.time, `התנגשות, רכב ${q.vehicle + 1}: איבד ${(q.v * 3.6).toFixed(0)} קמ"ש`, 'RED');
+        break;
+      }
       case 'engine':
         this.hitCar = q.id;
         if (q.hits === 1 || q.hits % 10 === 0) hud.event(g.time, `מכסה מנוע, רכב ${q.id + 1}: ${q.hits} / ${ENGINE_HITS_TO_BURN}`);
@@ -647,21 +631,33 @@ export class Play {
   // ---------------------------------------------------------------- displays
   private tip(): Tip | null {
     const key = this.s.useKey;
-    if (this.seat.phase === 'seat') return this.sat < 7 ? { key, text: `יציאה מהרכב. ${this.c.touch ? 'הג\'ויסטיק מסובב' : 'A ו-D מסובבים'} את ההגה` } : null;
-    if (this.seat.phase !== 'walk') return null;
     const { door, near, wall, me } = this;
+    if (me.ride) return this.driving(key);
     if (door) return { key, text: door.open ? 'סגירת הדלת' : me.core.crouch ? 'פתיחת הדלת בשקט' : 'פתיחת הדלת' };
-    if (near && this.game.vehicles[near.v.id]!.stage < STAGE.FIRE) return near.free ? { key, text: 'כניסה לרכב' } : { text: 'דלת הנהג חסומה', bad: true };
+    if (near) return near.why ? { text: { ROOM: 'דלת הנהג חסומה', FIRE: 'הרכב בוער, אי אפשר להיכנס', TAKEN: 'מישהו כבר יושב ליד ההגה' }[near.why], bad: true } : { key, text: 'כניסה לרכב' };
     if (wall && this.climbs < 4) return { key: 'רווח', text: `${wall.high ? 'טיפוס על הקיר' : 'מעבר מעל הקיר'}${wall.quiet ? ' בשקט' : ''}` };
     return null;
+  }
+  /** On the way in and out and at the wheel: only what is needed right now. */
+  private driving(key: string): Tip | null {
+    const { phase, t, back, leaving, vehicle } = this.me.ride!;
+    const d = this.p.village.fleet.list[vehicle]!;
+    if (phase !== 'seat') return this.rides > 3 && !back ? null : { key, text: phase === 'enter' ? (back ? 'להמשיך להיכנס' : 'ביטול הכניסה') : back ? 'להמשיך לצאת' : 'ביטול היציאה' };
+    if (this.game.vehicles[vehicle]!.stage >= STAGE.FIRE) return { key, text: 'הרכב בוער, לצאת מיד', bad: true };
+    if (leaving) return { key, text: 'הרכב נעצר ליציאה. לחיצה נוספת מבטלת' };
+    if (d.engine === 'OFF' && t > 1) return { text: this.c.touch ? 'המנוע כבוי. הג\'ויסטיק קדימה מתניע' : 'המנוע כבוי. W מתניע' };
+    if (this.rides < 4 && t < 7) return { text: this.c.touch ? 'הג\'ויסטיק: קדימה גז, אחורה בלם, לצדדים הגה' : 'W גז, S בלם ואחורה, A ו-D הגה, רווח בלם יד' };
+    return Math.abs(speedOf(d)) < 0.6 && t > 1 ? { key, text: 'יציאה מהרכב' } : null;
   }
   private display(dt: number): void {
     const { me, hud, game: g, e, c, thumbs } = this;
     const cam = e.camera;
-    const seated = this.seat.phase !== 'walk';
+    const d = this.seat.drive;
+    const seated = d !== null;
+    flag(this.p.root, 'seated', seated);
     const hint = seated ? null : g.useHint(me);
     const spread = spreadOf(me.core, me.kit, Game.mods(me));
-    const v: HudView = { fov: cam.fov, height: this.p.root.clientHeight, spread, hint, touch: c.touch, use: this.s.useKey, tip: this.tip() };
+    const v: HudView = { fov: cam.fov, height: this.p.root.clientHeight, spread, hint, touch: c.touch, use: this.s.useKey, tip: this.tip(), drive: d && this.seat.share > 0.9 ? { speed: Math.abs(speedOf(d)) * 3.6, gear: d.gear < 0 ? 'R' : d.gear > 0 ? `D${d.gear}` : 'P', hand: d.hand > 0 } : null };
     cam.getWorldDirection(AT);
     hud.update(dt, g, me, v, Math.atan2(-AT.x, -AT.z));
     hud.showStick(c.stick);
@@ -672,7 +668,7 @@ export class Play {
       flag(thumbs.launcher, 'gone', !me.kit.launcher);
       flag(thumbs.use, 'gone', !car && !this.door && !hint?.can);
       thumbs.use.dataset.kind = car ? 'vehicle' : this.door ? 'leaf' : 'charge';
-      flag(thumbs.jump, 'held', this.wall !== null);
+      flag(thumbs.jump, 'held', this.wall !== null || (seated && d.hand > 0));
       flag(thumbs.detonate, 'gone', !g.placed.some((q) => q.by === me.id && q.t < 0));
       flag(thumbs.crouch, 'held', c.crouch);
       flag(thumbs.ads, 'held', c.aimToggle);
@@ -688,7 +684,9 @@ export class Play {
     const { stats, r } = e;
     const n = (v: number): string => Math.round(v).toLocaleString('en-US');
     const car = this.hitCar < 0 ? null : g.vehicles[this.hitCar]!;
+    const d = this.seat.drive;
     return [
+      ...(d ? [['רכב', `${(speedOf(d) * 3.6).toFixed(0)} קמ"ש, ${d.gear < 0 ? 'R' : d.gear || 'P'}, ${((d.revs * 30) / Math.PI).toFixed(0)} סל"ד, ${d.wheels[2].ground}`] as [string, string]] : []),
       ['תמונות בשנייה (FPS)', (1000 / this.ms).toFixed(0)], ['זמן לתמונה', `${this.ms.toFixed(1)} ms`], ['רזולוציה', `${Math.round(e.post.width)} x ${Math.round(e.post.height)}`], ['קנה מידה של הרזולוציה', `${Math.round(e.scale * 100)}%`],
       ['קריאות ציור', n(stats.calls)], ['משולשים', n(stats.triangles)], ['עצמים בשטח הפתוח', n(stats.objects)], ['טקסטורות וגאומטריות', `${n(r.info.memory.textures)} / ${n(r.info.memory.geometries)}`],
       ['רמת איכות', ['נמוכה', 'בינונית', 'גבוהה'][e.q.tier]!], ['מעבד גרפי', this.p.gpu], ['מיקום', `${me.core.x.toFixed(1)}, ${me.core.z.toFixed(1)}`], ['לוחמים / רכבים', `${g.fighters.length} / ${g.vehicles.length}`],

@@ -23,6 +23,7 @@ export const ICON = {
   mode: line('<path d="M3 9h13l4-1.5v3L16 9M3 9v2.5h9M5 14.5h9v3H5zM14 14.5l3 1.5-3 1.5"/>'),
   door: line('<path d="M4.5 20V11l4.5-7h10v16zM7.2 11H19M9.8 6.5L7.2 11M15 14.5h2"/>'),
   leaf: line('<path d="M6.5 20.5V3.5h10v17M3.5 20.5h17M13.6 12.2v1.4"/>'),
+  handbrake: line('<circle cx="12" cy="12" r="6.200"/><path d="M4.600 5.600a9.800 9.800 0 0 0 0 12.800M19.400 5.600a9.800 9.800 0 0 1 0 12.800M10.300 15.400V8.800h2.200a1.950 1.950 0 0 1 0 3.900h-2.200"/>'),
   person: line('<circle cx="12" cy="7" r="3"/><path d="M5.5 20.5c.4-5 3-7.5 6.5-7.5s6.1 2.5 6.5 7.5"/>'),
   heart: line('<path d="M4 12h4l2-5 3.5 10L16 12h4"/>'),
   ammo: line('<path d="M7 20.5v-9L8.5 7 10 11.5v9zM14 20.5v-9L15.5 7 17 11.5v9z"/>'),

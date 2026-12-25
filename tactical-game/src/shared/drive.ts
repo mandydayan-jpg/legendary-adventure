@@ -218,11 +218,34 @@ export function stand(kind: VehicleKind, x: number, z: number, yaw: number, heig
   return Object.assign(out, { x, y: (fr + fl + rr + rl) / 4, z, qx: cy * px + sy * pz, qy: sy * uy, qz: cy * pz - sy * px, qw: cy * uy });
 }
 
-export function makeDrive(id: number, kind: VehicleKind, at: Pose): Drive {
-  return {
-    id, kind, at: { ...at }, was: { ...at }, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, wheels: [wheel(), wheel(), wheel(), wheel()], wheel: 0, wheelWas: 0, throttle: 0, brake: 0, hand: 1,
+/** steer: turn that the steering wheel was left in, radians to the left. */
+export function makeDrive(id: number, kind: VehicleKind, at: Pose, steer = 0): Drive {
+  const d: Drive = {
+    id, kind, at: { ...at }, was: { ...at }, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, wheels: [wheel(), wheel(), wheel(), wheel()], wheel: steer, wheelWas: steer, throttle: 0, brake: 0, hand: 1,
     engine: 'OFF', crank: 0, revs: 0, gear: 0, shift: 0, since: 9, haste: 0, loose: 0, hold: [0, 0], trip: 0, crash: 0, crashAt: [0, 0, 0], still: 0, driver: 0,
   };
+  turnFront(d);
+  return d;
+}
+/** Place and attitude between the last tick and this one. k: 0-1. */
+export function poseAt(d: Drive, k: number, out = pose()): Pose {
+  const { was: a, at: b } = d;
+  const s = a.qx * b.qx + a.qy * b.qy + a.qz * b.qz + a.qw * b.qw < 0 ? -k : k;
+  const x = a.qx * (1 - k) + b.qx * s;
+  const y = a.qy * (1 - k) + b.qy * s;
+  const z = a.qz * (1 - k) + b.qz * s;
+  const w = a.qw * (1 - k) + b.qw * s;
+  const l = 1 / Math.sqrt(x * x + y * y + z * z + w * w);
+  return Object.assign(out, { x: lerp(a.x, b.x, k), y: lerp(a.y, b.y, k), z: lerp(a.z, b.z, k), qx: x * l, qy: y * l, qz: z * l, qw: w * l });
+}
+/** Points the front wheels where the steering wheel stands, the inner one a little more. Returns the tangent of their turn over the wheelbase. */
+function turnFront(d: Drive): number {
+  const { wheel: w } = SHAPES[d.kind];
+  const base = w.rear - w.front;
+  const k = Math.tan((d.wheel / FULL_LOCK) * WHEEL_LOCK) / base;
+  d.wheels[0].turn = Math.atan((base * k) / (1 + w.x * k));
+  d.wheels[1].turn = Math.atan((base * k) / (1 - w.x * k));
+  return k;
 }
 /** Head lamps burn exactly as long as the engine runs. */
 export const lampsOn = (d: Drive): boolean => d.engine === 'RUN';
@@ -466,11 +489,9 @@ function controls(d: Drive, i: Pedals, s: Spec): void {
   const drift = forward > 3 ? Math.atan2(-side, forward) : 0;
   const self = clamp(drift - (d.wheel / FULL_LOCK) * WHEEL_LOCK * 0.35, -0.5, 0.5) * 0.6 * clamp((forward - 3) / 5, 0, 1);
   const want = clamp(steer * lockAt(forward) + (Math.abs(drift) > 0.05 || !steer ? self / WHEEL_LOCK : 0), -1, 1);
-  d.wheel = here ? steerTo(d.wheel, want, DT, FULL_LOCK) : d.wheel;
-  const mid = (d.wheel / FULL_LOCK) * WHEEL_LOCK;
-  // The inner wheel turns more than the outer one.
-  const { wheel: w } = SHAPES[d.kind];
-  const k = Math.tan(mid) / (w.rear - w.front);
+  // Without the engine it stays as it was left.
+  if (here && (run || steer)) d.wheel = steerTo(d.wheel, want, DT, FULL_LOCK);
+  const k = turnFront(d);
   // Turning speed that belongs to the way the wheels point, as far as the ground allows it.
   d.loose = i.hand && here ? STABLE.wait : Math.max(0, d.loose - DT);
   const most = 8.5 / Math.max(forward, 1);
@@ -478,8 +499,6 @@ function controls(d: Drive, i: Pedals, s: Spec): void {
   const help = here && forward > 4 && d.loose <= 0 ? clamp((Math.abs(over) - STABLE.from) * STABLE.torque, 0, STABLE.most) : 0;
   d.hold[0] = over > 0 ? help : 0;
   d.hold[1] = over < 0 ? help : 0;
-  d.wheels[0].turn = Math.atan(((w.rear - w.front) * k) / (1 + w.x * k));
-  d.wheels[1].turn = Math.atan(((w.rear - w.front) * k) / (1 - w.x * k));
 }
 
 function gearTo(d: Drive, gear: number, sec: number): void {

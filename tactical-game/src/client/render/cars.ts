@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import type { Drive, Pose } from '../../shared/drive.ts';
+import { poseAt } from '../../shared/drive.ts';
+import { lerp } from '../../shared/math.ts';
 import type { Loader, Num } from './assets.ts';
 import { texture } from './assets.ts';
 import { CHANNELS } from './city.ts';
@@ -475,8 +478,6 @@ export interface Car {
   lit: number;
   /** Radians that the driver's door is open. */
   open: number;
-  /** Radians that the front wheels are turned to the left. */
-  steer: number;
   /** The simple seats and dashboard are drawn. Off while the full cabin takes their place. */
   simple: boolean;
   /** Uniforms that the cabin shares with the outside: paint, dust, state. */
@@ -492,8 +493,17 @@ interface Own extends Car {
   lods: THREE.Object3D[];
   hinges: THREE.Object3D[];
   plain: THREE.Object3D[];
-  /** Front wheels, the left one is the right one turned round. */
-  front: { mesh: THREE.Mesh; straight: number }[];
+  /** Every picture of the four wheels: in each detail and in the shadow maps. n: front right, front left, rear right, rear left. The left ones are the right ones turned round. */
+  wheels: { mesh: THREE.Mesh; n: number; left: boolean; base: number }[];
+  /** What was shown last: place and attitude, then height, roll and turn of each wheel. */
+  readonly at: Pose;
+  readonly rolls: Float64Array;
+  /** Shapes in the shadow map of the whole village, which is drawn once and then kept. A vehicle that is on its way is left out there. */
+  far: THREE.Object3D[];
+  moving: boolean;
+  /** Pictures since it moved the last time. */
+  still: number;
+  doorAt: number;
   mats: Mats;
   contact: THREE.Mesh;
   state: THREE.Vector4;
@@ -568,7 +578,7 @@ export class Cars {
     const state = new THREE.Vector4(o.dust, o.seed, 0, meta.width / 2);
     const lamp = new THREE.Vector3();
     // World to the axes of the vehicle: x right, y forward, z up.
-    const toCar = new THREE.Matrix4().set(1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1).multiply(new THREE.Matrix4().copy(group.matrixWorld).invert());
+    const toCar = new THREE.Matrix4().copy(AXES).multiply(M.copy(group.matrixWorld).invert());
     const wipe = [0, 1].map((i) => new THREE.Vector4(...(meta.wipe[i] ?? [0, -9, 0, 0])));
     const own: Record<string, THREE.IUniform> = {
       uMat: { value: this.table }, uDust: { value: dust }, uPaint: { value: new THREE.Vector4(...PAINTS[o.paint]) }, uProbe: { value: probe }, uState: { value: state }, uToCar: { value: toCar },
@@ -587,15 +597,16 @@ export class Cars {
     shadow.matrixAutoUpdate = false;
     shadow.matrix.copy(group.matrix);
     const part = (g: string, l: number): THREE.BufferGeometry | undefined => geometry[`${g}${l}`];
-    const front: Own['front'] = [];
+    const rolling: Own['wheels'] = [];
     const wheels = (l: number, material: THREE.Material): THREE.Mesh[] =>
       [0, 1, 2, 3].map((i) => {
         const w = new THREE.Mesh(part('wheel', l), material);
         const left = i & 1;
         w.position.set(left ? -W.x : W.x, W.z, i < 2 ? W.front : W.rear);
         w.rotation.order = 'YXZ';
-        w.rotation.set((i * 1.7 + o.seed * 5) % 6.28, left ? Math.PI : 0, 0);
-        if (i < 2) front.push({ mesh: w, straight: left ? Math.PI : 0 });
+        const base = (i * 1.7 + o.seed * 5) % 6.28;
+        w.rotation.set(base, (left ? Math.PI : 0) + (i < 2 ? (o.steer * Math.PI) / 180 : 0), 0);
+        rolling.push({ mesh: w, n: i, left: left === 1, base });
         return w;
       });
     const hinges: THREE.Object3D[] = [];
@@ -639,6 +650,7 @@ export class Cars {
       x.layers.set(LAYER.NEAR);
       x.layers.enable(LAYER.MIRROR);
     });
+    const far: THREE.Object3D[] = [];
     for (const [l, layers] of [[1, [1, 3]], [2, [2]]] as const) {
       const door = part('door', l);
       const q = [new THREE.Mesh(part('body', l), this.depth), ...wheels(l, this.depth)];
@@ -651,14 +663,27 @@ export class Cars {
       for (const x of q) {
         x.layers.disableAll();
         for (const n of layers) x.layers.enable(n);
+        if (l === 2) far.push(x);
       }
+    }
+    // Hardly anything here ever moves, so nothing is worked out again unless it is told to.
+    for (const g of [group, shadow]) {
+      g.traverse((x) => {
+        if (x !== g) x.updateMatrix();
+        x.matrixAutoUpdate = false;
+      });
+      g.updateMatrixWorld(true);
     }
     const contact = this.contact(group, model, probe);
     this.e.scene.add(group, contact);
     this.e.shadows.scene.add(shadow);
     this.e.shadows.farDirty = true;
     const shell: Car['shell'] = (l, material) => ({ body: new THREE.Mesh(part('body', l), material), door: new THREE.Mesh(part('door', l), material) });
-    const car: Own = { o, model, group, shadow, burnt: 0, lit: 0, open: 0, steer: (o.steer * Math.PI) / 180, simple: true, u: own, around: probe, depth: this.depth, shell, lods, hinges, plain, front, mats: m, contact, state, lamp, probe, light: new Float32Array(CHANNELS * 6), lod: -1 };
+    const at = { x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 0 };
+    const car: Own = {
+      o, model, group, shadow, burnt: 0, lit: 0, open: 0, simple: true, u: own, around: probe, depth: this.depth, shell, lods, hinges, plain, wheels: rolling, at, rolls: new Float64Array(12).fill(Number.NaN), far, moving: false, still: 0, doorAt: 0,
+      mats: m, contact, state, lamp, probe, light: new Float32Array(CHANNELS * 6), lod: -1,
+    };
     this.relight(car, 1);
     this.list.push(car);
     return car;
@@ -679,26 +704,81 @@ export class Cars {
     g.updateMatrixWorld(true);
   }
 
-  private contact(g: THREE.Group, model: Model, probe: THREE.Vector3[]): THREE.Mesh {
+  /**
+   * Takes over from the rules where the vehicles are, how far the springs are pressed in and how the wheels stand.
+   * k: how much of the last step this picture shows, 0-1. Vehicles that stand cost nothing.
+   */
+  follow(list: readonly Drive[], k: number): void {
+    for (const d of list) {
+      const c = this.list[d.id] as Own | undefined;
+      if (!c) continue;
+      const p = poseAt(d, k, POSE);
+      const { at, rolls } = c;
+      if (Math.abs(p.x - at.x) + Math.abs(p.y - at.y) + Math.abs(p.z - at.z) + Math.abs(p.qx - at.qx) + Math.abs(p.qy - at.qy) + Math.abs(p.qz - at.qz) + Math.abs(p.qw - at.qw) > 2e-6) {
+        const first = at.qw === 0 && at.qx === 0;
+        Object.assign(at, p);
+        this.put(c, first);
+      }
+      let turned = false;
+      d.wheels.forEach((w, n) => {
+        const up = lerp(w.was, w.up, k);
+        const roll = lerp(w.angleWas, w.angle, k);
+        if (up === rolls[n * 3] && roll === rolls[n * 3 + 1] && w.turn === rolls[n * 3 + 2]) return;
+        rolls.set([up, roll, w.turn], n * 3);
+        turned = true;
+      });
+      if (!turned) continue;
+      const { z } = c.model.meta.wheel;
+      for (const w of c.wheels) {
+        const n = w.n * 3;
+        w.mesh.position.y = z + rolls[n]!;
+        w.mesh.rotation.set(w.base + (w.left ? rolls[n + 1]! : -rolls[n + 1]!), (w.left ? Math.PI : 0) + rolls[n + 2]!, 0);
+        w.mesh.updateMatrix();
+      }
+    }
+  }
+  /** Puts a vehicle where its pose says, with its shadows, the dark ground below it and the axes for its dirt. */
+  private put(c: Own, first: boolean): void {
+    const { at, group, shadow } = c;
+    group.matrix.compose(P.set(at.x, at.y, at.z), Q.set(at.qx, at.qy, at.qz, at.qw), ONE);
+    group.matrixWorldNeedsUpdate = true;
+    group.updateMatrixWorld();
+    shadow.matrix.copy(group.matrix);
+    shadow.matrixWorldNeedsUpdate = true;
+    (c.u.uToCar!.value as THREE.Matrix4).copy(AXES).multiply(M.copy(group.matrixWorld).invert());
+    this.lay(c.contact.geometry, c.model, group);
+    c.still = 0;
+    if (first || c.moving) return;
+    c.moving = true;
+    for (const x of c.far) x.layers.disable(2);
+    this.e.shadows.farDirty = true;
+  }
+
+  /** Lays the darkened ground below a vehicle over the terrain. */
+  private lay(geo: THREE.BufferGeometry, model: Model, g: THREE.Object3D): void {
     const { size, at } = model.meta.ground;
-    const nx = 8;
-    const nz = 14;
-    const p = new Float32Array((nx + 1) * (nz + 1) * 3);
-    const u = new Float32Array((nx + 1) * (nz + 1) * 2);
-    const v = new THREE.Vector3();
+    const p = geo.getAttribute('position') as THREE.BufferAttribute;
+    for (let j = 0, k = 0; j <= NZ; j++)
+      for (let i = 0; i <= NX; i++, k++) {
+        const v = P.set((i / NX - 0.5) * size[0] + at[0], 0, (j / NZ - 0.5) * size[1] + at[1]).applyMatrix4(g.matrixWorld);
+        p.setXYZ(k, v.x, this.heightAt(v.x, v.z) + 0.006, v.z);
+      }
+    p.needsUpdate = true;
+    geo.computeBoundingSphere();
+  }
+  private contact(g: THREE.Group, model: Model, probe: THREE.Vector3[]): THREE.Mesh {
+    const u = new Float32Array((NX + 1) * (NZ + 1) * 2);
     const idx: number[] = [];
-    for (let j = 0, k = 0; j <= nz; j++)
-      for (let i = 0; i <= nx; i++, k++) {
-        v.set((i / nx - 0.5) * size[0] + at[0], 0, (j / nz - 0.5) * size[1] + at[1]).applyMatrix4(g.matrixWorld);
-        p.set([v.x, this.heightAt(v.x, v.z) + 0.006, v.z], k * 3);
-        u.set([i / nx, j / nz], k * 2);
-        if (i < nx && j < nz) idx.push(k, k + nx + 1, k + 1, k + 1, k + nx + 1, k + nx + 2);
+    for (let j = 0, k = 0; j <= NZ; j++)
+      for (let i = 0; i <= NX; i++, k++) {
+        u.set([i / NX, j / NZ], k * 2);
+        if (i < NX && j < NZ) idx.push(k, k + NX + 1, k + 1, k + 1, k + NX + 1, k + NX + 2);
       }
     const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(p, 3));
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array((NX + 1) * (NZ + 1) * 3), 3));
     geo.setAttribute('uv2', new THREE.BufferAttribute(u, 2));
     geo.setIndex(idx);
-    geo.computeBoundingSphere();
+    this.lay(geo, model, g);
     const mat = this.e.mats.lit(CONTACT.vertex, CONTACT.fragment, { uGround: { value: model.ground }, uProbe: { value: probe } }, {
       transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4, blending: THREE.CustomBlending,
       blendSrc: THREE.DstColorFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
@@ -747,15 +827,36 @@ export class Cars {
       c.contact.visible = e < mid * 2;
       c.state.z = c.burnt;
       c.lamp.setScalar(c.lit * 6);
-      // Outwards is a turn to the right about the upward axis.
-      for (const h of c.hinges) h.rotation.y = -c.open;
+      if (c.open !== c.doorAt) {
+        c.doorAt = c.open;
+        // Outwards is a turn to the right about the upward axis.
+        for (const h of c.hinges) {
+          h.rotation.y = -c.open;
+          h.updateMatrix();
+        }
+      }
       for (const h of c.plain) h.visible = c.simple;
-      for (const w of c.front) w.mesh.rotation.y = w.straight + c.steer;
-      if ((this.frame + i) % 20 === 0) this.relight(c, 1);
+      // On its way the light changes all the time, softly, as one light of the village takes over from the other.
+      if (c.moving ? (this.frame + i) % 3 === 0 : (this.frame + i) % 20 === 0) this.relight(c, c.moving ? 0.35 : 1);
+      if (c.moving && ++c.still > 40) {
+        c.moving = false;
+        for (const h of c.far) h.layers.enable(2);
+        this.e.shadows.farDirty = true;
+      }
     });
   }
 }
 const SCRATCH = new Float32Array(CHANNELS * 6);
+/** Parts of the darkened ground below a vehicle, across and along. */
+const NX = 8;
+const NZ = 14;
+/** From the axes of the scene to those that the shapes are painted in: x right, y forward, z up. */
+const AXES = new THREE.Matrix4().set(1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1);
+const POSE: Pose = { x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1 };
+const P = new THREE.Vector3();
+const Q = new THREE.Quaternion();
+const M = new THREE.Matrix4();
+const ONE = new THREE.Vector3(1, 1, 1);
 
 /** Made up numbers that belong to nobody: they start with 00, which no real plate does. */
 export function plateNumber(i: number): string {

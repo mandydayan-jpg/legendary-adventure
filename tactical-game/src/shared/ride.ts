@@ -5,6 +5,8 @@ export type Phase = 'walk' | 'enter' | 'seat' | 'exit';
 /** Seconds until the driver sits with both hands on the wheel, and until he stands beside the closed door. */
 export const ENTER_SEC = 2.8;
 export const EXIT_SEC = 2.2;
+/** Somebody who has got out looks past the door, this far to the left of the axis of the vehicle, radians. */
+export const EXIT_YAW = (24 * Math.PI) / 180;
 /** A movement that is called off runs back a little faster. */
 export const BACK_RATE = 1.35;
 

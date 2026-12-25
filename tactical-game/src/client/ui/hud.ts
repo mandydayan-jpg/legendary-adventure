@@ -47,6 +47,8 @@ export interface HudView {
   use: string;
   /** Something that can be done right here, for example open a door or get into a vehicle. */
   tip: Tip | null;
+  /** At the wheel: km/h, gear and whether the handbrake is on. */
+  drive: { speed: number; gear: string; hand: boolean } | null;
 }
 /** What the prompt offers: the key and what it does. */
 export interface Tip {
@@ -79,6 +81,10 @@ export class Hud {
   private readonly ammo = h('b.big.num');
   private readonly spare = h('span.spare.num');
   private readonly slots = h('div.slots');
+  /** On a small screen the instruments behind the wheel are hard to read. */
+  private readonly speed = h('b.big.num');
+  private readonly gear = h('b.num');
+  private readonly drive = h('div.drive', {}, h('div.count', {}, this.speed, h('span.spare', {}, 'קמ"ש')), h('div.names', {}, h('span.dim', {}, 'הילוך'), this.gear));
   private readonly cross = h('div.cross', {}, h('i'), h('i'), h('i'), h('i'), h('s'));
   private readonly mark = h('div.hitmark', {}, h('i'), h('i'), h('i'), h('i'));
   private readonly from = h('div.from');
@@ -107,7 +113,7 @@ export class Hud {
       h('div.compass', {}, h('div.window', {}, this.strip), this.heading),
       h('div.who', {}, this.emblem, h('div.lines', {}, h('div.row', {}, this.role, this.state), h('div.bar.hp', {}, this.hp), h('div.bar.supp', {}, this.supp), h('div.row', {}, this.posture, this.order))),
       h('div.arm', {}, h('div.row.count', {}, this.ammo, this.spare), h('div.names', {}, this.weapon, this.sight), this.slots),
-      this.cross, this.mark, this.from, this.ring, this.prompt, this.note, this.lines, this.dead, this.stick,
+      this.drive, this.cross, this.mark, this.from, this.ring, this.prompt, this.note, this.lines, this.dead, this.stick,
     );
     parent.append(this.root);
   }
@@ -189,6 +195,11 @@ export class Hud {
       text(this.ammo, String(c.ammo));
       text(this.spare, String(c.reserve));
     }
+    if (v.drive) {
+      text(this.speed, v.drive.speed.toFixed(0));
+      text(this.gear, v.drive.hand && v.drive.gear !== 'P' ? `${v.drive.gear}, בלם יד` : v.drive.gear);
+    }
+    flag(this.drive, 'on', v.drive !== null);
     flag(this.ammo, 'low', !c.mode && c.ammo <= w.rounds * 0.2);
     this.slotsFor(f);
 
@@ -286,7 +297,8 @@ export function touchButtons(): Record<'root' | 'launcher' | 'use' | 'detonate' 
   const crouch = b('t-crouch', 'crouch', 'כריעה', { 'data-act': 'crouch' });
   const ads = b('t-ads', 'ads', 'כוונת', { 'data-act': 'ads', 'data-turn': true });
   const nade = b('t-nade', 'frag', 'זריקת רימון', { 'data-b': BTN.THROW, 'data-turn': true });
-  const jump = b('t-jump', 'jump', 'קפיצה או טיפוס', { 'data-b': BTN.JUMP });
+  const jump = b('t-jump', 'jump', 'קפיצה או טיפוס, ברכב בלם יד', { 'data-b': BTN.JUMP });
+  jump.append(svg(ICON.handbrake));
   const root = h('div.touch', {},
     b('t-fire', 'fire', 'ירי', { 'data-b': BTN.FIRE, 'data-turn': true }), b('t-fire2', 'fire', 'ירי', { 'data-b': BTN.FIRE, 'data-turn': true }), ads,
     b('t-reload', 'reload', 'טעינה', { 'data-b': BTN.RELOAD }), crouch, jump, nade, b('t-next', 'smoke', 'החלפת רימון', { 'data-act': 'nade' }), launcher, use, detonate,

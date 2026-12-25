@@ -108,8 +108,8 @@ h2, p, dl, dd, dt { margin: 0; }
 .is-touch .who { left: 50%; transform: translateX(-50%); bottom: calc(8px + var(--safe-b)); }
 .is-touch .who .lines { width: 172px; }
 .who b { white-space: nowrap; }
-.is-touch .arm { top: calc(54px + var(--safe-t)); right: calc(16px + var(--safe-r)); bottom: auto; }
-.is-touch .arm .big { font-size: 32px; }
+.is-touch .arm, .is-touch .drive { top: calc(54px + var(--safe-t)); right: calc(16px + var(--safe-r)); bottom: auto; }
+.is-touch .arm .big, .is-touch .drive .big { font-size: 32px; }
 .is-touch .log { top: calc(62px + var(--safe-t)); right: auto; left: calc(16px + var(--safe-l)); font-size: 12px; }
 
 /* Side menu. */
@@ -193,7 +193,7 @@ h2, p, dl, dd, dt { margin: 0; }
 }
 @media (orientation: portrait) {
   .menu { top: auto; right: 0; width: auto; height: 56%; border-right: 0; border-top: 1px solid var(--line); padding: 12px 16px calc(12px + var(--safe-b)); }
-  .is-touch .arm { top: calc(104px + var(--safe-t)); }
+  .is-touch .arm, .is-touch .drive { top: calc(104px + var(--safe-t)); }
   /* Thumbs cover the lower half, so everything to read is above it. */
   .is-touch .who { left: calc(14px + var(--safe-l)); transform: none; top: calc(98px + var(--safe-t)); bottom: auto; gap: 8px; }
   .is-touch .who .lines { width: 146px; }
@@ -214,10 +214,19 @@ h2, p, dl, dd, dt { margin: 0; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 
-/* In the seat of a vehicle there is no weapon. */
-.hud .arm, .touch .tb { transition: opacity .2s; }
+/* In the seat of a vehicle there is no weapon, its speed stands where the rounds are counted on foot. */
+.hud .arm, .hud .drive, .touch .tb { transition: opacity .2s; }
+.drive { position: absolute; right: calc(20px + var(--safe-r)); bottom: calc(14px + var(--safe-b)); display: grid; justify-items: end; gap: 3px; opacity: 0; direction: rtl; }
+.drive.on { opacity: 1; }
+.drive .count { display: flex; align-items: baseline; gap: 8px; direction: ltr; }
+.drive .big { font-size: 46px; line-height: 1; font-weight: 600; letter-spacing: -.01em; min-width: 3ch; text-align: right; }
+.drive .spare { font-size: 15px; color: var(--dim); }
+.drive .names { display: flex; gap: 8px; font-size: 13.5px; }
 .seated .hud .arm, .seated .hud .cross { opacity: 0 !important; }
-.seated .touch .tb:not(.t-use) { display: none; }
+.seated .touch .tb:not(.t-use, .t-jump) { display: none; }
+.t-jump .svg:nth-child(2) { display: none; }
+.seated .t-jump .svg:nth-child(1) { display: none; }
+.seated .t-jump .svg:nth-child(2) { display: inline-flex; }
 .seated .prompt { top: 16%; }
 /* The steering wheel needs the middle of the lower edge. */
 .seated.is-touch .who { left: calc(14px + var(--safe-l)); top: calc(58px + var(--safe-t)); bottom: auto; transform: none; }

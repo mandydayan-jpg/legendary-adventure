@@ -116,6 +116,8 @@ export class OwnShadow {
   private readonly at = new THREE.Vector3();
   private readonly x = new THREE.Vector3();
   private readonly y = new THREE.Vector3();
+  /** From the axes of the object to the map, as it was drawn. */
+  private readonly drawn = new THREE.Matrix4();
   /** half: from the middle to the edge, mid: middle in the space of the object, reach: from there towards the sun and away from it, all in metres. */
   constructor(size: number, half: number, mid: readonly [number, number, number] = [0, -0.05, 0], reach = 1.5) {
     this.mid = mid;
@@ -146,11 +148,17 @@ export class OwnShadow {
     c.matrixWorld.copy(c.matrix);
     c.matrixWorldInverse.copy(c.matrix).invert();
     this.matrix.copy(BIAS).multiply(c.projectionMatrix).multiply(c.matrixWorldInverse);
+    this.drawn.copy(this.matrix).multiply(gun.matrixWorld);
     const old = r.getRenderTarget();
     r.setRenderTarget(this.rt);
     r.clear();
     r.render(gun, c);
     r.setRenderTarget(old);
+  }
+
+  /** The object has moved without turning in the light: the same map goes along with it. */
+  carry(to: THREE.Matrix4): void {
+    this.matrix.copy(to).invert().premultiply(this.drawn);
   }
 
   dispose(): void {

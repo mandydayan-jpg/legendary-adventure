@@ -13,7 +13,7 @@ import { NO_PEDALS, speedOf, start, stop, yawOf } from './drive.ts';
 import { into, place } from './fleet.ts';
 import { angDiff, clamp, lerp, Rng } from './math.ts';
 import type { Ride, RideCue } from './ride.ts';
-import { BACK_RATE, canReach, cues, ENTER_SEC, EXIT_SEC, seatAt } from './ride.ts';
+import { BACK_RATE, canReach, cues, ENTER_SEC, EXIT_SEC, EXIT_YAW, seatAt } from './ride.ts';
 import type { Weather } from './sky.ts';
 import { roadDistance } from './terrain.ts';
 import type { VehicleState } from './vehicles.ts';
@@ -1134,7 +1134,7 @@ export class Game {
         const p = this.roomBeside(d);
         r.leaving = false;
         if (p) {
-          Object.assign(r, p, { phase: 'exit', t: 0, back: false, yaw: yawOf(d.at) + (55 * Math.PI) / 180 });
+          Object.assign(r, p, { phase: 'exit', t: 0, back: false, yaw: yawOf(d.at) + EXIT_YAW });
           this.kill(d);
         } else {
           // Nobody stays in a burning vehicle because a wall blocks the door.
@@ -1192,7 +1192,8 @@ export class Game {
     const i = f && this.inputs.get(f.id);
     if (!f?.alive || f.ride?.phase !== 'seat' || !i) return NO_PEDALS;
     const v = speedOf(d);
-    if (f.ride.leaving) return { go: v > 0.5 ? -1 : v < -0.5 ? 1 : 0, steer: -i.mx, hand: Math.abs(v) < 2 };
+    // Only the brake: below walking pace the same pedal would already change into the other direction.
+    if (f.ride.leaving) return { go: v > 1.2 ? -1 : v < -1.2 ? 1 : 0, steer: -i.mx, hand: Math.abs(v) < 2 };
     return { go: i.mz, steer: -i.mx, hand: (i.b & BTN.JUMP) !== 0 };
   }
   private readonly inputs = new Map<number, Input>();
@@ -1343,9 +1344,12 @@ export class Game {
       if (q.stage !== STAGE.FIRE || this.tick % 15) continue;
       for (const f of this.fighters) if (f.alive && this.v.fleet.distance(q.id, f.core.x, f.core.y + 0.8, f.core.z) < 1) this.hurt(f, 7, f.id, 'FIRE', false, 0);
     }
-    // The ground gets wet within a few seconds of rain and dries slowly.
+    this.soak(DT);
+  }
+  /** The ground gets wet within a few seconds of rain and dries slowly. */
+  soak(sec: number): void {
     const rain = this.weather === 'RAIN' ? 1 : 0;
-    this.wet += (rain - this.wet) * (1 - Math.exp(-(rain ? 0.8 : 0.25) * DT));
+    this.wet += (rain - this.wet) * (1 - Math.exp(-(rain ? 0.8 : 0.25) * sec));
   }
 
   /** What lies under the feet, for sounds and dust. */

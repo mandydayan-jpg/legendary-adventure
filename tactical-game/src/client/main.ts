@@ -32,9 +32,9 @@ const bar = cover.querySelector<HTMLElement>('.meter i')!;
 
 /** Colours of the vehicles in the streets. Mostly white and grey, as in every village. */
 const STREET: readonly PaintName[] = ['WHITE', 'SAND', 'WHITE', 'SILVER', 'GRAPHITE', 'WHITE', 'BLUE', 'SILVER', 'RED', 'WHITE', 'BLACK'];
-export function lookOf(v: Vehicle): { paint: PaintName; dust: number; steer: number } {
+export function lookOf(v: Vehicle): { paint: PaintName; dust: number } {
   const n = Math.floor(v.look * 997);
-  return { paint: v.id === 0 ? 'WHITE' : STREET[n % STREET.length]!, dust: 0.7 + ((n * 7) % 100) / 180, steer: v.id === 0 ? 0 : ((n * 13) % 44) - 22 };
+  return { paint: v.id === 0 ? 'WHITE' : STREET[n % STREET.length]!, dust: 0.7 + ((n * 7) % 100) / 180 };
 }
 
 /** Lets the browser draw once before the next long piece of work. */

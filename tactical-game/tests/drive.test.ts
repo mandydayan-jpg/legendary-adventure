@@ -541,11 +541,17 @@ describe('a vehicle that has moved', () => {
     expect(g.v.fleet.moved(1)).toBe(true);
     // Neither of them stands inside of the other or of a person.
     expect(g.coll.depthIn({ ...g.coll.solidOf(g.v.boxes.length)! }, man.core.x, man.core.z, 0.3)).toBeLessThan(0.05);
+    // Two that touch let go of the tension in their tyres and then stand still. They do not push each other on.
+    const crept = (sec: number): number => {
+      const at = [other.at.x, other.at.z, d.at.x, d.at.z];
+      run(sec);
+      return Math.hypot(other.at.x - at[0]!, other.at.z - at[1]!) + Math.hypot(d.at.x - at[2]!, d.at.z - at[3]!);
+    };
     run(3);
-    // Two that touch stand still and do not push each other on.
-    const at = [other.at.x, other.at.z, d.at.x, d.at.z];
-    run(12);
-    expect(Math.hypot(other.at.x - at[0]!, other.at.z - at[1]!) + Math.hypot(d.at.x - at[2]!, d.at.z - at[3]!)).toBeLessThan(0.02);
+    const [first, later] = [crept(11), crept(8)];
+    said['two vehicles that touch'] = `move ${n(first * 1000, 1)} mm in the 11 s after they have come to a stop and ${n(later * 1000, 2)} mm in the 8 s after that, engine running`;
+    expect(first).toBeLessThan(0.04);
+    expect(later).toBeLessThan(0.001);
   });
 });
 

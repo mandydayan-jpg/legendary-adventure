@@ -696,6 +696,7 @@ export class Cockpit {
 
   /** Radians that the driver's door is open. The outer half of the door is turned by the vehicle. */
   openDoor(angle: number): void {
+    if (this.doors[0]!.rotation.y === -angle) return;
     for (const d of this.doors) d.rotation.y = -angle;
     this.stale = true;
   }
@@ -766,9 +767,14 @@ export class Cockpit {
   private shadow(r: THREE.WebGLRenderer): void {
     if (!this.own || !this.group.visible || !this.car.group.visible) return;
     const { dir } = this.e.sky.state;
-    if (!this.stale && this.sun.distanceToSquared(dir) < 1e-7) return;
+    // Only the direction of the sun against the vehicle matters: about a quarter of a degree is not seen.
+    V.copy(dir).applyMatrix3(R3.setFromMatrix4(this.car.group.matrixWorld).transpose());
+    if (!this.stale && this.sun.distanceToSquared(V) < 2e-5) {
+      this.own.carry(this.car.group.matrixWorld);
+      return;
+    }
     this.stale = false;
-    this.sun.copy(dir);
+    this.sun.copy(V);
     this.car.group.updateMatrixWorld(true);
     this.own.draw(r, this.car.group, dir);
   }
