@@ -1222,7 +1222,7 @@ export class Game {
     const { fleet, doors, nav, vehicles } = this.v;
     if (fleet.left(d.id)) {
       const q = vehicles[d.id]!;
-      for (const s of [q.engine, ...q.body]) nav.refresh(this.coll, this.v.boxes[s]!);
+      nav.refresh(this.coll, ...[q.engine, ...q.body].map((s) => this.v.boxes[s]!));
     }
     const driver = d.driver ? this.fighter(d.driver) : undefined;
     if (d.crash > 0.8) {

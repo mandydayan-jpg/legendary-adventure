@@ -102,16 +102,20 @@ export class Seat {
       this.body ??= loadBody(this.e, this.load);
       const [arms, body] = await Promise.all([this.store.arms(), this.body]);
       const cab = await this.cabins.build(car);
+      const driver = new Driver(this.e, cab, arms, body);
+      cab.visible = driver.visible = false;
+      await this.e.build(cab.group);
       if (this.me.ride) {
         // Somebody who already sits in another vehicle keeps its cabin.
+        driver.dispose();
         cab.dispose();
         return;
       }
       this.drop();
       this.car = car;
       this.cab = cab;
-      this.driver = new Driver(this.e, cab, arms, body);
-      this.driver.visible = false;
+      this.driver = driver;
+      cab.visible = true;
       car.simple = false;
     } catch (err) {
       this.body = null;

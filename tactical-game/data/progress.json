@@ -7,6 +7,7 @@
       { "name": "תאורה אפויה לארבע שעות, שמש וירח נעים, צללים בזמן אמת", "done": true, "proof": ["src/client/render/shadows.ts", "export class ShadowMaps"] },
       { "name": "אובך וגשם: אור, ערפל ושלוליות", "done": true, "proof": ["src/client/render/sky.ts", "weather === 'RAIN'"] },
       { "name": "בתים פתוחים בקומת הקרקע, דלתות וקירות שניתנים לפריצה", "done": true, "proof": ["src/shared/village.ts", "enterableHouses"] },
+      { "name": "77 דלתות: סגורות בהתחלה ובאיפוס, נפתחות ונסגרות מהר או בשקט", "done": true, "proof": ["src/shared/doors.ts", "export class Doors"] },
       { "name": "4 תכניות קומה שונות, מדרגות פנים וריהוט מגוון", "done": false, "missing": "כל הבתים הפתוחים הם עדיין חלל אחד עם מעט רהיטים" },
       { "name": "זכוכית שנשברת בחלונות", "done": false, "missing": "הכלל כתוב במשחק, השמשות עצמן עדיין לא בנויות" }
     ] },
@@ -15,6 +16,7 @@
       { "name": "מודלי נשק בגוף ראשון וידיים ב-IK", "done": true, "proof": ["src/client/render/viewmodel.ts", "export class ViewModel"] },
       { "name": "תמונת כוונת שונה לכל כוונת", "done": true, "proof": ["src/client/render/optics.ts", "export class Lens"] },
       { "name": "תנועה, כריעה, קפיצה, רתע, בליסטיקה וטעינה לפי כללים", "done": true, "proof": ["src/shared/core.ts", "export function stepCore"] },
+      { "name": "מעבר מעל קירות חצר: מהיר בלחימה, איטי ושקט בכריעה", "done": true, "proof": ["src/shared/climb.ts", "export function findClimb"] },
       { "name": "תנועת ידיים בטעינה, בזריקה ובהצמדת מטען", "done": false, "missing": "הכללים והזמנים פועלים, הידיים נשארות על הנשק" },
       { "name": "גוף החייל במבט מגוף שלישי", "done": false, "missing": "הדמות עדיין לא נבנתה" }
     ] },
@@ -25,9 +27,11 @@
     ] },
     { "id": "effects", "name": "ירי, רימונים ופריצה", "items": [
       { "name": "פגיעות, מטרות במטווח, רימונים, מטול ומטעני פריצה לפי כללים", "done": true, "proof": ["src/shared/game.ts", "private stepCharges"] },
-      { "name": "רשף, עשן, אבק, תרמילים וסימני פגיעה", "done": false, "missing": "רק הבזק האור של הירי פועל, החלקיקים עוד לא מצוירים" },
+      { "name": "קשת זריקה עם סימון נחיתה על המשטח שבו הרימון יפגע", "done": true, "proof": ["src/client/render/arc.ts", "export class Arc"] },
+      { "name": "פיצוץ: כדור אש, עשן נפחי, ניצוצות, אבק וסימני פגיעה", "done": true, "proof": ["src/client/render/effects.ts", "export class Effects"] },
+      { "name": "תרמילים שנפלטים מהנשק", "done": false, "missing": "אין עדיין תרמילים, לא בתמונה ולא בשמע" },
       { "name": "פצצת תאורה עם צללים נעים", "done": false, "missing": "הפתיחה והנפילה מחושבות, האור עוד לא מצויר" },
-      { "name": "שמע", "done": false, "missing": "אין עדיין שמע במשחק" }
+      { "name": "שמע מרחבי: כיוון, מרחק, השהיה, קירות והדהוד", "done": true, "proof": ["src/client/audio.ts", "export class Sound"] }
     ] },
     { "id": "cars", "name": "רכבים ותא נהג", "items": [
       { "name": "טנדר מודרני עם חומרי PBR, אבק ושמשות", "done": true, "proof": ["src/client/render/cars.ts", "export class Cars"] },
@@ -36,8 +40,9 @@
       { "name": "כניסה ויציאה עם דלת נפתחת ומעבר מצלמה", "done": true, "proof": ["src/client/ride.ts", "export function eyeAt"] },
       { "name": "כלל השריפה: נפץ צמוד או 200 פגיעות במכסה המנוע", "done": true, "proof": ["src/shared/vehicles.ts", "ENGINE_HITS_TO_BURN = 200"] },
       { "name": "השתקפות חיה במראות", "done": false, "missing": "המראות מציגות רק את הסביבה המטושטשת" },
-      { "name": "נהיגה: האצה, בלימה והתנגשות", "done": false, "missing": "ההגה מסתובב, הרכב עומד" },
-      { "name": "אדים, עשן ואש ברכב שנפגע", "done": false, "missing": "השלבים מחושבים ונרשמים ביומן, עוד לא מצוירים" },
+      { "name": "נהיגה: מתלים, מנוע והילוכים, החלקה, היגוי לפי מהירות והתנגשות", "done": true, "proof": ["src/shared/drive.ts", "export function stepDrives"] },
+      { "name": "פנסים שנדלקים עם ההתנעה, עם אלומות ואור על הקרקע", "done": true, "proof": ["src/client/render/lamps.ts", "export class HeadLamps"] },
+      { "name": "אדים, עשן ואש ברכב שנפגע", "done": true, "proof": ["src/client/render/effects.ts", "private fires"] },
       { "name": "סדאן, מסחרית, ג'יפון ורכב ממוגן", "done": false, "missing": "קיים רק דגם אחד, הטנדר" }
     ] },
     { "id": "device", "name": "מחשב וטלפון", "items": [

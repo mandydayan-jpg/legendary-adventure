@@ -3,6 +3,7 @@ import type { CarMeta } from '../src/client/render/cars.ts';
 import { BTN, DT, idleInput } from '../src/shared/core.ts';
 import type { Fighter } from '../src/shared/game.ts';
 import { Game } from '../src/shared/game.ts';
+import { NavGrid } from '../src/shared/nav.ts';
 import { ENGINE_HITS_TO_BURN, SHAPES, SMOKE_SEC, STAGE, STEAM_SEC } from '../src/shared/vehicles.ts';
 import { generateVillage } from '../src/shared/village.ts';
 import { read } from './fixtures/pack.ts';
@@ -68,6 +69,62 @@ describe('vehicles in the village', () => {
     }
     said['deepest overlap of a vehicle with anything else'] = `${(deepest * 1000).toFixed(0)} mm`;
     expect(deepest).toBeLessThan(0.02);
+  });
+});
+
+describe('paths past vehicles and walls that are gone', () => {
+  /** Cells whose piece is not the same as in a grid that is counted from the beginning. The numbers of the pieces may differ. */
+  function wrong(a: NavGrid): number {
+    const b = new NavGrid(a.half, a.cell, a.blocked, a.cover);
+    const there = new Map<number, number>([[0, 0]]);
+    const back = new Map<number, number>([[0, 0]]);
+    let n = 0;
+    a.comp.forEach((p, i) => {
+      const q = b.comp[i]!;
+      if (!there.has(p)) there.set(p, q);
+      if (!back.has(q)) back.set(q, p);
+      if (there.get(p) !== q || back.get(q) !== p) n++;
+    });
+    return n + (there.get(a.mainComp) === b.mainComp ? 0 : 1);
+  }
+  it('open at once, and join the same places as if the whole village was counted again', () => {
+    const v = generateVillage();
+    const g = new Game(v, 3);
+    const plan = Uint8Array.from(v.nav.blocked);
+    let slowest = 0;
+    const open = (...solids: number[]): void => {
+      for (const s of solids) g.coll.gone[s] = 1;
+      const t = performance.now();
+      v.nav.refresh(g.coll, ...solids.map((s) => v.boxes[s]!));
+      slowest = Math.max(slowest, performance.now() - t);
+    };
+    for (const q of v.vehicles.slice(0, 12)) open(q.engine, ...q.body);
+    expect(wrong(v.nav)).toBe(0);
+    for (const b of v.breaches) open(b.solid);
+    expect(wrong(v.nav)).toBe(0);
+    let freed = 0;
+    plan.forEach((was, i) => {
+      if (v.nav.blocked[i]! > was) throw new Error('a cell was closed');
+      freed += was - v.nav.blocked[i]!;
+    });
+    expect(freed).toBeGreaterThan(500);
+    said['opening paths'] = `${freed} cells of ${plan.length} free again, slowest ${slowest.toFixed(1)} ms`;
+    v.nav.restore();
+    expect(v.nav.blocked).toEqual(plan);
+    expect(wrong(v.nav)).toBe(0);
+  });
+  it('join two places when the wall between them falls, and the larger one keeps its number', () => {
+    // Two rooms, 6 and 9 cells wide, and one cell on its own.
+    const n = 20;
+    const blocked = new Uint8Array(n * n).fill(1);
+    for (let z = 2; z < 18; z++) for (let x = 2; x < 18; x++) if (x !== 8) blocked[z * n + x] = 0;
+    const nav = new NavGrid(10, 1, blocked, new Uint8Array(n * n));
+    const [left, right] = [nav.comp[5 * n + 4]!, nav.comp[5 * n + 12]!];
+    expect([left !== right, nav.mainComp === right]).toEqual([true, true]);
+    nav.refresh({ blocked: () => false, terrain: null } as never, { x0: -1.6, x1: -1.4, y0: 0, y1: 2, z0: -5, z1: -4.8 });
+    expect(nav.comp[5 * n + 4]).toBe(right);
+    expect(nav.comp[5 * n + 8]).toBe(right);
+    expect(wrong(nav)).toBe(0);
   });
 });
 

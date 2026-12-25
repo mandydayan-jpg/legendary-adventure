@@ -17,6 +17,8 @@ export class NavGrid {
   readonly comp: Int16Array;
   /** Id of the largest connected component. */
   mainComp = 0;
+  /** Cells of each component, by its id. */
+  private size: number[] = [0];
   private readonly g: Float32Array;
   private readonly f: Float32Array;
   private readonly parent: Int32Array;
@@ -68,6 +70,7 @@ export class NavGrid {
     const { n, blocked, comp } = this;
     comp.fill(0);
     const queue = new Int32Array(n * n);
+    const size = (this.size = [0]);
     let id = 0;
     let bestSize = 0;
     for (let s = 0; s < n * n; s++) {
@@ -87,6 +90,7 @@ export class NavGrid {
           }
         }
       }
+      size[id] = tail;
       if (tail > bestSize) {
         bestSize = tail;
         this.mainComp = id;
@@ -94,16 +98,45 @@ export class NavGrid {
     }
   }
 
-  /** Looks again at the cells around a solid that was blown away. */
-  refresh(coll: CollisionWorld, b: Box): void {
+  /** Looks again at the cells around solids that are gone: blown away or driven off. */
+  refresh(coll: CollisionWorld, ...gone: readonly Box[]): void {
     this.plan ??= Uint8Array.from(this.blocked);
-    for (let z = b.z0 - 1.2; z <= b.z1 + 1.2; z += this.cell)
-      for (let x = b.x0 - 1.2; x <= b.x1 + 1.2; x += this.cell) {
-        const i = this.idx(x, z);
-        // Doors do not count, people on a path open them.
-        this.blocked[i] = coll.blocked(this.px(i), coll.terrain?.at(this.px(i), this.pz(i)) ?? 0, this.pz(i), 0.4, 1.6, false) ? 1 : 0;
+    for (const b of gone)
+      for (let z = b.z0 - 1.2; z <= b.z1 + 1.2; z += this.cell)
+        for (let x = b.x0 - 1.2; x <= b.x1 + 1.2; x += this.cell) {
+          const i = this.idx(x, z);
+          // Doors do not count, people on a path open them.
+          if (this.blocked[i] && !coll.blocked(this.px(i), coll.terrain?.at(this.px(i), this.pz(i)) ?? 0, this.pz(i), 0.4, 1.6, false)) this.free(i);
+        }
+  }
+  /** A cell that has become free connects what lies around it. Only the smaller pieces are counted again, so this takes no time that could be seen. */
+  private free(c: number): void {
+    const { n, comp, size } = this;
+    this.blocked[c] = 0;
+    const x = c % n;
+    const near = [x > 0 ? c - 1 : -1, x < n - 1 ? c + 1 : -1, c - n, c + n].filter((o) => o >= 0 && o < n * n && comp[o]);
+    let id = size.length;
+    for (const o of near) if (id === size.length || size[comp[o]!]! > size[id]!) id = comp[o]!;
+    comp[c] = id;
+    size[id] = (size[id] ?? 0) + 1;
+    for (const o of near) {
+      const old = comp[o]!;
+      if (old === id) continue;
+      size[id]! += size[old]!;
+      size[old] = 0;
+      const todo = [o];
+      comp[o] = id;
+      while (todo.length) {
+        const q = todo.pop()!;
+        const qx = q % n;
+        for (const r of [qx > 0 ? q - 1 : -1, qx < n - 1 ? q + 1 : -1, q - n, q + n]) {
+          if (r < 0 || r >= n * n || comp[r] !== old) continue;
+          comp[r] = id;
+          todo.push(r);
+        }
       }
-    this.label();
+    }
+    if (size[id]! > size[this.mainComp]!) this.mainComp = id;
   }
   /** Back to the grid as it was built. */
   restore(): void {

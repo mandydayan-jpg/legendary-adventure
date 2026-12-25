@@ -19,6 +19,8 @@ export interface MenuActions {
   /** Everything in the village back to how it was at the beginning. */
   reset: () => void;
   quality: () => void;
+  /** Plays one sound as loud as it would be now. */
+  hear: () => void;
 }
 type Tab = 'who' | 'foe' | 'area' | 'set' | 'state';
 const TABS: readonly (readonly [Tab, string])[] = [['who', 'לוחם'], ['foe', 'אויב'], ['area', 'שטח'], ['set', 'הגדרות'], ['state', 'סטטוס']];
@@ -137,7 +139,9 @@ export class Menu {
       h('p.sight-text', {}, 'שינוי איכות טוען את המשחק מחדש.'),
       slider('שדה ראייה', 45, 75, 1, s.fov, (v) => `${v} מעלות`, (v) => ((s.fov = v), on.changed())), choice('תנודת מצלמה', [[1, 'עם תנודת הליכה'], [0, 'בלי']] as const, s.sway ? 1 : 0, (v) => ((s.sway = v === 1), on.changed())),
       h('h2', {}, 'שליטה'), slider('רגישות מבט', 0.2, 3, 0.05, s.sensitivity, (v) => v.toFixed(2), (v) => ((s.sensitivity = v), on.changed())),
-      h('p.facts', {}, 'מקש פעולה: דלתות, רכבים ומטעני פריצה'), choice('מקש פעולה', [['E', 'E'], ['F', 'F']] as const, s.useKey, (v) => ((s.useKey = v), on.changed(), this.refresh())), h('p.todo', {}, h('b', {}, '[NOT IMPLEMENTED]'), ' שמע: עוד אין צלילים במשחק.'),
+      h('p.facts', {}, 'מקש פעולה: דלתות, רכבים ומטעני פריצה'), choice('מקש פעולה', [['E', 'E'], ['F', 'F']] as const, s.useKey, (v) => ((s.useKey = v), on.changed(), this.refresh())),
+      h('h2', {}, 'שמע'), slider('עוצמת קול', 0, 1, 0.05, s.volume, (v) => `${Math.round(v * 100)}%`, (v) => ((s.volume = v), on.changed())), h('button.wide', { type: 'button', onclick: () => on.hear() }, 'השמעת ירייה לדוגמה'),
+      h('p.sight-text', {}, 'הכיוון, המרחק וההדהוד מחושבים לפי המקום בכפר. באוזניות שומעים מאיפה הקול מגיע.'),
       h('button.wide', { type: 'button', onclick: () => fullscreen() }, svg(ICON.full), 'מסך מלא'),
       h('h2', {}, 'מקשים במחשב'), h('dl.keys', {}, ...keysFor(s.useKey).map(([k, t]) => h('div', {}, h('dt', {}, k), h('dd', {}, t)))),
       h('h2', {}, 'בטלפון'), h('p.sight-text', {}, 'אגודל שמאל זז, אגודל ימין מביט. דחיפה מלאה קדימה היא ריצה. גרירה על כפתור הירי מכוונת בזמן ירי.'),

@@ -14,7 +14,9 @@ import { FIRING_LINE, START } from '../shared/outskirts.ts';
 import { EXIT } from '../shared/ride.ts';
 import { BURN_SEC, ENGINE_HITS_TO_BURN, STAGE, STAGE_NAMES } from '../shared/vehicles.ts';
 import type { Village } from '../shared/village.ts';
+import { Sound } from './audio.ts';
 import type { Action, Controls } from './input.ts';
+import type { Bank } from './mixer.ts';
 import { Arc } from './render/arc.ts';
 import type { Armoury } from './render/armoury.ts';
 import type { Loader } from './render/assets.ts';
@@ -80,6 +82,7 @@ export interface Parts {
   cars: Cars;
   store: Armoury;
   carFiles: Loader;
+  bank: Bank;
   settings: Settings;
   controls: Controls;
   gpu: string;
@@ -127,6 +130,7 @@ export class Play {
 
   /** Smoke, fire, sparks, marks and everything that flies. */
   private readonly fx: Effects;
+  private readonly sound: Sound;
   /** The way of the grenade in the hand or of the round in the launcher: what is drawn, what the rules say about it now, and how clearly it shows. */
   private readonly arc: Arc;
   private readonly flight = makeFlight();
@@ -181,6 +185,7 @@ export class Play {
     this.hud = new Hud(root);
     this.doors = new DoorView(this.e, village.doors.list);
     this.fx = new Effects(this.e, this.game, village, p.store);
+    this.sound = new Sound({ bank: p.bank, game: this.game, me: this.me, seat: this.seat, camera: this.e.camera, tier: this.e.q.tier });
     this.arc = new Arc(this.e, this.flight.path.length / 3);
     this.e.cars = p.cars.list;
     this.e.scene.add(this.doors.group);
@@ -188,7 +193,7 @@ export class Play {
     void p.store.arms().then((set) => (this.climber = new Climber(this.e, set, p.view.u.uProbe)));
     const button = (icon: keyof typeof ICON, label: string, run: () => void): HTMLElement => h('button', { type: 'button', 'aria-label': label, onclick: run }, svg(ICON[icon]));
     root.append(this.thumbs.root, h('div.corner', {}, button('menu', 'תפריט', () => this.act('menu')), button('status', 'סטטוס והתקדמות', () => this.act('status')), button('full', 'מסך מלא', () => fullscreen())), this.pane);
-    this.menu = new Menu(root, s, { changed: () => this.changed(), go: (to) => this.go(to), enter: () => this.enter(), aim: (on) => (this.wantAim = on), reset: () => this.reset(), quality: () => this.reload() }, this.status.root);
+    this.menu = new Menu(root, s, { changed: () => this.changed(), go: (to) => this.go(to), enter: () => this.enter(), aim: (on) => (this.wantAim = on), reset: () => this.reset(), quality: () => this.reload(), hear: () => this.sound.sample() }, this.status.root);
     this.c.onAction = (a) => this.act(a);
     this.c.onRelease = () => this.playing && this.open();
     addEventListener('resize', () => this.resize());
@@ -200,7 +205,6 @@ export class Play {
   start(): void {
     this.last = performance.now();
     this.p.engine.r.setAnimationLoop((now) => this.frame(now));
-    void this.seat.prepare(0);
   }
   stop(): void {
     this.p.engine.r.setAnimationLoop(null);
@@ -224,6 +228,7 @@ export class Play {
     e.weather = game.weather = s.weather;
     e.rain = s.weather === 'RAIN' ? 1 : 0;
     this.c.sensitivity = s.sensitivity;
+    this.sound.volume(s.volume);
     this.c.useKey = `Key${s.useKey}`;
     const kit = kitOf(s.role, s.sights[s.role]);
     if (me.role !== s.role || me.kit.sight !== kit.sight) {
@@ -306,11 +311,14 @@ export class Play {
     this.p.root.focus({ preventScroll: true });
     this.c.enabled = true;
     this.c.capture();
+    this.sound.start();
+    this.sound.pause(false);
     if (this.c.touch && !document.fullscreenElement) fullscreen(false);
   }
   private open(): void {
     this.c.enabled = false;
     this.c.release();
+    this.sound.pause(true);
     this.pane.classList.remove('on');
     this.p.root.classList.remove('playing');
     this.menu.toggle(true, true);
@@ -391,6 +399,7 @@ export class Play {
     this.seat.draw(dt);
     this.fx.update(running ? dt : 0, k);
     this.lead(dt, running);
+    this.sound.update(dt, k, running, this.e);
     this.e.still = !running;
     this.e.render(dt);
     this.display(dt);
@@ -444,7 +453,9 @@ export class Play {
       this.lastPitch = c.pitch;
     }
     this.climbed();
+    this.sound.late = this.spare;
     for (const q of g.events) this.on(q);
+    this.sound.step();
   }
   /** Times of the climb for the pictures of this step: one that has begun starts at its beginning, one that is over runs to its end. */
   private climbed(): void {
@@ -598,6 +609,7 @@ export class Play {
     const { view } = this.p;
     const cam = e.camera.position;
     this.fx.on(q);
+    this.sound.on(q);
     switch (q.t) {
       case 'shot':
       case 'launch': {
@@ -738,7 +750,7 @@ export class Play {
       ...(d ? [['רכב', `${(speedOf(d) * 3.6).toFixed(0)} קמ"ש, ${d.gear < 0 ? 'R' : d.gear || 'P'}, ${((d.revs * 30) / Math.PI).toFixed(0)} סל"ד, ${d.wheels[2].ground}`] as [string, string]] : []),
       ['תמונות בשנייה (FPS)', (1000 / this.ms).toFixed(0)], ['זמן לתמונה', `${this.ms.toFixed(1)} ms`], ['רזולוציה', `${Math.round(e.post.width)} x ${Math.round(e.post.height)}`], ['קנה מידה של הרזולוציה', `${Math.round(e.scale * 100)}%`],
       ['קריאות ציור', n(stats.calls)], ['משולשים', n(stats.triangles)], ['עצמים בשטח הפתוח', n(stats.objects)], ['טקסטורות וגאומטריות', `${n(r.info.memory.textures)} / ${n(r.info.memory.geometries)}`],
-      ['רמת איכות', ['נמוכה', 'בינונית', 'גבוהה'][e.q.tier]!], ['מעבד גרפי', this.p.gpu], ['מיקום', `${me.core.x.toFixed(1)}, ${me.core.z.toFixed(1)}`], ['לוחמים / רכבים', `${g.fighters.length} / ${g.vehicles.length}`],
+      ['רמת איכות', ['נמוכה', 'בינונית', 'גבוהה'][e.q.tier]!], ['מעבד גרפי', this.p.gpu], ['שמע', this.sound.state], ['מיקום', `${me.core.x.toFixed(1)}, ${me.core.z.toFixed(1)}`], ['לוחמים / רכבים', `${g.fighters.length} / ${g.vehicles.length}`],
       ['engineHits', car ? `${Math.min(car.engineHits, ENGINE_HITS_TO_BURN)} / ${ENGINE_HITS_TO_BURN}, רכב ${car.id + 1}, ${STAGE_NAMES[car.stage]}` : `0 / ${ENGINE_HITS_TO_BURN}`],
     ];
   }

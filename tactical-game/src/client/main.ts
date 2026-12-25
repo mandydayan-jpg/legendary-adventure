@@ -12,6 +12,7 @@ import { START } from '../shared/outskirts.ts';
 import type { Vehicle } from '../shared/village.ts';
 import { generateVillage } from '../shared/village.ts';
 import { Controls } from './input.ts';
+import { Bank } from './mixer.ts';
 import { Play, rememberedTier } from './play.ts';
 import { Armoury } from './render/armoury.ts';
 import { Loader } from './render/assets.ts';
@@ -71,7 +72,7 @@ async function boot(): Promise<void> {
   const q = QUALITY[tier];
   const small = tier < 2;
   // One bar for all files. The sizes are those of the files for this quality.
-  const want = [small ? 11.5e6 : 26e6, small ? 1.1e6 : 2.9e6, small ? 1.7e6 : 1.95e6, small ? 0.2e6 : 0.6e6];
+  const want = [small ? 11.5e6 : 26e6, small ? 1.1e6 : 2.9e6, small ? 1.7e6 : 1.95e6, small ? 0.2e6 : 0.6e6, 2.5e6];
   const got = want.map(() => 0);
   const count = (i: number) => (_: number, bytes: number): void => {
     got[i] = Math.min(bytes, want[i]!);
@@ -94,6 +95,9 @@ async function boot(): Promise<void> {
   const carFiles = new Loader('assets/cars/', count(2));
   const view = new ViewModel(engine, store);
   const cars = new Cars(engine, carFiles, (x, z) => village.terrain.at(x, z));
+  const bank = new Bank();
+  // The browser decodes the sounds while the rest is still being prepared. Without them the game goes on, only silent.
+  const heard = bank.load(new Loader('assets/sound/', count(4)), device.touch && small ? 32000 : 48000).catch((err: unknown) => (bank.problem = String(err)));
   let play: Play | null = null;
   await Promise.all([engine.load('assets/level/', count(0), village.outside, OLD_VEHICLES), view.equip(kitOf(settings.role, settings.sights[settings.role])), engine.air.load(engine.r, new Loader('assets/fx/', count(3)), small)]);
   text(line, 'מכין את השטח');
@@ -101,7 +105,7 @@ async function boot(): Promise<void> {
     await cars.add({ model: 'pickup', x: v.x, z: v.z, yaw: v.r * Math.PI * 0.5, ...lookOf(v) });
     if (v.id % 6 === 5) await breathe();
   }
-  play = new Play({ root, engine, village, view, cars, store, carFiles, settings, controls: new Controls(root, device.touch), gpu: device.gpu });
+  play = new Play({ root, engine, village, view, cars, store, carFiles, bank, settings, controls: new Controls(root, device.touch), gpu: device.gpu });
   Object.assign(window, { kav: play });
   play.resize();
   engine.warm(START.x, START.z);
@@ -109,12 +113,16 @@ async function boot(): Promise<void> {
   await breathe();
   play.prime(true);
   play.start();
+  // The vehicle beside the start is the first one that somebody gets into.
+  const cabin = play.seat.prepare(0);
   // The first pictures build the shaders and let the eye adapt, so they stay behind the cover.
   for (let i = 0; i < 6; i++) {
     await breathe();
     if (i === 2) play.prime(false);
   }
   engine.cut();
+  // Nobody waits forever for these two, they may still arrive during the game.
+  await Promise.race([Promise.all([heard, cabin]), new Promise((done) => setTimeout(done, 8000))]);
   await breathe();
   bar.style.transform = 'scaleX(1)';
   cover.classList.add('done');

@@ -94,10 +94,10 @@ export class Loader {
     return { meta: head.meta, a };
   }
 
-  async blobs(name: string): Promise<{ meta: Record<string, number>; files: { name: string; data: Uint8Array }[] }> {
+  async blobs<M = Record<string, number>>(name: string): Promise<{ meta: M; files: { name: string; data: Uint8Array }[] }> {
     const buf = await this.bytes(name);
     const hl = new DataView(buf).getUint32(4, true);
-    const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, hl))) as { meta: Record<string, number>; files: [string, number, number][] };
+    const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, hl))) as { meta: M; files: [string, number, number][] };
     return { meta: head.meta, files: head.files.map(([n, o, l]) => ({ name: n, data: new Uint8Array(buf, 8 + hl + o, l) })) };
   }
 

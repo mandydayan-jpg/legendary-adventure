@@ -20,6 +20,7 @@ const SOURCES: readonly (readonly [string, string, string])[] = [
   ['Three.js', 'MIT', 'https://github.com/mrdoob/three.js'],
   ['Poly Haven', 'CC0', 'https://polyhaven.com/license'],
   ['OpenGameArt: M4A1, AKM, RPG-7, HESCO', 'CC0', 'https://opengameart.org/'],
+  ['OpenGameArt: הקלטות של ירי, דלתות, צעדים, מתכת ורכב', 'CC0', 'https://opengameart.org/content/the-free-firearm-sound-library'],
   ['MakeHuman', 'CC0', 'https://github.com/makehumancommunity/makehuman'],
   ['milsymbol', 'MIT', 'https://github.com/spatialillusions/milsymbol'],
   ['IBM Plex Sans Hebrew', 'OFL-1.1', 'https://github.com/IBM/plex'],

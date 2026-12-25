@@ -338,6 +338,17 @@ export class Engine {
     this.lamps.prime();
   }
 
+  /** Builds the shaders of something new before it is seen for the first time, beside the running pictures. */
+  async build(o: THREE.Object3D): Promise<void> {
+    const { r } = this;
+    const before = r.getRenderTarget();
+    // They depend on where the picture goes to.
+    r.setRenderTarget(this.post.hdr);
+    const done = r.extensions.has('KHR_parallel_shader_compile') ? r.compileAsync(o, this.camera, this.scene) : r.compile(o, this.camera, this.scene);
+    r.setRenderTarget(before);
+    await done;
+  }
+
   render(dt: number): void {
     const { r, camera } = this;
     this.time += dt;
