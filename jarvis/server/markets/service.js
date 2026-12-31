@@ -1,6 +1,7 @@
 import { UserError, describeError } from '../errors.js';
 import { USER_AGENT, readLimited } from '../http.js';
 import { runLimited } from '../parallel.js';
+import { OVERVIEW, kindOf } from './names.js';
 
 const HOSTS = ['https://query1.finance.yahoo.com', 'https://query2.finance.yahoo.com'];
 const TIMEOUT_MS = 10_000;
@@ -8,18 +9,6 @@ const MAX_BYTES = 3_000_000;
 const PARALLEL = 4;
 const MAX_POINTS = 80;
 const MAX_WATCHLIST = 30;
-
-export const OVERVIEW = [
-  { symbol: '^GSPC', name: 'S&P 500', kind: 'index' },
-  { symbol: '^IXIC', name: 'נאסד"ק', kind: 'index' },
-  { symbol: '^TA125.TA', name: 'ת"א 125', kind: 'index' },
-  { symbol: 'TA35.TA', name: 'ת"א 35', kind: 'index' },
-  { symbol: 'ILS=X', name: 'דולר / שקל', kind: 'currency' },
-  { symbol: 'EURILS=X', name: 'אירו / שקל', kind: 'currency' },
-  { symbol: 'BTC-USD', name: 'ביטקוין', kind: 'crypto' },
-  { symbol: 'GC=F', name: 'זהב', kind: 'commodity' },
-  { symbol: 'BZ=F', name: 'נפט ברנט', kind: 'commodity' },
-];
 
 /** מאיזה שינוי יומי (באחוזים) התנועה נחשבת חריגה. */
 export const UNUSUAL_MOVE = { index: 1.5, currency: 1, crypto: 5, commodity: 3, stock: 4 };
@@ -121,7 +110,7 @@ export class MarketsService {
   }
 
   #instruments() {
-    const watchlist = this.#settings.get().watchlist.map((entry) => ({ ...entry, kind: 'stock' }));
+    const watchlist = this.#settings.get().watchlist.map((entry) => ({ ...entry, kind: kindOf(entry.symbol) }));
     return { overview: OVERVIEW, watchlist };
   }
 

@@ -1,4 +1,15 @@
-import { OVERVIEW } from './service.js';
+/** מה שמוצג בפאנל השווקים. */
+export const OVERVIEW = [
+  { symbol: '^GSPC', name: 'S&P 500', kind: 'index' },
+  { symbol: '^IXIC', name: 'נאסד"ק', kind: 'index' },
+  { symbol: '^TA125.TA', name: 'ת"א 125', kind: 'index' },
+  { symbol: 'TA35.TA', name: 'ת"א 35', kind: 'index' },
+  { symbol: 'ILS=X', name: 'דולר / שקל', kind: 'currency' },
+  { symbol: 'EURILS=X', name: 'אירו / שקל', kind: 'currency' },
+  { symbol: 'BTC-USD', name: 'ביטקוין', kind: 'crypto' },
+  { symbol: 'GC=F', name: 'זהב', kind: 'commodity' },
+  { symbol: 'BZ=F', name: 'נפט ברנט', kind: 'commodity' },
+];
 
 /** שמות נפוצים בעברית והסימול שלהם. שם שלא מופיע כאן לא מנחשים: מבקשים סימול. */
 const NAMES = [

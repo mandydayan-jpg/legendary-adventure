@@ -2,7 +2,7 @@
  * נתוני בדיקה בלבד. כל הידיעות, החברות והמקומות כאן מומצאים, והקובץ לא נטען על ידי המערכת עצמה.
  */
 import { SOURCES } from '../../server/news/sources.js';
-import { OVERVIEW } from '../../server/markets/service.js';
+import { OVERVIEW } from '../../server/markets/names.js';
 import { chart, googleItem, rss, rssItem } from '../helpers.js';
 
 const SITES = {

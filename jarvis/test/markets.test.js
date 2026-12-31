@@ -77,6 +77,12 @@ test('רשימת מניות: רק סימול שנבדק נכנס, בלי כפי�
   assert.throws(() => markets.removeFromWatchlist('NVDA'), /לא נמצא/);
 });
 
+test('מדד, מטבע וקריפטו ברשימה נשארים מה שהם, ולא מוצגים כמניה', () => {
+  const watchlist = ['NVDA', '^DJI', 'GBPILS=X', 'ETH-USD', 'SI=F', 'LUMI.TA', 'TA35.TA'].map((symbol) => ({ symbol, name: symbol }));
+  const markets = new MarketsService({ settings: { get: () => ({ watchlist }) }, fetchImpl: fakeFetch({}), now: () => NOW });
+  assert.deepEqual(markets.getSnapshot().watchlist.map((entry) => entry.kind), ['stock', 'index', 'currency', 'crypto', 'commodity', 'stock', 'index']);
+});
+
 test('בדיקת סימולים', () => {
   assert.equal(normalizeSymbol('^gspc'), '^GSPC');
   assert.equal(normalizeSymbol('eurils=x'), 'EURILS=X');
