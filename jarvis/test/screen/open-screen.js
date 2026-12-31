@@ -1,3 +1,6 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { after, before } from 'node:test';
 import { chromium } from 'playwright';
 import { SOURCES } from '../../server/news/sources.js';
@@ -6,17 +9,35 @@ import { fakeFetch, startTestServer } from '../helpers.js';
 
 /** זמן מרבי לבדיקה אחת. במחשב איטי הטעינה של מנוע הידיים לוקחת זמן. */
 export const LONG = { timeout: 60_000 };
+const MEDIA = ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'];
 let browser;
 before(async () => {
-  browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
+  browser = await chromium.launch({ args: MEDIA });
 });
 after(() => browser?.close());
 
-/** פותח את המסך, ורושם כל תקלה בדפדפן וכל פנייה לכתובת שמחוץ למחשב. */
-export async function openScreen(t, { awake = true, ...options } = {}) {
+/** דפדפן שהמיקרופון שלו משמיע קובץ, מההתחלה בכל פעם שהוא נפתח. */
+async function browserWithSound(t, sound) {
+  const dir = await mkdtemp(path.join(tmpdir(), 'jarvis-sound-'));
+  const file = path.join(dir, 'mic.wav');
+  await writeFile(file, sound);
+  const own = await chromium.launch({ args: [...MEDIA, `--use-file-for-fake-audio-capture=${file}%noloop`] });
+  t.after(async () => {
+    await own.close();
+    await rm(dir, { recursive: true, force: true, maxRetries: 5 });
+  });
+  return own;
+}
+
+/**
+ * פותח את המסך, ורושם כל תקלה בדפדפן וכל פנייה לכתובת שמחוץ למחשב.
+ * @param sound קובץ WAV שנשמע במיקרופון. ההרשאה כבר ניתנה.
+ * @param prepare קוד שרץ בדף לפני המסך עצמו
+ */
+export async function openScreen(t, { awake = true, sound = null, prepare = () => {}, ...options } = {}) {
   const app = await startTestServer(t, { sources: SOURCES, fetchImpl: fakeFetch(feedRoutes(Date.now())), ...options });
   await Promise.all([app.server.news.refresh(), app.server.markets.refresh()]);
-  const context = await browser.newContext({ locale: 'he-IL', viewport: { width: 1440, height: 900 } });
+  const context = await (sound ? await browserWithSound(t, sound) : browser).newContext({ locale: 'he-IL', viewport: { width: 1440, height: 900 }, ...(sound && { permissions: ['microphone'] }) });
   t.after(() => context.close());
   const outside = [];
   const problems = [];
@@ -31,6 +52,7 @@ export async function openScreen(t, { awake = true, ...options } = {}) {
     window.opened = [];
     window.open = (url) => window.opened.push(url);
   });
+  await context.addInitScript(prepare);
   const page = await context.newPage();
   page.on('pageerror', (error) => problems.push(error.message));
   page.on('console', (message) => message.type() === 'error' && problems.push(message.text()));

@@ -74,6 +74,7 @@ function points() {
 export function createOrb(canvas) {
   const target = { open: 0, energy: 0.1, alert: 0 };
   const now = { ...target };
+  let sound = 0; // כמה חזק נשמע עכשיו במיקרופון
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
   let gl = null;
   let uniforms = {};
@@ -130,7 +131,8 @@ export function createOrb(canvas) {
     last = at;
     clock += elapsed;
     const follow = 1 - Math.exp(-elapsed * 5);
-    for (const name of Object.keys(now)) now[name] += (target[name] - now[name]) * follow;
+    const wanted = { ...target, energy: Math.min(1, target.energy + sound) };
+    for (const name of Object.keys(now)) now[name] += (wanted[name] - now[name]) * follow;
     draw();
     schedule();
   }
@@ -174,6 +176,10 @@ export function createOrb(canvas) {
     set(next) {
       Object.assign(target, next);
       if (ready && calm.matches) still();
+    },
+    /** הכדור מגיב לקול. כך רואים שהמיקרופון באמת שומע. */
+    hear(level) {
+      sound = level ** 2;
     },
   };
 }

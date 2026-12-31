@@ -20,5 +20,6 @@ export default [
   },
   { files: ['server/**', 'test/**'], languageOptions: { globals: globals.node } },
   { files: ['public/**', 'test/screen/**'], languageOptions: { globals: globals.browser } },
+  { files: ['public/js/ears-worklet.js'], languageOptions: { globals: globals.audioWorklet } },
   { files: ['**/*.cjs'], languageOptions: { sourceType: 'commonjs', globals: globals.node } },
 ];

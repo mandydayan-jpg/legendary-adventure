@@ -162,11 +162,11 @@ test('הודעה מופיעה גם כשחלון ההגדרות פתוח, ליד�
   await page.fill('#drawer input[name=phone]', '12');
   await page.click('#drawer form button[type=submit]');
   await page.waitForSelector('#toasts:popover-open .toast.bad');
-  const toast = await page.locator('#toasts .toast').boundingBox();
+  const toast = await page.locator('#toasts .toast.bad').boundingBox();
   const drawer = await page.locator('#drawer').boundingBox();
   assert.ok(toast.x >= drawer.x + drawer.width, 'ההודעה לא מכסה את הטופס');
   const shown = await page.screenshot({ clip: toast });
-  await page.evaluate(() => document.querySelector('#toasts .toast').remove());
+  await page.evaluate(() => document.querySelector('#toasts .toast.bad').remove());
   assert.notDeepEqual(await page.screenshot({ clip: toast }), shown, 'באמת רואים אותה');
 });
 

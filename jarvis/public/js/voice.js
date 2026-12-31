@@ -15,31 +15,57 @@ export function onVoicesChanged(listener) {
 
 /** זמן קריאה סביר, למקרה שמוצגת רק כתובית. */
 const readingTime = (text) => Math.max(2_200, text.split(/\s+/).length * 380);
+/** תשובה מהמיקרופון מגיעה תוך פחות משנייה. בלי תשובה ההקראה ממשיכה. */
+const CHECK_MS = 1_500;
+const SHORT_PART = 24;
+
+/** המשפט הראשון בטקסט. short: גם פסיק מספיק, כדי שיהיו יותר רגעים של שקט שבהם אפשר לשמוע אם מישהו מדבר. */
+export function firstPart(text, { short = false } = {}) {
+  for (const { 0: mark, index } of text.matchAll(/[.!?]["”']?(?=\s)|[,;:](?=\s)/g)) {
+    const end = index + mark.length;
+    if (/^[.!?]/.test(mark) || (short && end >= SHORT_PART)) return text.slice(0, end);
+  }
+  return text;
+}
 
 export class Narrator {
   #settings;
+  #ears;
   #run = 0;
-  #release = null;
-  // eslint-disable-next-line no-unused-private-class-members -- בלי הפניה חיה, כרום מוחק את ההקראה באמצע
-  #current = null;
+  #finish = null; // מסיים את השלב הנוכחי, לפני הזמן אם צריך
+  #utterance = null;
+  #read = 0; // עד איפה הוקרא המשפט הנוכחי
+  #suspected = false;
+  #checking = false;
+  #heardByMic = false;
   speaking = false;
+  /** מה שעוד לא הוקרא. נשאר גם אחרי עצירה, כדי שאפשר יהיה להמשיך. */
+  rest = [];
 
-  constructor(settings) {
+  /**
+   * @param ears מי ששומע אם מדברים בזמן ההקראה: on() אומר אם הוא פועל, ו-tell(state) מעדכן אותו מה נשמע עכשיו.
+   */
+  constructor(settings, ears = { on: () => false, tell() {} }) {
     this.#settings = settings;
+    this.#ears = ears;
   }
 
   /** @returns true כשהכול הוקרא, false כשנעצר באמצע. */
   async play(segments, { onSegment = () => {}, onEnd = () => {} } = {}) {
     this.stop();
-    this.#run += 1;
     const run = this.#run;
     this.speaking = segments.length > 0;
-    for (const segment of segments) {
-      if (run !== this.#run) return false;
+    for (const [i, segment] of segments.entries()) {
       onSegment(segment);
-      await this.#say(segment.text);
+      let { text } = segment;
+      while (text) {
+        this.rest = [{ ...segment, text }, ...segments.slice(i + 1)];
+        const read = await this.#say(text);
+        if (run !== this.#run) return false;
+        text = text.slice(read).trim();
+      }
     }
-    if (run !== this.#run) return false;
+    this.rest = [];
     this.speaking = false;
     onEnd();
     return true;
@@ -48,35 +74,78 @@ export class Narrator {
   stop() {
     this.#run += 1;
     this.speaking = false;
-    synth?.cancel();
-    this.#release?.();
+    if (synth?.speaking || synth?.pending) synth.cancel();
+    this.#finish?.();
   }
 
-  #say(text) {
-    return new Promise((resolve) => {
-      let timer = 0;
-      const finish = () => {
-        clearTimeout(timer);
-        this.#release = null;
-        this.#current = null;
-        resolve();
+  /** מה שהמיקרופון שמע בזמן ההקראה: suspect משתיק אותה לרגע, ו-clear ממשיך מאותה מילה. */
+  heard({ type, leaking }) {
+    if (type === 'suspect' && this.#utterance) {
+      this.#suspected = true;
+      synth.cancel();
+      this.#finish(this.#read);
+    } else if (type === 'clear' && this.#checking) {
+      this.#heardByMic = leaking;
+      this.#finish();
+    }
+  }
+
+  /** מקריא משפט אחד, ואז בודק אם מישהו מדבר. מחזיר כמה מהטקסט הוקרא. */
+  async #say(text) {
+    const { enabled, name, rate } = this.#settings();
+    const voices = hebrewVoices();
+    const voice = voices.find((entry) => entry.name === name) ?? voices[0];
+    if (!enabled || !voice) {
+      this.#ears.tell('quiet');
+      await this.#step(readingTime(text));
+      return text.length;
+    }
+    const run = this.#run;
+    const part = this.#ears.on() ? firstPart(text, { short: this.#heardByMic }) : text;
+    this.#suspected = false;
+    this.#ears.tell('reading');
+    const read = await this.#speak(part, voice, rate);
+    if (run === this.#run && this.#ears.on()) {
+      this.#checking = true;
+      await this.#step(CHECK_MS, () => this.#suspected || this.#ears.tell('check'));
+      this.#checking = false;
+    }
+    return read;
+  }
+
+  async #speak(text, voice, rate) {
+    const utterance = new SpeechSynthesisUtterance(text);
+    Object.assign(utterance, { voice, lang: voice.lang, rate });
+    let blocked = false;
+    this.#read = 0;
+    this.#utterance = utterance; // בלי הפניה חיה, כרום מוחק את ההקראה באמצע
+    // יש דפדפנים שלא מודיעים על סיום. אחרי זמן ארוך מהצפוי ממשיכים הלאה.
+    const read = await this.#step((readingTime(text) * 2) / rate + 6_000, (finish) => {
+      utterance.onboundary = ({ charIndex }) => { this.#read = charIndex; };
+      utterance.onend = () => finish();
+      utterance.onerror = ({ error }) => {
+        blocked = error === 'not-allowed';
+        finish();
       };
-      this.#release = finish;
-      const { enabled, name, rate } = this.#settings();
-      const voices = hebrewVoices();
-      const voice = voices.find((entry) => entry.name === name) ?? voices[0];
-      if (!enabled || !voice) {
-        timer = setTimeout(finish, readingTime(text));
-        return;
-      }
-      const utterance = new SpeechSynthesisUtterance(text);
-      Object.assign(utterance, { voice, lang: voice.lang, rate });
-      utterance.onend = finish;
-      utterance.onerror = finish;
-      this.#current = utterance;
-      // יש דפדפנים שלא מודיעים על סיום. אחרי זמן ארוך מהצפוי ממשיכים הלאה.
-      timer = setTimeout(finish, (readingTime(text) * 2) / rate + 6_000);
       synth.speak(utterance);
+    });
+    this.#utterance = null;
+    // הדפדפן לא מרשה קול לפני לחיצה ראשונה במסך. אז הכתובית נשארת מספיק זמן לקריאה.
+    if (blocked) await this.#step(readingTime(text));
+    return read ?? text.length;
+  }
+
+  /** שלב אחד בהקראה. נגמר כשמסיימים אותו, ובכל מקרה אחרי limit. */
+  #step(limit, begin = () => {}) {
+    return new Promise((resolve) => {
+      const finish = (value) => {
+        clearTimeout(timer);
+        if (this.#finish === finish) this.#finish = null;
+        resolve(value);
+      };
+      const timer = setTimeout(() => finish(), limit);
+      this.#finish = finish;
+      begin(finish);
     });
   }
 }
@@ -91,22 +160,27 @@ const ERRORS = {
   'language-not-supported': 'הדפדפן הזה לא מזהה דיבור בעברית',
 };
 
-/** האזנה למשפט אחד, או האזנה רצופה כש-continuous פעיל. */
+/**
+ * האזנה למשפט אחד, או האזנה רצופה כש-continuous פעיל.
+ * track נותן ערוץ קול מוכן, במקום המיקרופון הרגיל. דפדפן ישן מתעלם ממנו ומקשיב למיקרופון.
+ */
 export class Listener {
   #recognition = null;
-  #wanted = null; // {continuous} כשצריך להאזין
+  #wanted = null; // {continuous, track} כשצריך להאזין
   #handlers;
+  #failedTracks = 0;
   active = false;
 
   constructor(handlers) {
     this.#handlers = handlers;
   }
 
-  start({ continuous = false } = {}) {
+  start({ continuous = false, track = null } = {}) {
     if (!Recognition) return;
-    this.#wanted = { continuous };
-    // אם ההאזנה הקודמת עוד נסגרת, onend יפתח את החדשה.
-    if (!this.#recognition) this.#open();
+    this.#wanted = { continuous, track };
+    // האזנה קודמת נסגרת קודם, ואז onend פותח את החדשה.
+    if (this.#recognition) this.#recognition.abort();
+    else this.#open();
   }
 
   stop() {
@@ -119,9 +193,19 @@ export class Listener {
     return this.#wanted !== null;
   }
 
+  /** האזנה רצופה שכבר פועלת, ואין צורך לפתוח חדשה. */
+  get running() {
+    return this.active && this.#wanted?.continuous === true;
+  }
+
   #open() {
     const mine = this.#wanted;
     const recognition = new Recognition();
+    // אם פעמיים לא הגיעה תוצאה מערוץ מוכן, חוזרים למיקרופון הרגיל.
+    const track = this.#failedTracks < 2 ? mine.track?.() : null;
+    if (track) this.#failedTracks += 1;
+    mine.track = null; // הוא מתאים רק לרגע הזה
+    let again = false;
     this.#recognition = recognition;
     Object.assign(recognition, { lang: 'he-IL', interimResults: true, continuous: mine.continuous, maxAlternatives: 1 });
     recognition.onstart = () => this.#setActive(true);
@@ -130,26 +214,34 @@ export class Listener {
       for (let i = event.resultIndex; i < event.results.length; i += 1) {
         const text = event.results[i][0].transcript.trim();
         if (!text) continue;
+        if (track) this.#failedTracks = -Infinity;
         if (event.results[i].isFinal) this.#handlers.onFinal(text);
         else this.#handlers.onInterim(text);
       }
     };
     recognition.onerror = (event) => {
       if (event.error === 'no-speech' || event.error === 'aborted') return;
+      again = Boolean(track);
+      if (again) return;
       this.#wanted = null;
-      this.#handlers.onError(ERRORS[event.error] ?? `זיהוי הדיבור נכשל (${event.error})`);
+      this.#handlers.onError(ERRORS[event.error] ?? `זיהוי הדיבור נכשל (${event.error})`, event.error);
     };
     recognition.onend = () => {
       this.#recognition = null;
-      if (this.#wanted === mine && !mine.continuous) this.#wanted = null;
+      if (this.#wanted === mine && !mine.continuous && !again) this.#wanted = null;
       this.#setActive(false);
       // הדפדפן סוגר האזנה רצופה מדי פעם, ואז פותחים אותה שוב.
       if (this.#wanted) setTimeout(() => this.#wanted && !this.#recognition && this.#open(), 300);
     };
     try {
-      recognition.start();
+      if (track) recognition.start(track);
+      else recognition.start();
     } catch (error) {
       this.#recognition = null;
+      if (track) {
+        this.#open();
+        return;
+      }
       this.#wanted = null;
       this.#handlers.onError(`זיהוי הדיבור לא נפתח: ${error.message}`);
     }

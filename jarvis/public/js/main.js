@@ -1,24 +1,23 @@
 import { api, connectEvents, get, post } from './api.js';
 import { createApprovals } from './approvals.js';
 import { createBoard } from './board.js';
-import { listenForClaps } from './clap.js';
 import { createComposer } from './compose.js';
 import { $, h, toast } from './dom.js';
 import { tidy } from './format.js';
 import { createDrawer } from './drawer.js';
 import { createHands } from './hands/index.js';
 import { createTutorial } from './hands/tutorial.js';
+import { createMicCard, showLevel } from './mic.js';
 import { createOrb } from './orb.js';
 import { activityPanel, categoryPanels, computerPanel, marketsPanel, topPanel, watchlistPanel } from './panels.js';
 import { createSpotlight } from './spotlight.js';
-import { Listener, Narrator, canListen, chime, hebrewVoices, onVoicesChanged } from './voice.js';
+import { createTalk } from './talk.js';
+import { chime, hebrewVoices, onVoicesChanged } from './voice.js';
 
 const { body } = document;
 const state = { settings: null, categories: {}, news: null, markets: null, log: [], contacts: [], system: null, battery: null };
 const orb = createOrb($('orb'));
 const board = createBoard($('board'), { dropZone: $('orb-box'), onChange: () => updateLayoutButton() });
-const narrator = new Narrator(() => state.settings.voice);
-let claps = null;
 let unusualSeen = null;
 const aiRuns = new Map(); // בקשות של המסך הזה שעוד לא הסתיימו: מזהה -> מצב
 
@@ -28,6 +27,44 @@ const ENERGY = { idle: 0.1, listening: 0.55, speaking: 0.8, thinking: 0.4 };
 function setMood(mood) {
   body.dataset.mood = mood;
   orb.set({ energy: ENERGY[mood] });
+}
+
+// ---------- מיקרופון ----------
+
+const talk = createTalk({
+  getVoice: () => state.settings?.voice,
+  getStage: () => body.dataset.stage,
+  on: {
+    wake,
+    clap: () => micCard.clap(),
+    interrupt,
+    listening() {
+      setMood('listening');
+      caption('', 'מקשיב…');
+    },
+    interim(text) {
+      setMood('listening');
+      caption('בקשה', text);
+    },
+    request: submit,
+    silence({ cancelled = false } = {}) {
+      restMood();
+      caption('', cancelled ? '' : 'לא נשמע דיבור');
+    },
+    consent: (run) => toast('את המילים מזהה שירות הדיבור של הדפדפן (למשל של Google ב-Chrome), ולכן מה שנאמר נשלח אליו.', { action: { label: 'מובן, להפעיל', run } }),
+    problem: (message) => toast(message, { bad: true }),
+    level: (level) => orb.hear(showLevel(level)),
+    change: showMic,
+  },
+});
+const { narrator } = talk;
+const micCard = createMicCard({ talk, getVoice: () => state.settings?.voice });
+
+function showMic() {
+  $('mic').setAttribute('aria-pressed', String(talk.listening));
+  $('mic').textContent = talk.listening ? 'מקשיב…' : talk.following ? 'אפשר לדבר' : 'דיבור';
+  micCard.draw();
+  drawer.refreshMic();
 }
 
 // ---------- כתובית והקראה ----------
@@ -40,10 +77,20 @@ function caption(who, text) {
   $('caption-text').textContent = tidy(text);
 }
 
-async function narrate(segments, { focus = null, captions = true, who = 'ג׳רוויס' } = {}) {
+let reading = null; // איך להציג את מה שמוקרא עכשיו
+let paused = null; // הקראה שנעצרה באמצע, ואפשר להמשיך אותה
+
+async function narrate(segments, options = {}) {
   if (!segments.length) return;
-  // הרשימה ולא הכדור: בזמן הקראה המיקרופון מושתק, כדי שהמערכת לא תשמע את עצמה.
-  listener.stop();
+  if (talk.busy) {
+    // לא מדברים כשמישהו באמצע לדבר. ההקראה מחכה ללחיצה.
+    paused = { segments, options };
+    suggest();
+    return;
+  }
+  const { focus = null, captions = true, who = 'ג׳רוויס' } = options;
+  talk.quiet();
+  reading = options;
   setMood('speaking');
   if (focus) board.focus(focus);
   await narrator.play(segments, {
@@ -54,22 +101,54 @@ async function narrate(segments, { focus = null, captions = true, who = 'ג׳ר�
     onEnd() {
       restMood();
       board.focus(null);
-      resumeListening();
+      talk.resume({ followUp: true });
     },
   });
 }
 
-function hush() {
+function stopReading() {
   narrator.stop();
   restMood();
   board.focus(null);
-  resumeListening();
+}
+
+function hush() {
+  stopReading();
+  talk.resume();
+}
+
+/** שומר את מה שעוד לא הוקרא. טקסט שמופיע ממילא על המסך, כמו בהדרכה, לא נשמר. */
+function keepRest() {
+  if (narrator.speaking && reading.captions !== false) paused = { segments: narrator.rest, options: reading };
+}
+
+/** מישהו התחיל לדבר: ההקראה נעצרת מיד. */
+function interrupt() {
+  if (!narrator.speaking) return;
+  keepRest();
+  stopReading();
+  caption('', 'ההקראה נעצרה');
+  suggest();
+}
+
+function carryOn() {
+  const { segments, options } = paused;
+  paused = null;
+  suggest();
+  narrate(segments, options);
 }
 
 // ---------- בקשות ----------
 
-function suggest(list = []) {
-  $('suggestions').replaceChildren(...list.map(({ label, command }) => h('button', { class: 'btn', type: 'button', onclick: () => submit(command) }, label)));
+const CARRY_ON = /^(?:כן[ ,]+)?(?:תמשיכי?|המשך|להמשיך)(?: (?:להקריא|לקרוא|בבקשה|מאיפה שהפסקת))*[.!]?$/;
+
+let offers = [];
+
+/** הצעות להמשך לפי התשובה האחרונה, וכפתור שממשיך הקראה שנעצרה באמצע. */
+function suggest(list = offers, { thinking = false } = {}) {
+  offers = list;
+  const offer = (label, onclick) => h('button', { class: 'btn', type: 'button', onclick }, label);
+  $('suggestions').replaceChildren(...(paused && !thinking ? [offer('להמשיך להקריא', carryOn)] : []), ...list.map(({ label, command }) => offer(label, () => submit(command))));
 }
 
 function applyAnswer(answer) {
@@ -106,14 +185,20 @@ function onAi({ id, status, text, answer }) {
     // הבקשה נעצרה, ולכן אין תשובה. "חושב…" לא נשאר על המסך.
     if ($('caption-who').textContent === 'AI') caption('', '');
     restMood();
+    suggest();
   }
 }
 
 async function submit(text) {
   const request = text.trim();
   if (!request) return;
+  if (paused && CARRY_ON.test(request)) {
+    carryOn();
+    return;
+  }
+  keepRest();
   hush();
-  suggest();
+  suggest([], { thinking: true });
   caption('בקשה', request);
   setMood('thinking');
   // המזהה נקבע כאן, כי העדכון הראשון של ה-AI יכול להגיע לפני התשובה לבקשה עצמה.
@@ -129,6 +214,7 @@ async function submit(text) {
     await applyAnswer(answer);
   } catch (error) {
     aiRuns.delete(run);
+    suggest();
     caption('', error.message);
     toast(error.message, { bad: true });
   }
@@ -178,6 +264,8 @@ const drawer = createDrawer({
   },
   onSettings: setSettings,
   onTutorial: () => startHands({ teach: true }),
+  onSample: () => narrate([{ text: 'ככה זה נשמע.' }], { captions: false }),
+  talk,
 });
 
 // ---------- שליטה בידיים ----------
@@ -307,7 +395,7 @@ function setSettings(settings) {
   const { enabled } = settings.voice;
   $('toggle-voice').textContent = enabled ? 'הקראה פועלת' : 'הקראה כבויה';
   $('toggle-voice').setAttribute('aria-pressed', String(enabled));
-  updateListening();
+  talk.update();
 }
 
 function setLog(log) {
@@ -362,9 +450,10 @@ let waking = false;
 async function wake() {
   if (body.dataset.stage !== 'standby' || waking) return;
   waking = true;
-  stopClaps();
+  micCard.clear();
   if (state.settings?.voice.enabled) chime();
   body.dataset.stage = 'waking';
+  talk.update(); // מעכשיו המיקרופון שם לב לדיבור, ולא למחיאות
   orb.set({ open: 1, energy: 0.7 });
   const answer = await post('/briefing').catch((error) => ({ segments: [{ panel: null, text: error.message }] }));
   $('greeting').textContent = answer.segments[0]?.text ?? '';
@@ -374,12 +463,15 @@ async function wake() {
   waking = false;
   pollSystem();
   if (handsWanted || state.settings?.hands.auto) startHands({ teach: false });
+  if (micCard.inviting) toast('כדי לעצור את ההקראה בדיבור צריך לאשר את המיקרופון.', { action: { label: 'להפעיל מיקרופון', run: talk.allow } });
   await narrate(answer.segments);
 }
 
 function sleep() {
-  hush();
-  listener.stop();
+  stopReading();
+  talk.quiet();
+  paused = null;
+  suggest([]);
   spotlight.close();
   tutorial.close();
   hands.stop();
@@ -387,103 +479,8 @@ function sleep() {
   $('greeting').textContent = '';
   body.dataset.stage = 'standby';
   drawBoot();
-  updateListening();
+  talk.update();
   $('wake').focus();
-}
-
-// ---------- מיקרופון ----------
-
-const consentKey = 'jarvis-speech-consent';
-const listener = new Listener({
-  onState(active) {
-    $('mic').setAttribute('aria-pressed', String(active));
-    $('mic').textContent = active ? 'מקשיב…' : 'דיבור';
-    if (active && pushToTalk) setMood('listening');
-    else if (body.dataset.mood === 'listening') setMood('idle');
-    if (pushToTalk && !active && !listener.wanted) {
-      pushToTalk = false;
-      caption('', 'לא נשמע דיבור');
-    }
-  },
-  onInterim: (text) => caption('בקשה', text),
-  onFinal: hear,
-  onError: (message) => toast(message, { bad: true }),
-});
-
-const NAME = /^(?:(?:היי|הי|הלו|אוקיי|hey|hi)\s+)?(?:ג[׳']?רוויס|ג[׳']?ארוויס|jarvis)[\s,:]*/i;
-const WAKE_PHRASE = /daddy.?s home|wake up|התעורר|תתעורר|קום/i;
-let pushToTalk = false;
-
-function hear(text) {
-  if (pushToTalk) {
-    pushToTalk = false;
-    submit(text);
-    return;
-  }
-  // בהאזנה קבועה מגיבים רק למשפט שפונה למערכת בשם.
-  const named = NAME.test(text);
-  if (body.dataset.stage === 'standby') {
-    if (named || WAKE_PHRASE.test(text)) wake();
-  } else if (named) {
-    submit(text.replace(NAME, '') || 'עזרה');
-  }
-}
-
-function talk() {
-  if (!canListen) {
-    toast('הדפדפן הזה לא תומך בזיהוי דיבור. כדאי לנסות ב-Chrome או ב-Edge.', { bad: true });
-    return;
-  }
-  if (pushToTalk) {
-    pushToTalk = false;
-    hush();
-    if (!state.settings.voice.alwaysListen) listener.stop();
-    return;
-  }
-  const start = () => {
-    hush();
-    pushToTalk = true;
-    setMood('listening');
-    caption('', 'אפשר לדבר עכשיו');
-    if (!listener.active) listener.start({ continuous: state.settings.voice.alwaysListen });
-  };
-  if (localStorage.getItem(consentKey) === 'yes') {
-    start();
-    return;
-  }
-  toast('זיהוי הדיבור נעשה בשירות של הדפדפן (למשל Google ב-Chrome), ולכן הקול נשלח אליו.', { action: { label: 'מובן, להפעיל', run: () => { localStorage.setItem(consentKey, 'yes'); start(); } } });
-}
-
-function resumeListening() {
-  if (state.settings?.voice.alwaysListen && !narrator.speaking && !listener.active) listener.start({ continuous: true });
-}
-
-function stopClaps() {
-  claps?.stop();
-  claps = null;
-}
-
-/** מפעיל את ההאזנה למחיאות כף רק במסך ההמתנה, ורק אם כבר ניתנה הרשאה למיקרופון. */
-async function updateListening({ ask = false } = {}) {
-  const wanted = state.settings.voice.clapWake && body.dataset.stage === 'standby';
-  const button = $('enable-clap');
-  if (!wanted) {
-    stopClaps();
-    button.hidden = true;
-    $('wake-hint').textContent = 'לחיצה או מקש רווח';
-  } else if (!claps) {
-    const permission = await navigator.permissions?.query({ name: 'microphone' }).then((result) => result.state, () => 'prompt');
-    if (ask || permission === 'granted') {
-      const started = await listenForClaps(wake);
-      if (claps || body.dataset.stage !== 'standby') started?.stop();
-      else claps = started;
-      if (ask && !started) toast('אין גישה למיקרופון, ולכן מחיאות כף לא יעירו את המערכת', { bad: true });
-    }
-    button.hidden = Boolean(claps?.running);
-    $('wake-hint').textContent = claps?.running ? 'שתי מחיאות כף, לחיצה או מקש רווח' : 'לחיצה או מקש רווח';
-  }
-  if (state.settings.voice.alwaysListen) resumeListening();
-  else if (!pushToTalk) listener.stop();
 }
 
 // ---------- מצב המחשב ----------
@@ -515,13 +512,12 @@ function tickClock() {
 }
 
 $('wake').addEventListener('click', wake);
-$('enable-clap').addEventListener('click', () => updateListening({ ask: true }));
 $('sleep').addEventListener('click', sleep);
 $('open-settings').addEventListener('click', () => drawer.open('general'));
 $('tidy').addEventListener('click', board.reset);
 $('hands').addEventListener('click', () => (hands.state === 'off' ? startHands() : stopHands()));
 $('pending').addEventListener('click', () => approvals.show());
-$('mic').addEventListener('click', talk);
+$('mic').addEventListener('click', talk.toggle);
 $('quick-briefing').addEventListener('click', () => submit('תדריך'));
 $('quick-message').addEventListener('click', () => composer.open());
 $('quick-help').addEventListener('click', () => drawer.open('help'));

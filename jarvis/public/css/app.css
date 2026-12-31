@@ -79,7 +79,14 @@ a.btn { display: inline-flex; align-items: center; }
 .hint { color: var(--ink-2); font-size: 14px; }
 .boot { position: absolute; top: 44%; left: calc(50% - min(56vh, 74vw) / 2 - 24px); transform: translate(-100%, -50%); display: grid; gap: 6px; text-align: right; color: var(--ink-2); font-size: 14px; white-space: nowrap; }
 .boot li { padding-inline-end: 12px; border-inline-end: 2px solid var(--frame); }
-[data-stage='waking'] .standby :is(.wake, .hint, #enable-clap, .boot) { visibility: hidden; }
+/* הכרטיס של המיקרופון, בצד השני של הכדור */
+.mic-card { position: absolute; top: 44%; right: calc(50% - min(56vh, 74vw) / 2 - 24px); transform: translate(100%, -50%); display: grid; gap: 10px; width: min(340px, 50vw - min(56vh, 74vw) / 2 - 48px); text-align: right; }
+.mic-card h2 { font-size: 18px; font-weight: 600; line-height: 1.35; }
+.mic-card .btn { justify-self: start; }
+.mic-card .note { padding: 6px 10px; border-radius: 6px; background: var(--raised); }
+.mic-level { height: 6px; border-radius: 3px; background: #1a2740; overflow: hidden; }
+.mic-level::before { content: ''; display: block; height: 100%; border-radius: 3px; background: var(--accent); transform: scaleX(var(--level, 0)); transform-origin: 100% 0; transition: transform .1s linear; }
+[data-stage='waking'] .standby :is(.wake, .hint, .mic-card, .boot) { visibility: hidden; }
 [data-stage='active'] .standby { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .5s, visibility 0s .5s; }
 body:not([data-stage='active']) :is(.topbar, .board, .console) { visibility: hidden; opacity: 0; }
 body:not([data-stage='active']) { height: 100dvh; overflow: hidden; }
@@ -349,6 +356,7 @@ body:has(.drawer[open]) .toasts { left: clamp(24px, 100vw - 384px, 544px); } /* 
   .caption { font-size: 17px; }
   [data-stage='active'] .orb { inset: 2px auto auto 14px; width: 50px; z-index: 9; }
   .boot { position: static; transform: none; margin-bottom: 18px; text-align: center; }
+  .mic-card { position: static; transform: none; width: min(420px, 100%); margin-top: 16px; }
   .boot li { padding: 0; border: 0; }
 }
 @media (max-width: 560px) {

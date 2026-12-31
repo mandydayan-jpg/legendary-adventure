@@ -4,7 +4,7 @@ import { JsonStore } from './store.js';
 
 export const DEFAULT_SETTINGS = Object.freeze({
   displayName: '',
-  voice: { enabled: true, name: '', rate: 1, alwaysListen: false, clapWake: true },
+  voice: { enabled: true, name: '', rate: 1, clapWake: true, bargeIn: true, alwaysListen: false },
   hands: { auto: false },
   news: { minOutlets: 3, english: false, disabledSources: [] },
   watchlist: [],
@@ -57,8 +57,9 @@ const SCHEMA = {
     enabled: [flag, 'הקראה בקול'],
     name: [text(200), 'קול'],
     rate: [number(0.5, 2), 'מהירות דיבור'],
+    clapWake: [flag, 'התעוררות במחיאות כף'],
+    bargeIn: [flag, 'עצירת ההקראה כשמדברים'],
     alwaysListen: [flag, 'האזנה קבועה'],
-    clapWake: [flag, 'התעוררות במחיאת כף'],
   },
   hands: { auto: [flag, 'הפעלת המצלמה'] },
   news: {

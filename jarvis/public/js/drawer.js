@@ -2,9 +2,11 @@ import { api, get, post } from './api.js';
 import { $, externalLink, h, toast } from './dom.js';
 import { AI_EXAMPLES, EXAMPLES } from './examples.js';
 import { ago, moment, phone } from './format.js';
+import { microphones } from './ears.js';
 import { gestureTable } from './hands/tutorial.js';
+import { micStatus } from './mic.js';
 import { logRow } from './panels.js';
-import { Narrator, canListen, hebrewVoices } from './voice.js';
+import { canListen, hebrewVoices } from './voice.js';
 
 const TABS = [
   ['help', 'מה אפשר לבקש'],
@@ -53,9 +55,10 @@ const AI_SERVICES = [
   },
 ];
 
-export function createDrawer({ state, onCommand, onSettings, onTutorial }) {
+export function createDrawer({ state, onCommand, onSettings, onTutorial, onSample, talk }) {
   const dialog = $('drawer');
   let current = 'general';
+  let micBox = null;
 
   async function save(patch, { quiet = false } = {}) {
     try {
@@ -80,6 +83,7 @@ export function createDrawer({ state, onCommand, onSettings, onTutorial }) {
     help() {
       return [
         h('p', null, 'אפשר לכתוב או לומר משפט רגיל, במילים שלך, וגם כמה בקשות יחד: "תפתח כרום ותגיד לי מה השעה". לחיצה על דוגמה מעבירה אותה לשורת הבקשה.'),
+        h('p', null, 'בזמן הקראה פשוט מתחילים לדבר, והיא נעצרת ומקשיבה. "תמשיך" מחזיר אותה לאותו מקום.'),
         EXAMPLES.map(([title, list]) => examples(title, list)),
         aiWorks()
           ? examples('שאלות פתוחות, עם ה-AI', AI_EXAMPLES)
@@ -91,7 +95,6 @@ export function createDrawer({ state, onCommand, onSettings, onTutorial }) {
     general() {
       const { settings } = state;
       const voices = hebrewVoices();
-      const narrator = new Narrator(() => state.settings.voice);
       const chosen = voices.find((voice) => voice.name === settings.voice.name) ?? voices[0];
       const online = h('span');
       const tellIfOnline = (voice) => {
@@ -106,9 +109,11 @@ export function createDrawer({ state, onCommand, onSettings, onTutorial }) {
           ? row('קול', h('select', { dir: 'ltr', onchange: (event) => { tellIfOnline(voices[event.target.selectedIndex]); save({ voice: { name: event.target.value } }); } }, voices.map((voice) => h('option', { value: voice.name, selected: voice === chosen }, voice.name))), online)
           : h('p', { class: 'warning' }, 'בדפדפן הזה לא נמצא קול בעברית, ולכן יוצגו כתוביות בלבד. ב-Windows כדאי לפתוח את המערכת ב-Microsoft Edge, או להתקין דיבור בעברית: הגדרות, שעה ושפה, שפה.'),
         row('מהירות', h('input', { type: 'range', min: 0.7, max: 1.5, step: 0.05, value: settings.voice.rate, onchange: (event) => save({ voice: { rate: Number(event.target.value) } }) })),
-        h('button', { class: 'btn', type: 'button', onclick: () => narrator.play([{ text: 'ככה זה נשמע.' }]) }, 'השמעת דוגמה'),
-        h('h3', null, 'התעוררות והאזנה'),
+        h('button', { class: 'btn', type: 'button', onclick: onSample }, 'השמעת דוגמה'),
+        h('h3', null, 'מיקרופון'),
+        micBox = h('div', { class: 'stack' }),
         row('התעוררות בשתי מחיאות כף', toggle(settings.voice.clapWake, (clapWake) => save({ voice: { clapWake } })), 'פועל במסך ההמתנה. הקול מנותח במחשב הזה בלבד ולא נשמר.'),
+        row('לעצור את ההקראה כשמתחילים לדבר', toggle(settings.voice.bargeIn, (bargeIn) => save({ voice: { bargeIn } })), 'המחשב שם לב לבד שמישהו מדבר. אחרי תשובה אפשר להמשיך לדבר עוד כמה שניות, בלי ללחוץ.'),
         row('האזנה קבועה לשם "ג׳רוויס"', toggle(settings.voice.alwaysListen, (alwaysListen) => save({ voice: { alwaysListen } })), canListen ? 'כשהאפשרות פועלת, הדפדפן שולח את הקול מהמיקרופון לשירות זיהוי הדיבור שלו (למשל Google ב-Chrome). לכן היא כבויה עד שמפעילים אותה.' : 'הדפדפן הזה לא תומך בזיהוי דיבור. כדאי לנסות ב-Chrome או ב-Edge.'),
       ];
     },
@@ -307,6 +312,16 @@ export function createDrawer({ state, onCommand, onSettings, onTutorial }) {
     },
   };
 
+  /** המיקרופון נפתח, נסגר או הוחלף. שאר ההגדרות נשארות כמו שהן. */
+  async function drawMic() {
+    if (!micBox?.isConnected) return;
+    const box = micBox;
+    const list = talk.mic.on ? await microphones() : [];
+    box.replaceChildren(...micStatus(talk), ...(list.length > 1
+      ? [row('איזה מיקרופון', h('select', { onchange: (event) => talk.mic.choose(event.target.value) }, list.map(({ deviceId, label }) => h('option', { value: deviceId, selected: deviceId === (talk.mic.chosen || 'default') }, label))))]
+      : []));
+  }
+
   function open(tab = current, note = '') {
     current = tab;
     dialog.replaceChildren(
@@ -315,6 +330,7 @@ export function createDrawer({ state, onCommand, onSettings, onTutorial }) {
       h('div', { class: 'content' }, views[tab](note)),
     );
     if (!dialog.open) dialog.showModal();
+    drawMic();
   }
 
   return {
@@ -323,5 +339,6 @@ export function createDrawer({ state, onCommand, onSettings, onTutorial }) {
     refresh(tab) {
       if (dialog.open && current === tab) open(tab);
     },
+    refreshMic: drawMic,
   };
 }
