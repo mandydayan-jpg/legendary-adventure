@@ -11,8 +11,8 @@
   "scripts": {
     "start": "node server/index.js --open",
     "server": "node server/index.js",
-    "test": "node --test \"test/*.test.js\"",
-    "test:screen": "node --test \"test/screen/*.test.js\""
+    "test": "node --test test/*.test.js",
+    "test:screen": "node --test test/screen/*.test.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",

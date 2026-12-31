@@ -75,10 +75,12 @@ $ProgressPreference='SilentlyContinue'
 try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch {}
 `;
 
-/** מריץ סקריפט PowerShell. נתונים עוברים דרך env בלבד ונקראים כ-$env:NAME. */
+/**
+ * מריץ סקריפט PowerShell. נתונים עוברים דרך env בלבד ונקראים כ-$env:NAME.
+ * לא משתמשים ב-EncodedCommand, כי איתו השגיאות חוזרות כ-XML ולא כטקסט.
+ */
 export function powershell(script, options = {}) {
-  const encoded = Buffer.from(POWERSHELL_PRELUDE + script, 'utf16le').toString('base64');
-  return runProcess('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-OutputFormat', 'Text', '-EncodedCommand', encoded], options);
+  return runProcess('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', POWERSHELL_PRELUDE + script], options);
 }
 
 async function powershellOrThrow(script, options) {
