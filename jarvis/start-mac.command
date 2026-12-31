@@ -2,6 +2,8 @@
 cd "$(dirname "$0")" || exit 1
 # The installation keeps its own copy of Node.js in a folder next to this one.
 export PATH="$PWD/../node/bin:$PATH:/usr/local/bin:/opt/homebrew/bin"
+# Some antivirus programs check secure connections with a certificate of their own. The Mac trusts it, and so will Node.js.
+export NODE_USE_SYSTEM_CA=1
 
 needs_node() {
   echo

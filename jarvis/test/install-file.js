@@ -47,7 +47,7 @@ const first = await startAndStop(install, options, async () => {
   await second.close();
   assert.ok(existsSync(marker));
 });
-assert.match(first.output, /1 of 3: Node\.js[^]*2 of 3: Jarvis[^]*3 of 3[^]*Jarvis is installed\. It opens now[^]*Downloading the components/);
+assert.match(first.output, /1 of 3: Node\.js[^]*2 of 3: Jarvis[^]*3 of 3[^]*The Jarvis icon is on the desktop[^]*Downloading the components/);
 assert.ok(first.output.includes(`Node.js: ${engine}`), first.output);
 assert.equal(first.state.settings.displayName, 'דנה');
 
@@ -55,7 +55,7 @@ assert.equal(first.state.settings.displayName, 'דנה');
 const update = await startAndStop(install, options);
 assert.ok(!existsSync(marker));
 assert.doesNotMatch(update.output, /1 of 3/);
-assert.match(update.output, /2 of 3[^]*Jarvis is installed\. It opens now/);
+assert.match(update.output, /2 of 3[^]*The Jarvis icon is on the desktop/);
 assert.equal(update.state.settings.displayName, 'דנה');
 
 // הסמל בשולחן העבודה.
@@ -79,5 +79,6 @@ if (isWindows) {
 } else {
   await startAndStop([path.join(user, 'Desktop', 'Jarvis.command'), []], { cwd: base, env });
 }
+console.log(first.output.replace(/^.*\r(?!\n)/gm, '')); // מה שרואים בחלון, בלי פס ההתקדמות
 console.log(`הותקן ועלה אחרי ${first.seconds} שניות, ועדכון לקח ${update.seconds}.`);
 process.exit(0);

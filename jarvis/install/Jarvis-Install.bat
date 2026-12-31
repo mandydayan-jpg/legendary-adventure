@@ -88,12 +88,12 @@ set "PS=%PS% } catch { [IO.File]::Delete($file); throw } }"
 "%SYS%\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "%PS%"
 if errorlevel 1 goto no_icon
 echo.
-echo   Jarvis is installed. It opens now, and from now on with the Jarvis icon on the desktop.
+echo   The Jarvis icon is on the desktop. From now on, open Jarvis with it.
 goto start
 
 :no_icon
 echo.
-echo   Jarvis is installed, but the icon could not be added. From now on, open it with this file:
+echo   The icon could not be added. From now on, open Jarvis with this file:
 echo   "%TARGET%\app\start-windows.bat"
 
 :start

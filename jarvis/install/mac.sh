@@ -68,9 +68,9 @@ main() {
 
   echo "  3 of 3: The Jarvis icon"
   if { printf '#!/bin/bash\nexec %q\n' "$TARGET/app/start-mac.command" >"$icon" && chmod +x "$icon"; } 2>/dev/null; then
-    printf '\n  Jarvis is installed. It opens now, and from now on with the Jarvis icon on the desktop.\n'
+    printf '\n  The Jarvis icon is on the desktop. From now on, open Jarvis with it.\n'
   else
-    printf '\n  Jarvis is installed, but the icon could not be added. From now on, open it with this file:\n  %s\n' "$TARGET/app/start-mac.command"
+    printf '\n  The icon could not be added. From now on, open Jarvis with this file:\n  %s\n' "$TARGET/app/start-mac.command"
   fi
   exec "$TARGET/app/start-mac.command" </dev/null
 }
