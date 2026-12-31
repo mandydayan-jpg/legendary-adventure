@@ -1,7 +1,7 @@
 import { describeError } from '../errors.js';
 import { USER_AGENT, readLimited } from '../http.js';
 import { runLimited } from '../parallel.js';
-import { buildStories } from './cluster.js';
+import { buildStories, titleKey } from './cluster.js';
 import { domainOf, isTranslatedSite, outletDisplayName, outletId, withoutSiteName } from './outlets.js';
 import { decodeBody, parseFeed, parseGoogleNewsItem } from './parse.js';
 import { CATEGORIES, SOURCES, searchSource } from './sources.js';
@@ -10,6 +10,7 @@ const FETCH_TIMEOUT_MS = 12_000;
 const MAX_FEED_BYTES = 8_000_000;
 const PARALLEL = 8;
 const KEEP_ANSWER_MS = 3 * 3_600_000;
+const MAX_TIME_CHECKS = 40; // בכל רענון. כתבה שכבר נבדקה לא נבדקת שוב
 const STORIES_PER_CATEGORY = 4;
 const TOP_STORIES = 5;
 const TOPIC_STORIES = 12;
@@ -100,12 +101,17 @@ function assignOutlets(mentions) {
     .filter(({ outlet, outletName }) => !isTranslatedSite(outlet, outletName));
 }
 
-export function selectBigStories(stories, minOutlets) {
+function selectBigStories(stories, minOutlets) {
   const isBig = (story) => story.outlets.length >= Math.max(2, minOutlets + (CATEGORIES[story.category]?.minOutletsOffset ?? 0));
   const big = stories.filter(isBig);
+  const top = big.filter((story) => story.outlets.length >= minOutlets).slice(0, TOP_STORIES);
   const categories = {};
-  for (const id of Object.keys(CATEGORIES)) categories[id] = big.filter((story) => story.category === id).slice(0, STORIES_PER_CATEGORY);
-  return { top: big.filter((story) => story.outlets.length >= minOutlets).slice(0, TOP_STORIES), categories };
+  for (const id of Object.keys(CATEGORIES)) {
+    const own = big.filter((story) => story.category === id);
+    // הפאנל של התחום לא חוזר על סיפורים שמופיעים למעלה, ולכן נשלחים גם הבאים אחריהם.
+    categories[id] = own.slice(0, STORIES_PER_CATEGORY + own.filter((story) => top.includes(story)).length);
+  }
+  return { top, categories };
 }
 
 export class NewsService {
@@ -117,6 +123,7 @@ export class NewsService {
   #running = null;
   #health = new Map();
   #answers = new Map();
+  #times = new Map();
   #snapshot = { updatedAt: null, top: [], categories: {} };
 
   constructor({ settings, fetchImpl = fetch, sources = SOURCES, now = Date.now, onUpdate = () => {} }) {
@@ -190,14 +197,48 @@ export class NewsService {
     if (answered > 0) {
       const now = this.#now();
       // מקור שלא ענה הפעם משתתף עם התשובה האחרונה שלו, כדי שתקלה רגעית לא תעלים סיפורים מהמסך.
-      const mentions = sources.flatMap(({ id }) => this.#answerOf(id)?.mentions ?? []);
-      const stories = buildStories(assignOutlets(mentions), { now });
-      this.#snapshot = { updatedAt: now, ...selectBigStories(stories, this.#settings.get().news.minOutlets) };
+      const mentions = assignOutlets(sources.flatMap(({ id }) => this.#answerOf(id)?.mentions ?? []));
+      const { minOutlets } = this.#settings.get().news;
+      await this.#findTimes(mentions, minOutlets, now);
+      const stories = this.#stories(mentions, now).filter((story) => story.publishedAt);
+      this.#snapshot = { updatedAt: now, ...selectBigStories(stories, minOutlets) };
     }
     this.#snapshot.sourcesOk = answered;
     this.#snapshot.sourcesTotal = sources.length;
     this.#onUpdate(this.getSnapshot());
     return this.getSnapshot();
+  }
+
+  #stories(mentions, now) {
+    const timed = mentions.map((mention) => (mention.publishedAt || !this.#times.has(mention.link) ? mention : { ...mention, publishedAt: this.#times.get(mention.link), timeChecked: true }));
+    return buildStories(timed, { now });
+  }
+
+  /**
+   * Google News נותן שעה רק לכתבה הראשית בכל קבוצה, וכתבה קשורה יכולה להיות בת שבוע.
+   * לכן לפני שכותרת כזאת מוצגת, השעה שלה נבדקת בחיפוש של הכותרת המדויקת.
+   */
+  async #findTimes(mentions, minOutlets, now) {
+    const links = new Set(mentions.map(({ link }) => link));
+    for (const link of this.#times.keys()) if (!links.has(link)) this.#times.delete(link);
+    try {
+      for (let left = MAX_TIME_CHECKS; left > 0;) {
+        const candidates = this.#stories(mentions, now).filter((story) => story.publishedAt || story.unchecked);
+        const { top, categories } = selectBigStories(candidates, minOutlets);
+        const articles = [...new Set([top, ...Object.values(categories)].flat())].map((story) => story.unchecked).filter(Boolean).slice(0, left);
+        if (!articles.length) return;
+        for (const article of articles) this.#times.set(article.link, await this.#timeOf(article));
+        left -= articles.length;
+      }
+    } catch {
+      // בלי תשובה מ-Google News, מוצגות כותרות אחרות של אותם סיפורים שהשעה שלהן ידועה.
+    }
+  }
+
+  /** השעה שבה הכתבה פורסמה, או null אם היא לא נמצאה בשבוע האחרון. */
+  async #timeOf({ title, outletName, lang }) {
+    const found = await this.#articles(searchSource(`"${title.replaceAll('"', ' ')}"`, { days: 7, lang }));
+    return found.find((article) => article.publishedAt && article.outletName === outletName && titleKey(article.title) === titleKey(title))?.publishedAt ?? null;
   }
 
   /**
@@ -209,11 +250,11 @@ export class NewsService {
   async search(query) {
     const named = await this.#articles(searchSource(query, { inTitle: true }));
     const inTitle = named.length > 0;
-    const articles = inTitle ? named : await this.#articles(searchSource(query, { inTitle: false }));
+    const articles = inTitle ? named : await this.#articles(searchSource(query));
     const stories = inTitle
       ? buildStories(articles, { now: this.#now(), maxAgeHours: 72, freshHours: 72 })
-      : articles.map((article) => ({ ...article, outlets: [{ name: article.outletName }], latestPublishedAt: article.publishedAt }));
-    const items = stories.slice(0, TOPIC_STORIES).map(({ title, link, outlets, latestPublishedAt }) => ({ title, link, outlets: outlets.map(({ name }) => ({ name })), latestPublishedAt }));
+      : articles.map((article) => ({ ...article, outlets: [{ name: article.outletName }] }));
+    const items = stories.slice(0, TOPIC_STORIES).map(({ title, link, outlets, publishedAt }) => ({ title, link, outlets: outlets.map(({ name }) => ({ name })), publishedAt }));
     return { inTitle, total: articles.length, hidden: stories.length - items.length, items };
   }
 

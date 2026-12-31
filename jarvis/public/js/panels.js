@@ -27,7 +27,7 @@ function hero(story) {
     h('h3', { dir: direction(story) }, externalLink(story.link, null, story.title)),
     story.summary && h('p', { class: 'summary', dir: direction(story) }, story.summary),
     aiSummary(story),
-    h('p', { class: 'meta' }, h('b', null, `${story.outlets.length} מקורות`), ` · ${ago(story.latestPublishedAt)}`),
+    h('p', { class: 'meta' }, h('b', null, `${story.outlets.length} מקורות`), ` · ${ago(story.publishedAt)}`),
     h('ul', { class: 'outlets' }, story.outlets.slice(0, 8).map((outlet) => h('li', null, externalLink(outlet.link, { title: outlet.title }, outlet.name))), story.outlets.length > 8 && h('li', { class: 'more' }, `ועוד ${story.outlets.length - 8}`)),
   );
 }

@@ -84,10 +84,10 @@ export const SOURCES = [
   en('techcrunch', 'TechCrunch', 'https://techcrunch.com/feed/', 'tech'),
 ];
 
-/** חיפוש חדשות על נושא. עם inTitle, רק כתבות שכל מילות הנושא מופיעות בכותרת שלהן. */
-export function searchSource(query, { inTitle }) {
+/** חיפוש חדשות. עם inTitle, רק כתבות שכל המילים מופיעות בכותרת שלהן. */
+export function searchSource(query, { inTitle = false, days = 2, lang = 'he' } = {}) {
   const words = query.match(/[\p{L}\p{N}]+(?:[^\p{L}\p{N}\s]+[\p{L}\p{N}]+)*/gu) ?? [];
   const terms = inTitle && words.length ? words.map((word) => `intitle:${word}`).join(' ') : query;
-  const params = new URLSearchParams({ q: `${terms} when:2d`, hl: 'he', gl: 'IL', ceid: 'IL:he' });
-  return { id: 'search', kind: 'google', lang: 'he', category: null, specific: false, prominence: 0, url: `https://news.google.com/rss/search?${params}` };
+  const q = new URLSearchParams({ q: `${terms} when:${days}d` });
+  return { id: 'search', kind: 'google', lang, category: null, specific: false, prominence: 0, url: `https://news.google.com/rss/search?${q}&${EDITIONS[lang]}` };
 }

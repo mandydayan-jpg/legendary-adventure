@@ -67,7 +67,7 @@ export function createTools({ settings, contacts, news, markets, engine, platfor
     description: story.summary || null,
     outlets: story.outlets.slice(0, 6).map((outlet) => outlet.name),
     outlet_count: story.outlets.length,
-    latest_report: stamp(story.latestPublishedAt),
+    published: stamp(story.publishedAt),
   });
 
   const describeQuote = (entry) => ({ symbol: entry.symbol, text: quoteSentence(entry, now()), unusual_move: entry.unusual });

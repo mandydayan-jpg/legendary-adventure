@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
  * מקבץ כותרות שונות על אותו אירוע לסיפור אחד, ומדרג את הסיפורים לפי גודלם.
  * הכול חישוב פשוט על הטקסט המקורי. שום טקסט לא נוצר כאן.
  *
- * אתר נספר בסיפור רק אם הכותרת שלו קשורה ישירות לכותרת שמוצגת. קשר דרך כותרת שלישית לא מספיק,
+ * אתר נספר בסיפור רק אם הכותרת שלו קשורה ישירות לכותרת המרכזית. קשר דרך כותרת שלישית לא מספיק,
  * כי כך מתחברים בטעות אירועים שונים.
  */
 
@@ -72,11 +72,14 @@ function stripPrefix(token, vocabulary) {
   return current;
 }
 
+/** אותה כותרת, גם אם הפיסוק או האותיות הגדולות שונים. */
+export const titleKey = (title) => title.replace(/[^\p{L}\p{N}]+/gu, ' ').trim().toLowerCase();
+
 /** אותה כותרת מאותו אתר שהגיעה מכמה פידים היא כותרת אחת. */
 function mergeDuplicates(mentions) {
   const byKey = new Map();
   for (const mention of mentions) {
-    const key = `${mention.outlet}|${mention.title.replace(/[^\p{L}\p{N}]+/gu, ' ').trim().toLowerCase()}`;
+    const key = `${mention.outlet}|${titleKey(mention.title)}`;
     const existing = byKey.get(key);
     const headline = existing ?? { ...mention, groups: new Set(), votes: [] };
     if (!existing) byKey.set(key, headline);
@@ -91,6 +94,7 @@ function mergeDuplicates(mentions) {
       headline.viaAggregator = false;
     }
     if (mention.publishedAt && (!headline.publishedAt || mention.publishedAt < headline.publishedAt)) headline.publishedAt = mention.publishedAt;
+    if ((mention.groupPublishedAt ?? 0) > (headline.groupPublishedAt ?? 0)) headline.groupPublishedAt = mention.groupPublishedAt;
   }
   return [...byKey.values()];
 }
@@ -151,8 +155,8 @@ function connect(headlines) {
 }
 
 /**
- * בכל סיבוב נבחרת הכותרת שהכי הרבה אתרים קשורים אליה ישירות. היא הכותרת שתוצג, והקשורות אליה הן הסיפור.
- * @returns רשימות של כותרות, ובכל אחת המוצגת ראשונה ואחריה האחרות מהקרובה לרחוקה.
+ * בכל סיבוב נבחרת הכותרת שהכי הרבה אתרים קשורים אליה ישירות. היא הכותרת המרכזית, והקשורות אליה הן הסיפור.
+ * @returns רשימות של כותרות, ובכל אחת המרכזית ראשונה ואחריה האחרות מהקרובה לרחוקה.
  */
 function groupByEvent(headlines) {
   weighTokens(headlines);
@@ -201,9 +205,12 @@ function categoryOf(event) {
 }
 
 function toStory(event, now, freshHours) {
-  const [lead] = event;
+  // השעה שמוצגת היא של הכותרת עצמה. כשהשעה של הכותרת המרכזית לא ידועה, מוצגת הקרובה אליה ביותר שהשעה שלה ידועה.
+  const firstTimed = event.findIndex((headline) => headline.publishedAt);
+  const lead = event[Math.max(firstTimed, 0)];
+  const unchecked = event.slice(0, firstTimed < 0 ? event.length : firstTimed).find((headline) => !headline.timeChecked);
   const outlets = new Map();
-  for (const headline of event) {
+  for (const headline of [lead, ...event]) {
     if (!outlets.has(headline.outlet)) outlets.set(headline.outlet, { id: headline.outlet, name: headline.outletName, title: headline.title, link: headline.link });
   }
   const times = event.map((headline) => headline.publishedAt).filter(Boolean);
@@ -213,26 +220,27 @@ function toStory(event, now, freshHours) {
     id: createHash('sha256').update(`${lead.outlet}|${lead.title}`).digest('hex').slice(0, 16),
     title: lead.title,
     link: lead.link,
-    outletName: lead.outletName,
     summary: lead.summary,
     images: event.find((headline) => headline.images.length)?.images ?? [],
     lang: lead.lang,
     category: categoryOf(event),
     outlets: [...outlets.values()],
-    latestPublishedAt: latest,
+    publishedAt: lead.publishedAt ?? null,
+    unchecked: unchecked ? { link: unchecked.link, title: unchecked.title, outletName: unchecked.outletName, lang: unchecked.lang } : null,
     score: outlets.size * 10 + Math.max(...event.map((headline) => headline.prominence)) + recency,
   };
 }
 
 /**
  * @param freshHours אחרי כמה שעות סיפור כבר לא מקבל עדיפות על היותו חדש
- * @returns סיפורים ממוינים מהגדול לקטן.
+ * @returns סיפורים ממוינים מהגדול לקטן. publishedAt הוא השעה של הכותרת שמוצגת.
+ * unchecked היא כותרת מרכזית ממנה, שתוצג במקומה אם השעה שלה תימצא.
  */
 export function buildStories(mentions, { now = Date.now(), maxAgeHours = 36, freshHours = 12 } = {}) {
   const oldest = now - maxAgeHours * 3_600_000;
-  const fresh = mentions.filter(({ publishedAt, groupPublishedAt }) => (publishedAt ?? groupPublishedAt ?? now) >= oldest);
-  const byLanguage = groupBy(fresh, (mention) => mention.lang);
-  const stories = [...byLanguage.values()].flatMap((group) => groupByEvent(mergeDuplicates(group)).map((event) => toStory(event, now, freshHours)));
+  const isFresh = ({ publishedAt, groupPublishedAt }) => (publishedAt ?? groupPublishedAt ?? now) >= oldest;
+  const byLanguage = groupBy(mentions, (mention) => mention.lang);
+  const stories = [...byLanguage.values()].flatMap((group) => groupByEvent(mergeDuplicates(group).filter(isFresh)).map((event) => toStory(event, now, freshHours)));
   return stories.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
 }
 

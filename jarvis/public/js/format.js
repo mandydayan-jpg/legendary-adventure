@@ -63,7 +63,7 @@ export function outlets(list, shown = 2) {
 }
 
 /** "ynet, מאקו ועוד 5 · לפני שעה". כשאין מקום בשורה אחת, הזמן יורד לשורה הבאה בשלמותו. */
-export const reported = (story) => `${outlets(story.outlets)} ${`· ${ago(story.latestPublishedAt)}`.replaceAll(' ', '\u00a0')}`;
+export const reported = (story) => `${outlets(story.outlets)} ${`· ${ago(story.publishedAt)}`.replaceAll(' ', '\u00a0')}`;
 
 export const STATES = {
   done: 'בוצע', handed_off: 'ממתין לשליחה ב-WhatsApp', failed: 'נכשל', cancelled: 'בוטל', expired: 'פג הזמן',

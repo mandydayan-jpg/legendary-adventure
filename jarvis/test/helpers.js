@@ -48,7 +48,7 @@ export function googleItem({ title, outlet, outletUrl, link, date = new Date(NOW
   return `<item><title>${title} - ${outlet}</title><link>${link}</link><guid isPermaLink="false">x</guid><pubDate>${date}</pubDate><description>${escaped}</description><source url="${outletUrl}">${outlet}</source></item>`;
 }
 
-export const searchUrl = (terms) => `https://news.google.com/rss/search?${new URLSearchParams({ q: `${terms} when:2d`, hl: 'he', gl: 'IL', ceid: 'IL:he' })}`;
+export const searchUrl = (terms, days = 2) => `https://news.google.com/rss/search?${new URLSearchParams({ q: `${terms} when:${days}d` })}&hl=he&gl=IL&ceid=IL:he`;
 
 /** תשובה במבנה של Yahoo Finance. */
 export const chart = (symbol, meta = {}, closes = [100, null, 104]) => ({

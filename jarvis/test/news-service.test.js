@@ -65,8 +65,29 @@ test('כתבה לא קשורה ש-Google News צירף לסיפור לא נספ�
     { now: NOW },
   );
   assert.deepEqual(outletsOf(strike), ['a', 'b', 'c']);
-  assert.equal(strike.latestPublishedAt, NOW - 3_600_000);
-  assert.deepEqual([outletsOf(recipes), recipes.latestPublishedAt], [['d'], null]);
+  assert.equal(strike.publishedAt, NOW - 3_600_000);
+  assert.deepEqual([outletsOf(recipes), recipes.publishedAt], [['d'], null]);
+});
+
+test('השעה שליד הכותרת היא של הכותרת עצמה, גם כשהכותרת המרכזית הגיעה בלי שעה', () => {
+  const central = related('b', 'נמל אורנים מושבת: שביתה פתאומית של עובדי הרציפים');
+  const closest = mention('a', 'שביתה פתאומית של עובדי הרציפים', { publishedAt: NOW - 5 * 3_600_000 });
+  const latest = mention('c', 'נמל אורנים מושבת הבוקר', { publishedAt: NOW - 600_000 });
+  const build = (first) => buildStories([first, latest, closest], { now: NOW });
+  const [story, ...others] = build(central);
+  assert.deepEqual([outletsOf(story), others], [['a', 'b', 'c'], []]);
+  assert.deepEqual([story.title, story.link, story.outlets[0].id, story.publishedAt], [closest.title, closest.link, 'a', NOW - 5 * 3_600_000]);
+  assert.equal(story.unchecked.link, central.link);
+  // אחרי שהשעה של הכותרת המרכזית נמצאה, היא זו שמוצגת. אם לא נמצאה, אין טעם לבדוק אותה שוב.
+  const [found] = build({ ...central, publishedAt: NOW - 7_200_000, timeChecked: true });
+  assert.deepEqual([found.title, found.publishedAt, found.unchecked], [central.title, NOW - 7_200_000, null]);
+  const [lost] = build({ ...central, timeChecked: true });
+  assert.deepEqual([lost.title, lost.unchecked], [closest.title, null]);
+});
+
+test('כתבה שהגיעה גם מהאתר עצמו עם שעה ישנה היא כתבה ישנה, גם אם Google News צירף אותה לסיפור חדש', () => {
+  const title = 'הגשר בכביש השקמים נפתח';
+  assert.deepEqual(buildStories([related('a', title), mention('a', title, { publishedAt: NOW - 3 * 86_400_000 })], { now: NOW }), []);
 });
 
 test('כתבה קשורה לסיפור ישן נחשבת ישנה, גם בלי שעה משלה', () => {
@@ -170,6 +191,7 @@ test('הכותרת המוצגת היא תמיד כותרת אמיתית של א�
 const settingsWith = (news = {}) => ({ get: () => ({ news: { minOutlets: 3, english: false, disabledSources: [], ...news } }) });
 const source = (id, kind = 'rss', extra = {}) => ({ id, name: id, url: `https://${id}.co.il/rss`, kind, lang: 'he', category: 'israel', specific: false, ...extra });
 const BIG = 'בנק ישראל הוריד את הריבית במשק ברבע אחוז';
+const isSearch = (url) => url.startsWith('https://news.google.com/rss/search?');
 
 function bigStoryFeed() {
   return rss([
@@ -203,6 +225,17 @@ test('רק סיפורים גדולים מוצגים, וידיעה של אתר ב
   assert.doesNotMatch(JSON.stringify(snapshot), /חתול/);
 });
 
+test('בכל תחום יש סיפורים גם מעבר לאלה שכבר מופיעים למעלה', async () => {
+  const words = ['גשר', 'נמל', 'פארק', 'מוזיאון', 'מגדל', 'רכבת', 'ספרייה', 'אצטדיון', 'מפעל', 'תיאטרון', 'שוק'];
+  const places = ['קורליה', 'אורנים', 'שקמים', 'ברושים', 'הדסים', 'כלנית', 'חרצית', 'סביון', 'נרקיס', 'רקפת', 'איריס'];
+  const feed = (site) => rss(words.map((word, i) => rssItem({ title: `${word} ${places[i]} ייפתח בחודש הבא`, link: `https://${site}.co.il/${i}` })));
+  const sites = ['maariv', 'globes', 'walla'];
+  const fetchImpl = fakeFetch(Object.fromEntries(sites.map((site) => [`https://${site}.co.il/rss`, feed(site)])));
+  const { top, categories } = await new NewsService({ settings: settingsWith(), fetchImpl, now: () => NOW, sources: sites.map((site) => source(site)) }).refresh();
+  assert.deepEqual([top.length, categories.israel.length], [5, 9]);
+  assert.equal(categories.israel.filter((story) => !top.some(({ id }) => id === story.id)).length, 4);
+});
+
 test('מקור שנפל מדווח כתקול ולא מפיל את השאר', async () => {
   const fetchImpl = fakeFetch({ 'https://google.co.il/rss': bigStoryFeed(), 'https://bad.co.il/rss': '<html>blocked</html>', 'https://down.co.il/rss': Object.assign(new Error('x'), { code: 'ENOTFOUND' }) });
   const news = new NewsService({ settings: settingsWith(), fetchImpl, now: () => NOW, sources: [source('google', 'google'), source('bad'), source('down'), source('missing')] });
@@ -216,9 +249,9 @@ test('מקור שנפל מדווח כתקול ולא מפיל את השאר', as
 test('כשאין אינטרנט נשארת התמונה הקודמת עם השעה המקורית שלה', async () => {
   let online = true;
   let clock = NOW;
-  const fetchImpl = async () => {
+  const fetchImpl = async (url) => {
     if (!online) throw Object.assign(new Error('offline'), { code: 'EAI_AGAIN' });
-    return new Response(bigStoryFeed());
+    return new Response(isSearch(url) ? rss([]) : bigStoryFeed());
   };
   const news = new NewsService({ settings: settingsWith(), fetchImpl, now: () => clock, sources: [source('google', 'google')] });
   await news.refresh();
@@ -235,6 +268,7 @@ test('עומס רגעי באתר: עוד ניסיון אחד, ואם גם הוא
   let failures = 1;
   const calls = [];
   const fetchImpl = async (url) => {
+    if (isSearch(url)) return new Response(rss([]));
     calls.push(url);
     if (url.includes('google') && failures > 0) {
       failures -= 1;
@@ -258,6 +292,46 @@ test('עומס רגעי באתר: עוד ניסיון אחד, ואם גם הוא
   clock += 2 * 3_600_000;
   assert.equal((await news.refresh()).top.length, 0);
   assert.deepEqual(state(), [['error', null], ['empty', null]]);
+});
+
+test('כתבה שהגיעה בלי שעה מוצגת רק אחרי שהשעה שלה נמצאה, וכתבה ישנה לא מוצגת', async () => {
+  // הכתבה הראשית בכל קבוצה היא של אתר שתורגם במכונה. היא לא נספרת, ונשארות רק כתבות בלי שעה.
+  const group = (id, ...titles) => googleItem({
+    title: `${titles[0]} מתורגם`,
+    outlet: 'Vietnam.vn',
+    outletUrl: 'https://vietnam.vn',
+    link: `https://news.google.com/rss/articles/${id}`,
+    related: titles.map((title, i) => ({ title, outlet: ['גלובס', 'ynet'][i], link: `https://news.google.com/rss/articles/${id}${i}` })),
+  });
+  const FRESH = ['אצטדיון הדולפינים באורנים נחנך', 'נחנך אצטדיון הדולפינים באורנים'];
+  const OLD = ['מגדל הזכוכית בקורליה קרס', 'קרס מגדל הזכוכית בקורליה'];
+  const LOST = ['פסטיבל הבלונים בשקמים נפתח', 'נפתח פסטיבל הבלונים בשקמים'];
+  const answer = (titles, hours) => titles.map((title, i) => googleItem({ title, outlet: ['גלובס', 'ynet'][i], outletUrl: ['https://www.globes.co.il', 'https://www.ynet.co.il'][i], link: `https://news.google.com/found/${i}`, date: new Date(NOW - hours * 3_600_000).toUTCString() }));
+  const found = new Map([...FRESH.map((title) => [title, answer(FRESH, 7)]), ...OLD.map((title) => [title, answer(OLD, 100)])]);
+  let searches = [];
+  let blocked = true;
+  const fetchImpl = async (url) => {
+    if (!isSearch(url)) return new Response(rss([group('1', ...FRESH), group('2', ...OLD), group('3', ...LOST)]));
+    const title = /^"(.+)" when:7d$/.exec(new URL(url).searchParams.get('q'))[1];
+    searches.push(title);
+    return blocked ? new Response('', { status: 429 }) : new Response(rss(found.get(title) ?? []));
+  };
+  const news = new NewsService({ settings: settingsWith({ minOutlets: 2 }), fetchImpl, now: () => NOW, sources: [source('google', 'google')] });
+
+  assert.deepEqual((await news.refresh()).top, [], 'כשאי אפשר לבדוק את השעה, הסיפור לא מוצג');
+  assert.equal(searches.length, 1, 'אחרי תשובה של עומס לא ממשיכים לשאול');
+
+  blocked = false;
+  searches = [];
+  const [story, ...others] = (await news.refresh()).top;
+  assert.deepEqual([FRESH.includes(story.title), story.publishedAt, story.outlets.length, others], [true, NOW - 7 * 3_600_000, 2, []]);
+  // כתבה אחת מהסיפור החדש, אחת מהישן כי בלעדיה הוא כבר לא גדול, ושתיים מהסיפור שהשעה שלו לא נמצאה.
+  assert.deepEqual([FRESH, OLD, LOST].map((titles) => searches.filter((title) => titles.includes(title)).length), [1, 1, 2]);
+  assert.equal(new Set(searches).size, searches.length);
+
+  searches = [];
+  assert.equal((await news.refresh()).top[0].title, story.title);
+  assert.deepEqual(searches, [], 'כתבה שנבדקה לא נבדקת שוב');
 });
 
 test('מקור כבוי ומקורות באנגלית לא נקראים אלא אם הופעלו', async () => {
@@ -333,10 +407,10 @@ test('חיפוש נושא: הסיפורים הגדולים קודם, בלי עמ
   const found = await news.search('אורן אנרגיה');
   assert.deepEqual([found.inTitle, found.total, found.hidden], [true, 4, 0]);
   assert.deepEqual(found.items.map((item) => [item.title, item.outlets.length]), [['מנכ"ל אורן אנרגיה התפטר במפתיע', 2], ['אורן אנרגיה תקים תחנה סולארית', 1], ['אורן אנרגיה פרסמה דוחות', 1]]);
-  assert.deepEqual(found.items[1], { title: 'אורן אנרגיה תקים תחנה סולארית', link: 'https://news.google.com/3', outlets: [{ name: 'גלובס' }], latestPublishedAt: NOW - 3 * 3_600_000 });
+  assert.deepEqual(found.items[1], { title: 'אורן אנרגיה תקים תחנה סולארית', link: 'https://news.google.com/3', outlets: [{ name: 'גלובס' }], publishedAt: NOW - 3 * 3_600_000 });
   const many = await news.search('רכבת');
   assert.deepEqual([many.total, many.items.length, many.hidden], [20, 12, 8]);
-  assert.equal(many.items[0].latestPublishedAt, NOW - 3_600_000);
+  assert.equal(many.items[0].publishedAt, NOW - 3_600_000);
   const closest = await news.search('נמל קורליה');
   assert.equal(closest.inTitle, false);
   assert.deepEqual(closest.items.map((item) => [item.title, item.outlets[0].name]), [['הסכם הסחר נחתם', 'גלובס'], ['אוניות ממתינות בים', 'גלובס']]);
