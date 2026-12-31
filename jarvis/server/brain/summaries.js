@@ -25,6 +25,7 @@ const SCHEMA = {
   additionalProperties: false,
 };
 
+const linksOf = (story) => story.outlets.map(({ link }) => link);
 /** כל הטקסט שיש לנו על סיפור. רק מזה מותר לתקציר לקחת עובדות. */
 const sourceOf = (story) => [...story.outlets.map((outlet) => outlet.title), story.title, story.summary ?? ''].join('\n');
 
@@ -33,18 +34,25 @@ const sourceOf = (story) => [...story.outlets.map((outlet) => outlet.title), sto
  * ותקציר עם מספר שלא מופיע בידיעות עצמן לא מוצג.
  */
 export function createSummaries({ settings, news, events, isReady, contact, logger }) {
-  const cache = new Map(); // מזהה סיפור -> תקציר, או null כשאין תקציר מתאים
+  const cache = new Map(); // מזהה סיפור -> { text, links }. text הוא null כשאין תקציר מתאים
   const controller = new AbortController();
   let running = false;
 
   /** כבוי עד שמפעילים אותו, כי הבקשות האלה יוצאות לבד ועולות כסף. */
   const enabled = () => settings.get().ai.autoSummaries && isReady();
 
+  /** כשאתר אחר מוביל את הסיפור מתחלף המזהה שלו. לפי רוב הכתבות זה אותו סיפור, ולא משלמים עליו שוב. */
+  function find(story) {
+    const links = linksOf(story);
+    const isSame = (entry) => entry.text !== null && links.filter((link) => entry.links.includes(link)).length * 2 > Math.max(links.length, entry.links.length);
+    return cache.get(story.id) ?? [...cache.values()].findLast(isSame);
+  }
+
   function addTo(snapshot) {
     if (!enabled()) return snapshot;
     const withSummary = (story) => {
-      const summary = cache.get(story.id);
-      return summary && isFaithful(summary, sourceOf(story)) ? { ...story, ai: summary } : story;
+      const text = find(story)?.text;
+      return text && isFaithful(text, sourceOf(story)) ? { ...story, ai: text } : story;
     };
     return { ...snapshot, top: snapshot.top.map(withSummary) };
   }
@@ -64,8 +72,8 @@ export function createSummaries({ settings, news, events, isReady, contact, logg
 
   /** סיפור חדש, או סיפור שהמספרים בכותרות שלו השתנו מאז שסוכם. */
   function needsSummary(story) {
-    const summary = cache.get(story.id);
-    return summary === undefined || (summary !== null && !isFaithful(summary, sourceOf(story)));
+    const known = find(story);
+    return !known || (known.text !== null && !isFaithful(known.text, sourceOf(story)));
   }
 
   /** שולח רק מה שעוד לא סוכם, ורק כשיש מסך פתוח. */
@@ -78,7 +86,7 @@ export function createSummaries({ settings, news, events, isReady, contact, logg
       const answers = new Map((await ask(stories)).map(({ id, summary }) => [id, plainText(summary)]));
       for (const story of stories) {
         const summary = answers.get(story.id);
-        cache.set(story.id, summary && summary.length <= MAX_LENGTH && isFaithful(summary, sourceOf(story)) ? summary : null);
+        cache.set(story.id, { text: summary && summary.length <= MAX_LENGTH && isFaithful(summary, sourceOf(story)) ? summary : null, links: linksOf(story) });
       }
       for (const id of [...cache.keys()].slice(0, Math.max(0, cache.size - KEEP))) cache.delete(id);
       events.publish('news', addTo(news.getSnapshot()));

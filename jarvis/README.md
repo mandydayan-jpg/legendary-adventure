@@ -102,7 +102,7 @@
 
 כדי לחבר כותבים "תחבר לי AI", או נכנסים ל**הגדרות ← AI**. השלבים מופיעים גם שם:
 
-1. נכנסים ל-[Claude Console](https://platform.claude.com/). זה חשבון למפתחים, והוא נפרד מהמנוי הרגיל של Claude.
+1. נכנסים או נרשמים ל-[Claude Console](https://platform.claude.com/). זה חשבון למפתחים, והוא נפרד מהמנוי הרגיל של Claude.
 2. ב[עמוד היתרה](https://platform.claude.com/spending/billing) לוחצים על Buy credits. המינימום הוא 5 דולר, ו[התשלום לפי שימוש](https://platform.claude.com/docs/en/about-claude/pricing). במנויים Max, Ultra ו-Team [כלולה יתרה חודשית](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers).
 3. ב[עמוד המפתחות](https://platform.claude.com/keys/api-keys) לוחצים על Create key. ב-Linked account בוחרים את השם שלך, וב-Scope את ה-workspace שלך ולא Organization.
 4. מדביקים את המפתח בהגדרות ולוחצים על "שמירה ובדיקה". הוא כמו סיסמה, ולא שולחים אותו לאף אחד.

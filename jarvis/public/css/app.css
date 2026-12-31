@@ -327,7 +327,8 @@ body:not([data-stage='active']) .hands-layer { display: none; }
 .gestures th, .gestures td { padding: 7px 0; border-bottom: 1px solid rgb(29 58 76 / .6); font-weight: 400; text-align: right; vertical-align: top; }
 .gestures th { width: 42%; padding-left: 12px; font-weight: 500; }
 
-.toasts { position: fixed; top: 74px; left: 24px; z-index: 30; display: grid; gap: 8px; width: min(360px, calc(100vw - 48px)); }
+.toasts { position: fixed; inset: 74px auto auto 24px; z-index: 30; display: grid; gap: 8px; width: min(360px, calc(100vw - 48px)); margin: 0; padding: 0; border: 0; background: none; color: inherit; overflow: visible; }
+body:has(.drawer[open]) .toasts { left: clamp(24px, 100vw - 384px, 544px); } /* ליד ההגדרות, ולא עליהן */
 .toast { display: grid; gap: 8px; justify-items: start; padding: 10px 14px; border: 1px solid var(--frame); border-radius: 8px; background: var(--raised); box-shadow: 0 10px 30px rgb(0 0 0 / .5); }
 .toast.bad { border-color: var(--amber); }
 .tooltip { position: fixed; z-index: 40; display: grid; padding: 5px 10px; border: 1px solid var(--frame); border-radius: 6px; background: var(--raised); pointer-events: none; }

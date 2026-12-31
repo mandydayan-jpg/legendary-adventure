@@ -22,7 +22,7 @@ const MAIL_HOSTS = { 'gmail.com': ['smtp.gmail.com', 465], 'yahoo.com': ['smtp.m
 
 // הכתובות, שמות הכפתורים והשדות והסכום לפי התיעוד של Claude.
 const AI_STEPS = [
-  { title: 'נכנסים ל-Claude Console', url: 'https://platform.claude.com/', link: 'לאתר', details: ['זה חשבון למפתחים, והוא נפרד מהמנוי הרגיל של Claude.'] },
+  { title: 'נכנסים או נרשמים ל-Claude Console', url: 'https://platform.claude.com/', link: 'לאתר', details: ['זה חשבון למפתחים, והוא נפרד מהמנוי הרגיל של Claude.'] },
   {
     title: 'מוסיפים יתרה', url: 'https://platform.claude.com/spending/billing', link: 'לעמוד היתרה',
     details: [
@@ -228,9 +228,18 @@ export function createDrawer({ state, onCommand, onSettings, onTutorial }) {
         h('li', null, h('b', null, 'מדביקים את המפתח כאן'), h('p', { class: 'hint' }, 'האתר מציג אותו פעם אחת בלבד. הוא כמו סיסמה: כאן הוא נשמר רק במחשב הזה, ולא שולחים אותו לאף אחד.'), h('div', { class: 'key' }, key, h('button', { class: 'btn solid', type: 'submit' }, 'שמירה ובדיקה'))),
       ));
 
+      const report = (kind, text) => {
+        result.className = kind;
+        result.textContent = text;
+      };
       async function connect(event) {
         event.preventDefault();
-        if (!(await save({ ai: { apiKey: key.value } }, { quiet: true }))) return;
+        try {
+          onSettings(await api('PATCH', '/settings', { ai: { apiKey: key.value } }));
+        } catch (error) {
+          report('warning', error.message);
+          return;
+        }
         key.value = '';
         actions.hidden = false;
         await check();
@@ -242,15 +251,13 @@ export function createDrawer({ state, onCommand, onSettings, onTutorial }) {
       async function check() {
         if (checking) return;
         checking = true;
-        result.className = 'hint';
-        result.textContent = 'בודק את החיבור…';
+        report('hint', 'בודק את החיבור…');
         try {
           onSettings(await post('/settings/test-ai'));
           // הבדיקה לוקחת כמה שניות. אם בינתיים עברו לחלק אחר, נשארים בו.
           if (result.isConnected) open('ai', 'הבדיקה הצליחה.');
         } catch (error) {
-          result.className = 'warning';
-          result.textContent = error.message;
+          report('warning', error.message);
         }
         checking = false;
       }

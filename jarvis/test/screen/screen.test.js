@@ -107,9 +107,13 @@ test('חיבור AI: מהבקשה ועד שאלה אמיתית, ותקלה בח�
   ]);
   assert.equal(await page.isVisible('#drawer .buttons'), false);
 
-  await connect('sk-ant-partial');
+  await connect('המפתח שלי');
   await page.waitForSelector('#drawer [role=status].warning');
-  assert.match(await page.innerText('#drawer [role=status]'), /מפתח ה-AI לא התקבל/);
+  assert.match(await page.innerText('#drawer [role=status]'), /מפתח מכיל רק אותיות באנגלית/);
+  assert.equal(ai.requests.length, 0);
+
+  await connect('sk-ant-partial');
+  await page.waitForFunction(() => document.querySelector('#drawer [role=status]').textContent.includes('מפתח ה-AI לא התקבל'));
   assert.equal(await page.inputValue('#drawer input[type=password]'), '');
 
   // המפתח נכון, אבל עוד אין יתרה. אחרי שמוסיפים אותה מספיק ללחוץ על הבדיקה, בלי להדביק שוב.
@@ -131,6 +135,22 @@ test('חיבור AI: מהבקשה ועד שאלה אמיתית, ותקלה בח�
   await page.waitForFunction(() => document.getElementById('caption-text').textContent.includes('המחיר של הלוואה'));
   assert.equal(await page.innerText('#caption-who'), 'AI');
   assert.deepEqual(outside, [], 'הדפדפן עצמו לא פונה לשום אתר');
+});
+
+test('הודעה מופיעה גם כשחלון ההגדרות פתוח, לידו ולא מאחוריו', LONG, async (t) => {
+  const { page } = await openScreen(t);
+  await page.click('#open-settings');
+  await page.click('#drawer nav button:has-text("אנשי קשר")');
+  await page.fill('#drawer input[name=name]', 'דנה');
+  await page.fill('#drawer input[name=phone]', '12');
+  await page.click('#drawer form button[type=submit]');
+  await page.waitForSelector('#toasts:popover-open .toast.bad');
+  const toast = await page.locator('#toasts .toast').boundingBox();
+  const drawer = await page.locator('#drawer').boundingBox();
+  assert.ok(toast.x >= drawer.x + drawer.width, 'ההודעה לא מכסה את הטופס');
+  const shown = await page.screenshot({ clip: toast });
+  await page.evaluate(() => document.querySelector('#toasts .toast').remove());
+  assert.notDeepEqual(await page.screenshot({ clip: toast }), shown, 'באמת רואים אותה');
 });
 
 test('פאנל נגרר, נשאר במקום אחרי טעינה מחדש, וחוזר בלחיצה על סידור', LONG, async (t) => {

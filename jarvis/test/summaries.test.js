@@ -69,6 +69,28 @@ test('תקציר עם מספר שלא מופיע בידיעות לא מוצג', 
   assert.equal(app.api.requests.length, 1);
 });
 
+test('אותו סיפור שאתר אחר מוביל עכשיו: התקציר נשאר, ולא משלמים עליו שוב', async (t) => {
+  const app = await start(t, STORIES.slice(0, 1), [summarize(['הורגשה רעידת אדמה.']), summarize(['התקציב אושר.'])]);
+  const screen = await openScreen(t, app);
+  const lead = async () => (await app.get('/api/state')).body.news.top[0];
+  await app.refresh();
+  await screen.until('news', (news) => news.top[0]?.ai);
+  const before = await lead();
+  const [first] = sources;
+  app.routes[first.url] = () => new Response(rss([rssItem({ title: 'בעוצמה 6.1: רעידת אדמה חזקה הורגשה הבוקר בצפון הארץ', link: `https://www.${first.id}.co.il/0`, date: new Date().toUTCString() })]));
+  await app.refresh();
+  const after = await lead();
+  assert.notEqual(after.id, before.id);
+  assert.deepEqual([after.ai, app.api.requests.length], [before.ai, 1]);
+
+  // רק סיפור חדש באמת נשלח.
+  Object.assign(app.routes, feeds(STORIES.slice(0, 2)));
+  await app.refresh();
+  await screen.until('news', (news) => news.top.length === 2 && news.top.every((story) => story.ai));
+  assert.deepEqual(JSON.parse(app.api.requests[1].body.messages[0].content).map((story) => story.headlines[0].title), [STORIES[1]]);
+  assert.equal(app.api.requests.length, 2);
+});
+
 test('תקלה בתקצירים לא פוגעת בחדשות, והניסיון הבא ברענון הבא', async (t) => {
   const app = await start(t, STORIES.slice(0, 1), [{ status: 401, type: 'error', error: { type: 'authentication_error', message: 'x' } }, summarize(['הורגשה רעידת אדמה.'])]);
   const screen = await openScreen(t, app);
