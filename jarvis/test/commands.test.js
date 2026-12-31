@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { EXAMPLES } from '../public/js/examples.js';
 import { parseCommand } from '../server/assistant/commands.js';
 import { Contacts } from '../server/contacts.js';
 import { tempDir } from './helpers.js';
@@ -96,6 +98,18 @@ test('פקודת מחשב ופתק נשארים מילה במילה', (t) => {
   assert.deepEqual(parse('הרץ פקודה: dir ".\\a  b" .'), action('run_command', { command: 'dir ".\\a  b" .' }));
   assert.deepEqual(parse('הרץ פקודה echo `date`?'), action('run_command', { command: 'echo `date`?' }));
   assert.deepEqual(parse('רשום פתק: מה לקנות? תודה'), action('create_note', { text: 'מה לקנות? תודה' }));
+});
+
+test('כל דוגמה שמופיעה במסך העזרה ובמדריך היא בקשה שעובדת', (t) => {
+  const parse = setup(t);
+  const guide = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+  const rows = guide.slice(guide.indexOf('## מה אפשר לבקש'), guide.indexOf('## מה דורש אישור')).split('\n').filter((line) => line.startsWith('| ')).slice(2);
+  const fromGuide = rows.flatMap((row) => row.split('|')[2].split('·')).map((example) => example.trim());
+  assert.ok(fromGuide.length > 15);
+  for (const example of [...EXAMPLES.flatMap(([, examples]) => examples), ...fromGuide]) {
+    // "הרץ פקודה: " הוא התחלה, וההמשך נכתב על ידי מי שמבקש.
+    assert.ok(parse(example.endsWith(': ') ? `${example}dir` : example), example);
+  }
 });
 
 test('משפט לא מוכר לא הופך לפעולה', (t) => {

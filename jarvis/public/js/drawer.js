@@ -1,5 +1,6 @@
 import { api, get, post } from './api.js';
 import { $, h, toast } from './dom.js';
+import { EXAMPLES } from './examples.js';
 import { ago, phone } from './format.js';
 import { gestureTable } from './hands/tutorial.js';
 import { logRow } from './panels.js';
@@ -14,13 +15,6 @@ const TABS = [
   ['news', 'מקורות חדשות'],
   ['ai', 'AI'],
   ['log', 'יומן פעולות'],
-];
-
-const HELP = [
-  ['חדשות ושווקים', ['מה חדש', 'מה חדש בכלכלה', 'חדשות על בנק ישראל', 'מה מצב הבורסה', 'מה שער הדולר', 'הוסף את NVDA לרשימת המעקב']],
-  ['המחשב', ['פתח כרום', 'פתח את האתר ynet', 'פתח את תיקיית ההורדות', 'חפש קובץ חוזה', 'צלם מסך', 'הנמך את הווליום', 'רשום פתק: לקנות חלב', 'מה מצב המחשב', 'נעל את המחשב']],
-  ['דורש שני אישורים', ['שלח הודעה לדנה: אני בדרך', 'שלח מייל לדנה נושא פגישה תוכן נפגש מחר', 'הרץ פקודה: ', 'כבה את המחשב']],
-  ['עצירה', ['שקט', 'עצור הכול']],
 ];
 
 // שרתי דואר לפי הספק, לפי התיעוד שלהם. ספק אחר ממלאים ידנית.
@@ -48,7 +42,7 @@ export function createDrawer({ state, onCommand, onSettings, onTutorial }) {
     help() {
       return [
         h('p', null, 'אפשר לכתוב או לומר משפט רגיל. לחיצה על דוגמה מעבירה אותה לשורת הבקשה.'),
-        HELP.map(([title, examples]) => h('section', null, h('h3', null, title), h('div', { class: 'examples' }, examples.map((example) => h('button', { class: 'btn', type: 'button', onclick: () => { dialog.close(); onCommand(example); } }, example))))),
+        EXAMPLES.map(([title, examples]) => h('section', null, h('h3', null, title), h('div', { class: 'examples' }, examples.map((example) => h('button', { class: 'btn', type: 'button', onclick: () => { dialog.close(); onCommand(example); } }, example))))),
         h('p', { class: 'hint' }, 'שליחת הודעה, מחיקה, הרצת פקודה וכיבוי יוצאים לדרך רק אחרי שני אישורים נפרדים על המסך. אישור בקול לא מתקבל.'),
       ];
     },
@@ -57,12 +51,18 @@ export function createDrawer({ state, onCommand, onSettings, onTutorial }) {
       const { settings } = state;
       const voices = hebrewVoices();
       const narrator = new Narrator(() => state.settings.voice);
+      const chosen = voices.find((voice) => voice.name === settings.voice.name) ?? voices[0];
+      const online = h('span');
+      const tellIfOnline = (voice) => {
+        online.textContent = voice?.localService === false ? 'הקול הזה נוצר בשירות מקוון של הדפדפן, ולכן הטקסט המוקרא נשלח אליו.' : '';
+      };
+      tellIfOnline(chosen);
       return [
         row('איך לפנות אליך', h('input', { type: 'text', maxlength: 40, value: settings.displayName, onchange: (event) => save({ displayName: event.target.value }) }), 'השם נאמר בתחילת התדריך'),
         h('h3', null, 'הקראה'),
         row('הקראה בקול', toggle(settings.voice.enabled, (enabled) => save({ voice: { enabled } }))),
         voices.length
-          ? row('קול', h('select', { onchange: (event) => save({ voice: { name: event.target.value } }) }, voices.map((voice) => h('option', { value: voice.name, selected: voice.name === settings.voice.name }, voice.name))))
+          ? row('קול', h('select', { onchange: (event) => { tellIfOnline(voices[event.target.selectedIndex]); save({ voice: { name: event.target.value } }); } }, voices.map((voice) => h('option', { value: voice.name, selected: voice === chosen }, voice.name))), online)
           : h('p', { class: 'warning' }, 'בדפדפן הזה לא נמצא קול בעברית, ולכן יוצגו כתוביות בלבד. ב-Windows כדאי לפתוח את המערכת ב-Microsoft Edge, או להתקין דיבור בעברית: הגדרות, שעה ושפה, שפה.'),
         row('מהירות', h('input', { type: 'range', min: 0.7, max: 1.5, step: 0.05, value: settings.voice.rate, onchange: (event) => save({ voice: { rate: Number(event.target.value) } }) })),
         h('button', { class: 'btn', type: 'button', onclick: () => narrator.play([{ text: 'ככה זה נשמע.' }]) }, 'השמעת דוגמה'),

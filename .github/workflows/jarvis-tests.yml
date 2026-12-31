@@ -11,6 +11,11 @@ on:
 permissions:
   contents: read
 
+# A newer push replaces a run that is still going.
+concurrency:
+  group: jarvis-${{ github.ref }}
+  cancel-in-progress: true
+
 defaults:
   run:
     working-directory: jarvis
