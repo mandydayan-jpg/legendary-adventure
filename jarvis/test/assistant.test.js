@@ -3,6 +3,7 @@ import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { Assistant } from '../server/assistant/assistant.js';
+import { categorySegments, newsSegments } from '../server/assistant/briefing.js';
 import { MarketsService } from '../server/markets/service.js';
 import { NewsService } from '../server/news/service.js';
 import { NOW, chart, fakeComputer, fakeFetch, googleItem, rss, rssItem, searchUrl } from './helpers.js';
@@ -41,6 +42,32 @@ test('תדריך: רק סיפור גדול, עם המקורות, ורק נתונ
   assert.doesNotMatch(text, /סיפור קטן/);
   assert.match(text, /S&P 500, עלייה של 1\.50%/);
   assert.doesNotMatch(text, /ביטקוין|זהב/, 'נכס בלי נתון לא מוזכר');
+});
+
+test('סגירה של אתמול בניו יורק לא מוצגת כמחיר של היום', async (t) => {
+  const app = setup(t, { quotes: { '^GSPC': { regularMarketTime: Date.parse('2026-12-31T00:15:00Z') / 1000, gmtoffset: -18_000 }, '^TA125.TA': { gmtoffset: 7_200 } } });
+  await app.markets.refresh();
+  assert.match(await app.textOf('מה מצב הבורסה'), /^בשווקים: ת"א 125, .*\. ביום המסחר האחרון: S&P 500, /);
+});
+
+test('המניות שלי: רק מה שברשימת המעקב, ומה שחסר נאמר', async (t) => {
+  const app = setup(t, { quotes: { '^GSPC': {}, AAPL: {}, MSFT: { regularMarketTime: Date.parse('2026-12-31T00:15:00Z') / 1000, gmtoffset: -18_000, regularMarketPrice: 90 } } });
+  app.settings.setWatchlist([]);
+  assert.match(await app.textOf('מה מצב המניות שלי'), /^רשימת המעקב ריקה/);
+  app.settings.setWatchlist([['AAPL', 'אפל'], ['MSFT', 'מיקרוסופט'], ['TSLA', 'טסלה']].map(([symbol, name]) => ({ symbol, name })));
+  assert.match(await app.textOf('מה מצב המניות שלי'), /^אין כרגע נתונים/);
+  await app.markets.refresh();
+  assert.equal(await app.textOf('מה מצב המניות שלי'), 'ברשימת המעקב: אפל, עלייה של 5.00%. ביום המסחר האחרון: מיקרוסופט, ירידה של 10.00%. אין כרגע נתון על טסלה.');
+});
+
+test('כל סיפור מודגש בפאנל שבו הוא מוצג', () => {
+  const [a, b, c, d, e] = ['א', 'ב', 'ג', 'ד', 'ה'].map((id) => ({ id, title: `סיפור ${id}`, outlets: [{ name: 'אתר א' }, { name: 'אתר ב' }] }));
+  const news = { updatedAt: NOW, top: [a, b, c, d], categories: { business: [d, e] } };
+  const shown = (segments) => segments.map(({ panel, storyId }) => [panel, storyId]);
+  assert.deepEqual(shown(categorySegments(news, 'business')), [['news', 'ד'], ['business', 'ה']]);
+  assert.deepEqual(shown(newsSegments(news, NOW)), [['news', 'א'], ['news', 'ב'], ['news', 'ג'], ['news', 'ד']]);
+  assert.deepEqual(shown(newsSegments({ ...news, top: [a, b, c] }, NOW)).at(-1), ['business', 'ד']);
+  assert.deepEqual(categorySegments(news, 'tech'), [{ panel: 'tech', text: 'בתחום טכנולוגיה אין כרגע סיפור שמופיע בכמה מקורות.' }]);
 });
 
 test('בלי חיבור: התדריך אומר שאין נתונים ולא ממציא', async (t) => {
@@ -95,8 +122,11 @@ test('חדשות על נושא, ופתיחת כתבה לפי מספר', async (t
   assert.match(await app.textOf('חדשות על כלום'), /לא נמצאו כתבות על "כלום" מהיומיים האחרונים/);
   assert.match(await app.textOf('פתח כתבה 1'), /אין כרגע כתבה/);
   await app.news.refresh();
+  await app.assistant.handle('מה החדשות');
   await app.assistant.handle('פתח כתבה 1');
-  assert.deepEqual(app.calls, [['openUrl', 'https://a.example/1']]);
+  // "הראשונה" ו"השנייה" הן לפי הרשימה שהתשובה האחרונה הציגה.
+  assert.equal(await app.textOf('תמצא כתבות על רכבת ותפתח לי את השנייה').then((text) => text.split(' נפתחה ')[1]), 'הכתבה: שביתה הוכרזה בתחנות הרכבת');
+  assert.deepEqual(app.calls, [['openUrl', 'https://a.example/1'], ['openUrl', 'https://news.google.com/r1']]);
 });
 
 test('הודעה: נמען ברור מוכן לאישור, נמען עמום או חסר חוזר להשלמה', async (t) => {
@@ -114,6 +144,33 @@ test('הודעה: נמען ברור מוכן לאישור, נמען עמום א�
   assert.equal(unknown.approval, undefined);
   assert.equal(unknown.compose.text, 'היי');
   assert.match(await app.textOf('שלח מייל ל-a@b.com: היי'), /המייל עוד לא מחובר/);
+});
+
+test('הודעה שאי אפשר לשלוח כמו שהיא: המסך מסביר, ושום דבר לא מוכן לשליחה', async (t) => {
+  const app = setup(t);
+  for (const name of ['דנה', 'אמא']) app.contacts.save({ name, phone: name === 'דנה' ? '0501234567' : '0501234569' });
+  assert.match(await app.textOf('שלח לדנה ולאמא שאני מאחר'), /לאדם אחד/);
+  assert.match(await app.textOf('שלח לדנה בטלגרם שאני מאחר'), /WhatsApp ובמייל/);
+  assert.match(await app.textOf('שלח לדנה את הקובץ חוזה'), /רק טקסט/);
+  const nobody = await app.assistant.handle('תשלח לה שאני בדרך');
+  assert.equal(nobody.segments[0].text, 'למי לשלוח?');
+  assert.deepEqual(nobody.compose, { channel: 'whatsapp', to: '', subject: '', text: 'אני בדרך' });
+  assert.equal(app.engine.list().length, 0);
+});
+
+test('כמה בקשות במשפט אחד: כולן נענות לפי הסדר, ומה שדורש אישור רק מחכה', async (t) => {
+  const app = setup(t);
+  app.contacts.save({ name: 'אמא', phone: '0501234569' });
+  const both = await app.assistant.handle('תפתח יוטיוב ותגיד לי מה השעה');
+  assert.deepEqual(app.calls, [['openUrl', 'https://www.youtube.com/']]);
+  assert.match(both.segments.map(({ text }) => text).join(' '), /youtube\.com.*השעה/s);
+  assert.match(await app.textOf('תפתח את הכתבה השנייה ותגיד לי מה השעה'), /אין כרגע כתבה במספר הזה.*השעה/s);
+  assert.match(await app.textOf('מה השעה ומה מזג האוויר?'), /^השעה 1\d:00\. את ההמשך אני לא מכיר: "מה מזג האוויר"\.$/);
+  await app.assistant.handle('תכבה את המחשב ותשלח לאמא שאני בדרך');
+  assert.deepEqual(app.engine.list().filter(({ state }) => state === 'awaiting_first').map(({ action }) => action).sort(), ['power', 'send_whatsapp']);
+  assert.equal(app.calls.length, 1);
+  const { parts } = await app.assistant.handle('חפש קובץ חוזה ותגיד לי מה מצב המחשב');
+  assert.deepEqual(parts.map((part) => Object.keys(part)), [['segments', 'unresolved'], ['segments', 'system']]);
 });
 
 test('תוכנה שלא מותקנת: נפתח האתר שלה אם יש כזה, ואחרת מוצע חיפוש', async (t) => {

@@ -41,7 +41,7 @@ export function createDrawer({ state, onCommand, onSettings, onTutorial }) {
   const views = {
     help() {
       return [
-        h('p', null, 'אפשר לכתוב או לומר משפט רגיל. לחיצה על דוגמה מעבירה אותה לשורת הבקשה.'),
+        h('p', null, 'אפשר לכתוב או לומר משפט רגיל, במילים שלך, וגם כמה בקשות יחד: "תפתח כרום ותגיד לי מה השעה". לחיצה על דוגמה מעבירה אותה לשורת הבקשה.'),
         EXAMPLES.map(([title, examples]) => h('section', null, h('h3', null, title), h('div', { class: 'examples' }, examples.map((example) => h('button', { class: 'btn', type: 'button', onclick: () => { dialog.close(); onCommand(example); } }, example))))),
         h('p', { class: 'hint' }, 'שליחת הודעה, מחיקה, הרצת פקודה וכיבוי יוצאים לדרך רק אחרי שני אישורים נפרדים על המסך. אישור בקול לא מתקבל.'),
       ];
@@ -216,7 +216,7 @@ export function createDrawer({ state, onCommand, onSettings, onTutorial }) {
         }
       }
       return [
-        h('p', null, 'המערכת עובדת גם בלי AI. עם AI אפשר לדבר חופשי, לבקש כמה דברים במשפט אחד, ולקבל תקצירים לסיפורים הגדולים.'),
+        h('p', null, 'המערכת עובדת גם בלי AI. עם AI אפשר גם לשאול שאלות פתוחות, לבקש לנסח הודעה, ולקבל תקצירים לסיפורים הגדולים.'),
         form,
         row('תקצירים לסיפורים הגדולים', toggle(settings.ai.summaries, (summaries) => save({ ai: { summaries } })), 'שורה קצרה לשלושת הסיפורים הראשונים. היא מסומנת כ-AI, ומוצגת רק אם כל המספרים שבה מופיעים בידיעות עצמן.'),
         h('p', { class: 'hint' }, 'מה נשלח ל-AI: הבקשות שלך, כותרות החדשות, מחירים, מצב המחשב, ושמות של אנשי קשר, קבצים ותיקיות לפי הצורך. מספרי הטלפון והכתובות מאנשי הקשר, סיסמאות, תוכן של קבצים ופלט של פקודות לא נשלחים. גם עם AI, שום הודעה לא יוצאת בלי שני האישורים.'),

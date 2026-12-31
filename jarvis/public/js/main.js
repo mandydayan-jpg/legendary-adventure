@@ -73,20 +73,22 @@ function suggest(list = []) {
 }
 
 function applyAnswer(answer) {
-  if (answer.stopSpeech) hush();
-  suggest(answer.suggestions);
-  if (answer.open) drawer.open(answer.open);
-  if (answer.topic) spotlight.topic(answer.topic);
-  if (answer.files) spotlight.files(answer.files);
-  if (answer.quote) spotlight.quote(answer.quote);
-  if (answer.system) setSystem(answer.system);
-  if (answer.screen) onScreen[answer.screen]();
-  if (answer.compose) composer.open(answer.compose);
-  if (answer.approval) approvals.show(answer.approval);
-  if (answer.result?.result?.output) spotlight.output(answer.result.preview.summary, answer.result.result.message, answer.result.result.output);
+  // כמה בקשות במשפט אחד חוזרות כרשימת תשובות, אחת לכל בקשה.
+  const parts = answer.parts ?? [answer];
+  if (parts.some(({ stopSpeech }) => stopSpeech)) hush();
+  suggest(parts.flatMap(({ suggestions }) => suggestions ?? []));
+  spotlight.results(parts);
+  for (const { open, system, screen, compose, approval, result } of parts) {
+    if (open) drawer.open(open);
+    if (system) setSystem(system);
+    if (screen) onScreen[screen]();
+    if (compose) composer.open(compose);
+    if (approval) approvals.show(approval);
+    if (result?.result?.output) spotlight.output(result.preview.summary, result.result.message, result.result.output);
+  }
   // תשובה קצרה בלי נתונים נשארת בכתובית. כל השאר נפתח בחלון, כדי שאפשר יהיה לקרוא ולבדוק.
   if (answer.ai && (answer.ai.text.length > 160 || answer.ai.quotes.length || answer.ai.topics.length || answer.ai.files)) spotlight.ai(answer.ai);
-  return narrate(answer.segments ?? [], { focus: answer.category ?? answer.focus ?? null, who: answer.ai ? 'AI' : undefined });
+  return narrate(answer.segments ?? [], { focus: answer.focus ?? null, who: answer.ai ? 'AI' : undefined });
 }
 
 /** התקדמות ותשובה של ה-AI. מסך אחר לא מגיב לבקשה שלא נשלחה ממנו. */

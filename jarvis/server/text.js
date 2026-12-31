@@ -14,7 +14,7 @@ export const formatTime = (time) => new Date(time).toLocaleTimeString('he-IL', {
 export const formatDay = (time) => new Date(time).toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long' });
 export const formatFullDate = (time) => new Date(time).toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
-export const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
+const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
 
 /** "נכון לשעה 14:05" באותו יום, או "נכון ל-30.12 בשעה 14:05" ביום אחר. */
 export function asOf(time, now = Date.now()) {

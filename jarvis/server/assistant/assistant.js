@@ -2,10 +2,10 @@ import { findFiles, systemStatus } from '../actions/lookup.js';
 import { webVersionOf } from '../actions/system.js';
 import { UserError, describeError } from '../errors.js';
 import { findInstrument, kindOf } from '../markets/names.js';
-import { CATEGORIES } from '../news/sources.js';
 import { formatBytes, formatFullDate, formatTime } from '../text.js';
-import { buildBriefing, marketSegments, newsSegments } from './briefing.js';
-import { cleanCommand, parseCommand } from './commands.js';
+import { buildBriefing, categorySegments, marketSegments, newsSegments, watchlistSegments } from './briefing.js';
+import { cleanCommand, parseCommand, TO_COMPOSE } from './commands.js';
+import { splitRequests } from './several.js';
 import { quoteSentence, storySentence } from './speech.js';
 
 const line = (text, extra = {}, panel = null) => ({ segments: [{ panel, text }], ...extra });
@@ -13,11 +13,24 @@ const line = (text, extra = {}, panel = null) => ({ segments: [{ panel, text }],
 /** משפט שיש בו יותר מפקודה קצרה אחת. אם הכללים לא הסתדרו איתו, ה-AI מנסה. */
 const isLong = (text) => cleanCommand(text).split(/\s+/).length >= 4;
 /** בקשה עם פעולה נוספת בסוף: "מצא כתבה על חלל ותפתח אותה". הכללים היו קוראים את הסוף כחלק מהחיפוש. */
-const SECOND_REQUEST = /\s(?:ואז|ואחר כך|ואחרי זה)\s|\sו(?:גם\s+)?(?:ת(?:פתח|פעיל|סגו?ר|חפש|מצא|שלח|כתו?ב|רשו?ם|שמו?ר|עביר|עתיק|מחק|וסיף|צלם|נעל|כבה|קריא|ספר|סכם|גיד|ראה)|ל(?:פתוח|הפעיל|סגור|חפש|מצוא|שלוח|כתוב|שמור|העביר|העתיק|מחוק|הוסיף|סכם)|פתח|הפעל|סגור|חפש|מצא|שלח|כתוב|רשום|שמור|העבר|העתק|מחק|הוסף|צלם|סכם)/;
-const FREE_ENDING = new Set(['open_url', 'web_search', 'open_app', 'close_app']);
-const hasSecondRequest = (intent, text) => (intent.type === 'action' ? FREE_ENDING.has(intent.action) : ['files', 'newsTopic', 'unknownSite'].includes(intent.type)) && SECOND_REQUEST.test(text);
+const SECOND_REQUEST = /\s(?:ואז|ואחר כך|ואחרי זה)\s|\sו(?:גם\s+)?(?:ת(?:פתח|פעיל|סגו?ר|חפש|מצא|שלח|כתו?ב|רשו?ם|שמו?ר|עביר|עתיק|מחק|וסיף|צלם|נעל|כבה|קריא|ספר|סכם|גיד|ראה)|ל(?:פתוח|הפעיל|סגור|חפש|מצוא|שלוח|כתוב|שמור|העביר|העתיק|מחוק|הוסיף|סכם)|פתח|הפעל|סגור|חפש|מצא|שלח|כתוב|רשום|שמור|העבר|העתק|מחק|הוסף|צלם|סכם)|\sו(?:מה|כמה|איך|למה|איפה|מתי|האם)\s/;
+const FREE_ENDING = new Set(['open_url', 'web_search', 'open_app', 'close_app', 'create_folder']);
+const endsFreely = (intent) => (intent.type === 'action' ? FREE_ENDING.has(intent.action) : ['files', 'newsTopic', 'unknownSite', 'watch'].includes(intent.type));
 /** "כתוב לאמא ברכה ליום הולדת" הוא בקשה לנסח, ולא הכתבה של הטקסט. עם נקודתיים זו הכתבה. */
-const asksToCompose = (intent, text) => intent.type === 'message' && /^(?:כתוב|כתבי|תכתוב|תכתבי|לכתוב)\s/.test(cleanCommand(text)) && !text.includes(':');
+const asksToCompose = (intent, text) => intent.type === 'message' && (/^(?:כתוב|כתבי|תכתוב|תכתבי|לכתוב)\s/.test(cleanCommand(text)) || TO_COMPOSE.test(intent.text)) && !text.includes(':');
+/** הודעה שהכללים לא יכולים להשלים לבד: כמה נמענים, קובץ, או "שלח לה" בלי שם. */
+const isPartialMessage = (intent) => (intent.type === 'sendLimit' ? intent.reason !== 'channel' : intent.type === 'message' && !intent.to && intent.text !== '');
+/** בקשות שהכללים מזהים, אבל ה-AI מבין טוב יותר. */
+const needsBrain = (intent, text) => intent.open || (endsFreely(intent) && SECOND_REQUEST.test(text)) || asksToCompose(intent, text) || isPartialMessage(intent);
+
+const SEND_LIMITS = {
+  channel: 'אפשר לשלוח רק ב-WhatsApp ובמייל.',
+  file: 'אפשר לשלוח רק טקסט, בלי קבצים ותמונות.',
+  several: 'כל הודעה נשלחת לאדם אחד. אפשר לבקש כל אחת בנפרד.',
+};
+
+/** כמה זמן "תפתח את הכתבה השנייה" מתייחס לתשובה האחרונה. אחר כך הכוונה היא לסיפורים שבראש המסך. */
+const LISTED_MS = 10 * 60_000;
 
 /** מה נאמר כשהבקשה היא על המסך עצמו. את הפעולה מבצע המסך. */
 const SCREEN = { handsOn: 'מפעיל את המצלמה לשליטה בידיים.', handsOff: 'המצלמה כבויה.', handsTutorial: null, tidy: 'הפאנלים חזרו למקום.' };
@@ -28,6 +41,7 @@ const SCREEN = { handsOn: 'מפעיל את המצלמה לשליטה בידיי�
  */
 export class Assistant {
   #deps;
+  #listed = { at: 0 };
 
   constructor({ settings, contacts, news, markets, engine, platform, paths, brain = null, now = Date.now }) {
     this.#deps = { settings, contacts, news, markets, engine, platform, paths, brain, now };
@@ -35,6 +49,7 @@ export class Assistant {
 
   briefing() {
     const { settings, news, markets, engine, now } = this.#deps;
+    this.#list({});
     return {
       segments: buildBriefing({
         displayName: settings.get().displayName,
@@ -52,17 +67,37 @@ export class Assistant {
     if (!text) throw new UserError('לא התקבל טקסט');
     if (text.length > 5_000) throw new UserError('הטקסט ארוך מדי');
     const { contacts, settings, brain } = this.#deps;
-    const intent = parseCommand(text, { contacts, watchlist: settings.get().watchlist });
-    const askBrain = brain?.isReady() ? () => brain.start(text, { id: run }) : null;
-    if (askBrain && (!intent || asksToCompose(intent, text) || hasSecondRequest(intent, text))) return askBrain();
+    const context = { contacts, watchlist: settings.get().watchlist };
+    const intent = parseCommand(text, context);
+    const several = !intent || endsFreely(intent) ? splitRequests(text, context) : null;
+    if (several?.complete) return this.#answerAll(several.intents);
+    const askBrain = brain?.isReady() ? () => {
+      this.#list({ byBrain: true });
+      return brain.start(text, { id: run });
+    } : null;
+    // "תפתח את הראשונה" אחרי תשובה של ה-AI: רק הוא יודע אילו כתבות הוא הציג.
+    const followsBrain = intent?.type === 'openStory' && this.#recent().byBrain;
+    if (askBrain && (!intent || several || followsBrain || needsBrain(intent, text))) return askBrain();
+    if (several) return this.#answerAll(several.intents);
     if (!intent) return this.#unknown(text);
+    const { unresolved = false, ...answer } = await this.#attempt(intent);
+    return unresolved && askBrain && isLong(text) ? askBrain() : answer;
+  }
+
+  async #attempt(intent) {
     try {
-      const { unresolved = false, ...answer } = await this.#answer(intent);
-      return unresolved && askBrain && isLong(text) ? askBrain() : answer;
+      return await this.#answer(intent);
     } catch (error) {
       if (error instanceof UserError) return line(error.message, { failed: true });
       throw error;
     }
+  }
+
+  /** כמה בקשות במשפט אחד מתבצעות לפי הסדר. בקשה שנכשלה לא עוצרת את הבאות. */
+  async #answerAll(intents) {
+    const parts = [];
+    for (const intent of intents) parts.push(await this.#attempt(intent));
+    return { segments: parts.flatMap(({ segments }) => segments), parts };
   }
 
   #answer(intent) {
@@ -73,6 +108,7 @@ export class Assistant {
       case 'help': return line('אלה הדברים שאפשר לבקש.', { open: 'help' });
       case 'greeting': return line('כאן. מה לעשות?');
       case 'thanks': return line('בשמחה.');
+      case 'farewell': return line(intent.night ? 'לילה טוב.' : 'להתראות.');
       case 'refresh': return this.#refresh();
       case 'screen': return SCREEN[intent.what] ? line(SCREEN[intent.what], { screen: intent.what }) : { segments: [], screen: intent.what };
       case 'time': return line(`השעה ${formatTime(this.#deps.now())}.`);
@@ -81,11 +117,14 @@ export class Assistant {
       case 'news': return this.#news(intent);
       case 'newsTopic': return this.#newsTopic(intent);
       case 'openStory': return this.#openStory(intent);
-      case 'markets': return { segments: marketSegments(this.#deps.markets.getSnapshot(), this.#deps.now()), focus: 'markets' };
+      case 'markets': return { segments: marketSegments(this.#deps.markets.getSnapshot(), this.#deps.now()) };
+      case 'watchlist': return { segments: watchlistSegments(this.#deps.markets.getSnapshot(), this.#deps.now()) };
       case 'quote': return this.#quote(intent);
       case 'watch': return this.#watch(intent);
       case 'files': return this.#files(intent);
       case 'message': return this.#message(intent);
+      case 'sendLimit': return line(SEND_LIMITS[intent.reason]);
+      case 'unknownRest': return line(`את ההמשך אני לא מכיר: "${intent.text}".`, { failed: true });
       case 'noReminders': return line('תזכורות עוד לא קיימות במערכת הזו. אפשר לשמור פתק, למשל: "רשום פתק: להתקשר מחר".');
       case 'unknownSite': return line(`הכתובת של "${intent.name}" לא מוכרת לי. אפשר לכתוב כתובת מלאה או לחפש.`, { unresolved: true, suggestions: [{ label: `חיפוש בגוגל: ${intent.name}`, command: `חפש בגוגל ${intent.name}` }] });
       case 'action': return this.#action(intent.action, intent.params);
@@ -137,11 +176,8 @@ export class Assistant {
   #news({ category }) {
     const { news, now } = this.#deps;
     const snapshot = news.getSnapshot();
-    if (!category || !snapshot.updatedAt) return { segments: newsSegments(snapshot, now()), focus: 'news', category };
-    const stories = (snapshot.categories[category] ?? []).slice(0, 3);
-    const { title } = CATEGORIES[category];
-    if (!stories.length) return line(`בתחום ${title} אין כרגע סיפור שמופיע בכמה מקורות.`, { focus: 'news', category }, 'news');
-    return { segments: stories.map((story, i) => ({ panel: 'news', storyId: story.id, text: `${i === 0 ? `${title}: ` : ''}${storySentence(story)}` })), focus: 'news', category };
+    this.#list({ stories: category ? snapshot.categories[category] : undefined });
+    return { segments: category && snapshot.updatedAt ? categorySegments(snapshot, category) : newsSegments(snapshot, now()) };
   }
 
   async #newsTopic({ query }) {
@@ -153,6 +189,7 @@ export class Assistant {
     }
     const { items, inTitle, total } = found;
     const [first] = items;
+    this.#list({ stories: items });
     if (!first) return line(`לא נמצאו כתבות על "${query}" מהיומיים האחרונים.`, { unresolved: true });
     const topic = { query, ...found };
     if (!inTitle) return line(`ביומיים האחרונים אין כותרת עם "${query}". אלה הכתבות הקרובות ביותר ש-Google News מצא.`, { topic, unresolved: true }, 'topic');
@@ -161,16 +198,30 @@ export class Assistant {
     return line(`נמצאו ${total} כתבות על "${query}". ${lead}`, { topic }, 'topic');
   }
 
+  /** מה הוצג בתשובה האחרונה: "תפתח את השנייה" אחרי "מה חדש בכלכלה" היא השנייה בכלכלה. */
+  #list({ stories, byBrain = false }) {
+    this.#listed = { stories, byBrain, at: this.#deps.now() };
+  }
+
+  #recent() {
+    return this.#deps.now() - this.#listed.at < LISTED_MS ? this.#listed : {};
+  }
+
   async #openStory({ index }) {
-    const story = this.#deps.news.getSnapshot().top[index];
+    const { stories = this.#deps.news.getSnapshot().top } = this.#recent();
+    const story = stories[index];
     if (!story) throw new UserError('אין כרגע כתבה במספר הזה');
-    return this.#action('open_url', { url: story.link });
+    const answer = await this.#action('open_url', { url: story.link });
+    return answer.failed ? answer : { ...answer, segments: [{ panel: null, text: `נפתחה הכתבה: ${story.title}` }] };
   }
 
   async #quote({ symbol, name }) {
-    const quote = await this.#deps.markets.lookup(symbol);
+    const { markets, now } = this.#deps;
+    const quote = await markets.lookup(symbol);
     const entry = { symbol, name: name || quote.fullName || symbol, kind: kindOf(symbol), quote };
-    return line(quoteSentence(entry, this.#deps.now()), { quote: entry }, 'markets');
+    const shownIn = (list) => list.some((shown) => shown.symbol === symbol);
+    const { overview, watchlist } = markets.getSnapshot();
+    return line(quoteSentence(entry, now()), { quote: entry }, shownIn(watchlist) ? 'watchlist' : shownIn(overview) ? 'markets' : null);
   }
 
   async #watch({ op, query }) {
@@ -179,25 +230,27 @@ export class Assistant {
     if (!instrument) throw new UserError(`הסימול של "${query}" לא מוכר לי. אפשר לכתוב סימול באנגלית, למשל NVDA או TEVA.TA.`);
     if (op === 'remove') {
       markets.removeFromWatchlist(instrument.symbol);
-      return line(`${instrument.name || instrument.symbol} הוסר מרשימת המעקב.`, { focus: 'markets' }, 'markets');
+      return line(`${instrument.name || instrument.symbol} הוסר מרשימת המעקב.`, {}, 'watchlist');
     }
     const added = await markets.addToWatchlist(instrument.symbol, instrument.name);
-    return line(`${added.name} (${added.symbol}) ברשימת המעקב.`, { focus: 'markets' }, 'markets');
+    return line(`${added.name} (${added.symbol}) ברשימת המעקב.`, {}, 'watchlist');
   }
 
-  async #files({ query, kind = null }) {
+  async #files({ query, kind = null, remove = false }) {
     const { platform, paths } = this.#deps;
     const found = await findFiles(query, { platform, paths });
     const items = kind ? found.items.filter((item) => item.kind === kind) : found.items;
     const partial = found.complete ? '' : ' החיפוש נעצר לפני שעבר על כל התיקיות.';
     if (!items.length) return line(`${kind === 'folder' ? 'לא נמצאה תיקייה' : 'לא נמצא קובץ'} עם השם "${query}" בתיקיות של המשתמש.${partial}`, { unresolved: true });
     const count = items.length === 1 ? 'נמצא פריט אחד' : `נמצאו ${items.length} פריטים${found.total > items.length && !kind ? ` ראשונים מתוך ${found.total}` : ''}`;
-    return line(`${count}.${partial}`, { files: { query, items, complete: found.complete } }, 'files');
+    const how = remove ? ' כדי למחוק צריך ללחוץ על "לסל המיחזור" ליד הקובץ.' : '';
+    return line(`${count}.${how}${partial}`, { files: { query, items, complete: found.complete } }, 'files');
   }
 
   async #message({ channel, to, subject = '', text, unknown }) {
     const { contacts } = this.#deps;
     const compose = { channel, to, subject, text };
+    if (!to) return line('למי לשלוח?', { compose });
     if (unknown) return line(`אין איש קשר בשם "${to}". אפשר להשלים כאן מספר או כתובת, או להוסיף באנשי הקשר.`, { compose: { ...compose, to: '' } });
     const matches = contacts.find(to);
     if (matches.length > 1) return line(`יש כמה אנשי קשר שמתאימים ל"${to}". צריך לבחור למי לשלוח.`, { compose: { ...compose, to: '', candidates: matches.map(({ id, name }) => ({ id, name })) } });

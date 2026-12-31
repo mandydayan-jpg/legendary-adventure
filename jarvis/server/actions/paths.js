@@ -18,17 +18,17 @@ export const FOLDER_LABELS = Object.freeze({
 
 const FOLDER_ALIASES = {
   desktop: ['שולחן העבודה', 'שולחן עבודה', 'דסקטופ', 'desktop'],
-  documents: ['מסמכים', 'המסמכים', 'documents', 'my documents'],
-  downloads: ['הורדות', 'ההורדות', 'downloads'],
-  pictures: ['תמונות', 'התמונות', 'pictures'],
-  music: ['מוזיקה', 'המוזיקה', 'שירים', 'music'],
-  videos: ['סרטונים', 'הסרטונים', 'וידאו', 'סרטים', 'videos', 'movies'],
+  documents: ['מסמכים', 'documents', 'my documents'],
+  downloads: ['הורדות', 'downloads'],
+  pictures: ['תמונות', 'pictures'],
+  music: ['מוזיקה', 'שירים', 'music'],
+  videos: ['סרטונים', 'וידאו', 'סרטים', 'videos', 'movies'],
 };
 
 /** מזהה תיקייה מוכרת לפי שם בעברית או באנגלית. */
 export function folderByAlias(name) {
   const wanted = String(name ?? '').trim().toLowerCase();
-  return Object.keys(FOLDER_ALIASES).find((key) => FOLDER_ALIASES[key].includes(wanted)) ?? null;
+  return Object.keys(FOLDER_ALIASES).find((key) => [wanted, wanted.replace(/^ה/, '')].some((alias) => FOLDER_ALIASES[key].includes(alias))) ?? null;
 }
 
 // תווים שלא רואים או שהופכים את כיוון הטקסט. הם יכולים לגרום לשם קובץ להיראות כמו משהו אחר.

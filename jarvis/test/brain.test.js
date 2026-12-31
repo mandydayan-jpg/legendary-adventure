@@ -85,7 +85,7 @@ test('ה-AI עונה לפי נתון אמיתי, וההיסטוריה רק מת�
   const app = await start(t, [aiCalls(['get_quote', { instrument: 'אנבידיה' }]), aiSays('NVIDIA נסחרת ב-105.00 דולר.'), aiSays('כן.')], {
     fetchImpl: fakeFetch({ [url('NVDA')]: () => new Response(JSON.stringify(chart('NVDA'))) }),
   });
-  const answer = await app.answerTo('תגיד לי בבקשה איך הולך היום לאנבידיה בבורסה');
+  const answer = await app.answerTo('תסביר לי בבקשה איך הולך היום לאנבידיה בבורסה');
   assert.equal(answer.ai.quotes[0].quote.price, 105);
   assert.match(resultsIn(app.ai.requests[1])[0].text, /^אנבידיה: 105\.00 דולר, עלייה של 5\.00%/);
   await app.answerTo('ואתה בטוח במה שאמרת לי עכשיו?');
@@ -166,7 +166,7 @@ test('כתבה נפתחת רק לפי מזהה, וכתובת זרה דורשת �
     aiCalls(['open_article', { article_id: 'a1' }], ['open_article', { article_id: 'a7' }], ['open_website', { url: 'https://evil.example/?q=secret' }]),
     aiSays('נפתחה הכתבה.'),
   ], { fetchImpl: fakeFetch({ [searchUrl('intitle:חלל')]: rss([googleItem({ title: 'השיגור לחלל הצליח', outlet: 'ynet', outletUrl: 'https://www.ynet.co.il', link, date: new Date(NOW).toUTCString() })]) }) });
-  const { done } = await app.ask('תמצא כתבה על חלל ותפתח לי את הראשונה');
+  const { done } = await app.ask('תמצא כתבה על חלל ותפתח לי את הכי חדשה');
   const { answer } = await app.screen.until('ai', (update) => update.status === 'waiting');
   assert.equal(answer.approval.action, 'open_url');
   assert.deepEqual(app.calls.filter(([name]) => name === 'openUrl'), [['openUrl', link]]);
@@ -309,12 +309,24 @@ test('הכללים הקבועים עונים קודם, ומה שהם לא פות
   assert.equal((await app.say('תכתוב לדנה: אני בדרך')).approval.preview.fields[2].value, 'אני בדרך');
   assert.equal((await app.say('פתח בלונדר')).failed, true);
   assert.match((await app.say('מה קרה בקורליה')).segments[0].text, /לא נמצאו כתבות על "קורליה"/);
+  assert.match((await app.say('תגיד לי מה השעה ומה התאריך')).segments[1].text, /^היום/);
+  assert.equal((await app.say('שלח לדנה: ברכה ליום הולדת')).approval.preview.fields[2].value, 'ברכה ליום הולדת');
   assert.equal(app.ai.requests.length, 0);
 
   assert.equal((await app.say('פתח את המצגת ותשלח אותה לדנה במייל')).thinking, true);
   assert.equal((await app.say('תכתוב לדנה הודעה יפה ליום הולדת')).thinking, true);
+  assert.equal((await app.say('שלח לדנה ברכה ליום הולדת')).thinking, true);
+  assert.equal((await app.say('שלח לדנה וליוסי שאני מאחר')).thinking, true);
+  assert.equal((await app.say('תשלח לה שאני בדרך')).thinking, true);
+  assert.equal((await app.say('מה חדש בכלכלה ומה כדאי לעשות')).thinking, true);
   assert.equal((await app.say('חפש את הקובץ של התקציב שדנה שלחה')).thinking, true);
   assert.equal((await app.say('מה קרה בקורליה לפני מאה שנה')).thinking, true);
+  assert.equal((await app.say('מה עם הבחירות')).thinking, true);
+  assert.equal((await app.say('תפתח כרום ותכין לי קפה')).thinking, true);
+  // רק ה-AI יודע אילו כתבות הוא הציג עכשיו. אחרי חדשות מהכללים, "השנייה" היא שוב מהן.
+  assert.equal((await app.say('תפתח את השנייה')).thinking, true);
+  await app.say('מה החדשות');
+  assert.match((await app.say('תפתח את השנייה')).segments[0].text, /אין כרגע כתבה/);
 });
 
 test('עיצוב של תשובה: בלי סימני Markdown, ובמשפטים קצרים', () => {

@@ -13,8 +13,8 @@ const APPS = [
   { say: ['אקסל', 'excel'], find: ['Excel', 'Microsoft Excel'] },
   { say: ['פאוורפוינט', 'פאוור פוינט', 'מצגות', 'powerpoint'], find: ['PowerPoint', 'Microsoft PowerPoint'] },
   { say: ['אאוטלוק', 'outlook'], find: ['Outlook', 'Microsoft Outlook'] },
-  { say: ['מייל', 'המייל', 'דואר', 'mail'], find: ['Outlook', 'Microsoft Outlook', 'Mail'], site: 'https://mail.google.com/' },
-  { say: ['כרום', 'chrome'], find: ['Google Chrome', 'Chrome'] },
+  { say: ['מייל', 'דואר', 'mail'], find: ['Outlook', 'Microsoft Outlook', 'Mail'], site: 'https://mail.google.com/' },
+  { say: ['כרום', 'גוגל כרום', 'chrome', 'google chrome'], find: ['Google Chrome', 'Chrome'] },
   { say: ['אדג׳', 'אדג', 'edge'], find: ['Microsoft Edge'] },
   { say: ['פיירפוקס', 'firefox'], find: ['Firefox'] },
   { say: ['ספארי', 'safari'], find: ['Safari'] },
@@ -25,21 +25,23 @@ const APPS = [
   { say: ['ספוטיפיי', 'ספוטיפי', 'spotify'], find: ['Spotify'], site: 'https://open.spotify.com/' },
   { say: ['דיסקורד', 'discord'], find: ['Discord'] },
   { say: ['סלאק', 'slack'], find: ['Slack'] },
-  { say: ['הגדרות', 'ההגדרות', 'settings'], find: ['הגדרות', 'Settings', 'System Settings'] },
+  { say: ['הגדרות', 'settings'], find: ['הגדרות', 'Settings', 'System Settings'] },
   { say: ['סייר הקבצים', 'סייר קבצים', 'file explorer', 'finder'], find: ['סייר הקבצים', 'File Explorer', 'Finder'] },
   { say: ['צייר', 'paint'], find: ['צייר', 'Paint'] },
-  { say: ['מצלמה', 'המצלמה', 'camera'], find: ['מצלמה', 'Camera', 'Photo Booth'] },
+  { say: ['מצלמה', 'camera'], find: ['מצלמה', 'Camera', 'Photo Booth'] },
   { say: ['מנהל המשימות', 'task manager'], find: ['מנהל המשימות', 'Task Manager', 'Activity Monitor'] },
   { say: ['טרמינל', 'terminal'], find: ['Terminal', 'Windows PowerShell'] },
   { say: ['פתקיות', 'sticky notes'], find: ['פתקים נדבקים', 'Sticky Notes', 'Stickies'] },
 ];
 const plain = (name) => name.trim().toLowerCase().replace(/[׳'’`]/g, '׳');
 const APP_BY_NAME = new Map(APPS.flatMap((app) => app.say.map((name) => [plain(name), app])));
-const namesToFind = (name) => APP_BY_NAME.get(plain(name))?.find ?? [name];
+/** "המחשבון" הוא "מחשבון". */
+const appOf = (name) => APP_BY_NAME.get(plain(name)) ?? APP_BY_NAME.get(plain(name).replace(/^ה/, '')) ?? null;
+const namesToFind = (name) => appOf(name)?.find ?? [name];
 
-export const isKnownApp = (name) => APP_BY_NAME.has(plain(String(name ?? '')));
+export const isKnownApp = (name) => appOf(String(name ?? '')) !== null;
 /** גרסת האינטרנט של תוכנה, למקרה שהיא לא מותקנת. */
-export const webVersionOf = (name) => APP_BY_NAME.get(plain(String(name ?? '')))?.site ?? null;
+export const webVersionOf = (name) => appOf(String(name ?? ''))?.site ?? null;
 
 function checkAppName(name) {
   const clean = typeof name === 'string' ? name.trim().replace(/\s+/g, ' ') : '';

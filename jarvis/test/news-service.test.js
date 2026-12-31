@@ -416,6 +416,14 @@ test('חיפוש נושא: הסיפורים הגדולים קודם, בלי עמ
   assert.deepEqual(closest.items.map((item) => [item.title, item.outlets[0].name]), [['הסכם הסחר נחתם', 'גלובס'], ['אוניות ממתינות בים', 'גלובס']]);
 });
 
+test('חיפוש באתר עמוס מנסה שוב פעם אחת, וסירוב לא חוזר', async () => {
+  const search = (...statuses) => {
+    const fetchImpl = fakeFetch({ [searchUrl('intitle:רכבת')]: () => new Response(rss([googleItem({ title: 'רכבת חדשה יצאה לדרך', outlet: 'ynet', outletUrl: 'https://www.ynet.co.il', link: 'https://news.google.com/1' })]), { status: statuses.shift() }) });
+    return new NewsService({ settings: settingsWith(), fetchImpl, now: () => NOW }).search('רכבת').then(({ total }) => [total, fetchImpl.calls.length], ({ message }) => [message, fetchImpl.calls.length]);
+  };
+  assert.deepEqual(await Promise.all([search(503, 200), search(503, 503, 200), search(403, 200)]), [[1, 2], ['האתר החזיר שגיאה 503', 2], ['האתר החזיר שגיאה 403', 1]]);
+});
+
 test('קיצור טקסט לא חותך מילה באמצע ומסומן בשלוש נקודות', () => {
   assert.equal(shorten('קצר'), 'קצר');
   const result = shorten('מילה '.repeat(100).trim(), 52);

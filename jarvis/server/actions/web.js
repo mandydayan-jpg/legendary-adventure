@@ -4,9 +4,9 @@ import { hasHiddenCharacters } from './paths.js';
 
 /** אתרים מוכרים לפי שם. כל אתר אחר נפתח רק לפי כתובת מפורשת. */
 export const SITES = [
-  { url: 'https://www.google.com/', names: ['גוגל', 'google'] },
+  { url: 'https://www.google.com/', names: ['גוגל', 'google', 'דפדפן', 'אינטרנט'] },
   { url: 'https://mail.google.com/', names: ['גימייל', 'ג׳ימייל', 'gmail'] },
-  { url: 'https://calendar.google.com/', names: ['יומן גוגל', 'היומן', 'google calendar'] },
+  { url: 'https://calendar.google.com/', names: ['יומן', 'יומן גוגל', 'google calendar'] },
   { url: 'https://drive.google.com/', names: ['דרייב', 'גוגל דרייב', 'google drive'] },
   { url: 'https://www.google.com/maps', names: ['מפות', 'גוגל מפות', 'google maps'] },
   { url: 'https://translate.google.com/', names: ['תרגום', 'גוגל תרגום', 'google translate'] },
@@ -47,7 +47,7 @@ const plain = (name) => String(name ?? '').trim().toLowerCase().replace(/[׳'’
 const BY_NAME = new Map(SITES.flatMap((site) => site.names.map((name) => [plain(name), site.url])));
 const KNOWN_ADDRESSES = new Set(SITES.map((site) => site.url));
 
-export const siteByName = (name) => BY_NAME.get(plain(name)) ?? null;
+export const siteByName = (name) => BY_NAME.get(plain(name)) ?? BY_NAME.get(plain(name).replace(/^ה/, '')) ?? null;
 
 /** כתובת אינטרנט תקינה בלבד. כתובות מסוג אחר (קבצים, הגדרות מערכת, סקריפטים) נדחות. */
 export function parseWebAddress(input) {

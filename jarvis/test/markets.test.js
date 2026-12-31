@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { test } from 'node:test';
-import { MarketsService, fetchQuote, isUnusual, normalizeSymbol, parseChart } from '../server/markets/service.js';
+import { MarketsService, fetchQuote, isFromToday, isUnusual, normalizeSymbol, parseChart } from '../server/markets/service.js';
 import { Settings } from '../server/settings.js';
 import { NOW, chart, fakeFetch, tempDir } from './helpers.js';
 
@@ -36,6 +36,15 @@ test('בורסה סגורה ומסחר בלי שעות ידועות', () => {
   assert.equal(parseChart(chart('X', { currentTradingPeriod: {} }), 'X', { now: NOW }).isOpen, null);
   const allDay = parseChart(chart('BTC-USD', { currentTradingPeriod: { regular: { start: seconds - 9 * 3600, end: seconds + 15 * 3600 } } }), 'BTC-USD', { now: NOW });
   assert.deepEqual([allDay.isOpen, allDay.dayEnd], [true, null]);
+});
+
+test('יום המסחר נקבע לפי השעון של הבורסה, ולא לפי השעון במחשב', () => {
+  const at = (time) => Date.parse(time);
+  const newYork = parseChart(chart('^IXIC', { regularMarketTime: at('2026-12-31T00:15:00Z') / 1000, gmtoffset: -18_000 }), '^IXIC', { now: NOW });
+  assert.equal(isFromToday(newYork, at('2026-12-31T04:00:00Z')), true, 'בניו יורק זה עדיין אותו ערב');
+  assert.equal(isFromToday(newYork, at('2026-12-31T06:00:00Z')), false);
+  const telAviv = parseChart(chart('^TA125.TA', { regularMarketTime: at('2026-12-30T22:30:00Z') / 1000, gmtoffset: 7_200 }), '^TA125.TA', { now: NOW });
+  assert.equal(isFromToday(telAviv, NOW), true);
 });
 
 test('תקלה בשרת אחד עוברת לשרת השני, וסימול שלא קיים לא', async () => {

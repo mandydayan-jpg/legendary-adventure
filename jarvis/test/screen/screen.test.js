@@ -49,6 +49,31 @@ test('הודעה נפתחת לשליחה רק אחרי שתי לחיצות אמ�
   assert.deepEqual(problems, []);
 });
 
+test('כמה בקשות במשפט אחד: התוצאות מופיעות יחד, והאישורים מגיעים בזה אחר זה', LONG, async (t) => {
+  const { page, say, server, problems } = await openScreen(t);
+  server.contacts.save({ name: 'אמא', phone: '0501234567' });
+  await say('מה המחיר של אנבידיה ומה מצב הביטקוין');
+  await page.waitForSelector('#spotlight[open]');
+  assert.deepEqual(await page.locator('#spotlight h3').allInnerTexts(), ['אנבידיה', 'ביטקוין']);
+  assert.equal(await page.locator('#spotlight .big-quote').count(), 2);
+
+  await say('תכבה את המחשב ותשלח לאמא שאני בדרך');
+  await page.waitForSelector('#approval[open]');
+  assert.match(await page.innerText('#approval'), /כיבוי המחשב/);
+  await page.click('#approval .cancel');
+  await page.waitForFunction(() => document.getElementById('approval').innerText.includes('אני בדרך'));
+  await page.click('#approval .cancel');
+  await page.waitForSelector('#approval:not([open])', { state: 'attached' });
+  assert.deepEqual(server.engine.list().map(({ state }) => state), ['cancelled', 'cancelled']);
+  assert.deepEqual(problems, []);
+});
+
+test('סיפור של תחום מודגש בפאנל שבו הוא מופיע', LONG, async (t) => {
+  const { page, say } = await openScreen(t);
+  await say('מה חדש בכלכלה');
+  await page.waitForSelector('.panel.is-focus .story.is-focus');
+});
+
 test('הצעה של ה-AI מסומנת, הכפתור נעול ברגע הראשון, וביטול עוצר אותה', LONG, async (t) => {
   const ai = await fakeAi(t, [aiCalls(['create_note', { text: 'לקנות חלב' }]), aiSays('הפתק לא נשמר.')]);
   const { page, say, request, server } = await openScreen(t, { createBrain: ai.createBrain });

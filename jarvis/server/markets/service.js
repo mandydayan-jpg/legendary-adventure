@@ -21,6 +21,12 @@ export function normalizeSymbol(value) {
   return symbol;
 }
 
+/** היום לפי השעון של הבורסה: המסחר בניו יורק של יום רביעי נסגר כשבישראל כמעט יום חמישי. */
+const exchangeDay = (time, utcOffset) => Math.floor((time / 1000 + utcOffset) / 86_400);
+
+/** האם המחיר הוא מיום המסחר של היום, או מיום קודם. */
+export const isFromToday = ({ marketTime, utcOffset }, now) => exchangeDay(marketTime, utcOffset) === exchangeDay(now, utcOffset);
+
 const positive = (value) => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null);
 
 function thin(points) {
@@ -61,6 +67,7 @@ export function parseChart(json, symbol, { now = Date.now() } = {}) {
     currency: meta.currency || '',
     decimals: Number.isInteger(meta.priceHint) ? Math.min(Math.max(meta.priceHint, 0), 4) : 2,
     marketTime: seconds * 1000,
+    utcOffset: meta.gmtoffset ?? 0,
     isOpen,
     points: thin(pointsOf(result)),
     dayEnd: closes ? session.end * 1000 : null,
@@ -72,8 +79,8 @@ export function parseChart(json, symbol, { now = Date.now() } = {}) {
 function parseDay(json, marketTime) {
   const result = json?.chart?.result?.[0];
   if (!result) return [];
-  const day = (time) => Math.floor((time / 1000 + (result.meta?.gmtoffset ?? 0)) / 86_400);
-  return thin(pointsOf(result).filter((point) => day(point.time) === day(marketTime)));
+  const utcOffset = result.meta?.gmtoffset ?? 0;
+  return thin(pointsOf(result).filter((point) => isFromToday({ marketTime, utcOffset }, point.time)));
 }
 
 async function ask(symbol, period, parse, fetchImpl) {

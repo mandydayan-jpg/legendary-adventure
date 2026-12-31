@@ -1,3 +1,4 @@
+import { setTimeout as wait } from 'node:timers/promises';
 import { describeError } from '../errors.js';
 import { USER_AGENT, readLimited } from '../http.js';
 import { runLimited } from '../parallel.js';
@@ -7,6 +8,7 @@ import { decodeBody, parseFeed, parseGoogleNewsItem } from './parse.js';
 import { CATEGORIES, SOURCES, searchSource } from './sources.js';
 
 const FETCH_TIMEOUT_MS = 12_000;
+const BUSY_WAIT_MS = 1_000;
 const MAX_FEED_BYTES = 8_000_000;
 const PARALLEL = 8;
 const KEEP_ANSWER_MS = 3 * 3_600_000;
@@ -248,14 +250,25 @@ export class NewsService {
    * total: כמה כתבות נמצאו. hidden: כמה סיפורים קטנים לא נכללו ברשימה.
    */
   async search(query) {
-    const named = await this.#articles(searchSource(query, { inTitle: true }));
+    const named = await this.#find(searchSource(query, { inTitle: true }));
     const inTitle = named.length > 0;
-    const articles = inTitle ? named : await this.#articles(searchSource(query));
+    const articles = inTitle ? named : await this.#find(searchSource(query));
     const stories = inTitle
       ? buildStories(articles, { now: this.#now(), maxAgeHours: 72, freshHours: 72 })
       : articles.map((article) => ({ ...article, outlets: [{ name: article.outletName }] }));
     const items = stories.slice(0, TOPIC_STORIES).map(({ title, link, outlets, publishedAt }) => ({ title, link, outlets: outlets.map(({ name }) => ({ name })), publishedAt }));
     return { inTitle, total: articles.length, hidden: stories.length - items.length, items };
+  }
+
+  /** חיפוש שמישהו מחכה לתשובה שלו. אם האתר עמוס לרגע, מנסים שוב פעם אחת. */
+  async #find(source) {
+    try {
+      return await this.#articles(source);
+    } catch (error) {
+      if (!error.busy) throw error;
+    }
+    await wait(BUSY_WAIT_MS);
+    return this.#articles(source);
   }
 
   async #articles(source) {

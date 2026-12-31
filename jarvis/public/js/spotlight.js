@@ -14,6 +14,7 @@ export function createSpotlight({ propose }) {
     );
     if (!dialog.open) dialog.show();
   }
+  const section = (title, content) => h('section', { class: 'basis' }, h('h3', null, tidy(title)), content);
 
   const topicTitle = ({ query, inTitle }) => (inTitle ? `חדשות על ${query}` : `כתבות קרובות לנושא ${query}`);
   const articles = ({ items, hidden }) => [
@@ -49,12 +50,19 @@ export function createSpotlight({ propose }) {
     get isOpen() {
       return dialog.open;
     },
-    topic: (topic) => open(topicTitle(topic), articles(topic)),
-    files: (files) => open(`תוצאות עבור ${files.query}`, fileList(files)),
-    quote: (entry) => open(entry.name, bigQuote(entry)),
+    /** תוצאה של בקשה אחת, או של כמה בקשות במשפט אחד זו מתחת לזו. */
+    results(answers) {
+      // הקצר למעלה, כדי שמחיר לא ייעלם מתחת לרשימת כתבות.
+      const found = [
+        ...answers.map(({ quote }) => quote && [quote.name, bigQuote(quote)]),
+        ...answers.map(({ topic }) => topic && [topicTitle(topic), articles(topic)]),
+        ...answers.map(({ files }) => files && [`תוצאות עבור ${files.query}`, fileList(files)]),
+      ].filter(Boolean);
+      if (found.length === 1) open(...found[0]);
+      else if (found.length) open('תוצאות', found.map((result) => section(...result)));
+    },
     /** תשובה של ה-AI, ומתחתיה הנתונים האמיתיים שהיא נשענת עליהם. */
     ai({ question, text, quotes, topics, files }) {
-      const section = (title, content) => h('section', { class: 'basis' }, h('h3', null, tidy(title)), content);
       open(
         question,
         h('div', { class: 'ai-answer' }, h('span', { class: 'badge' }, 'תשובת AI'), text.split('\n').filter(Boolean).map((line) => h('p', { dir: 'auto' }, tidy(line)))),

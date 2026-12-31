@@ -33,6 +33,8 @@
 
 ## מה אפשר לבקש
 
+אפשר לכתוב או לומר משפט רגיל. אלה רק דוגמאות, ואפשר לבקש את אותו הדבר במילים אחרות: "תגיד לי בבקשה מה מצב הבורסה". אפשר גם כמה בקשות יחד: "תפתח כרום ותגיד לי מה השעה". משפט שהמערכת לא מכירה לא הופך לניחוש: היא אומרת את זה ומציעה חיפוש.
+
 | תחום | דוגמאות |
 | --- | --- |
 | חדשות | מה חדש · מה חדש בכלכלה · מה קורה בעולם · חדשות על בנק ישראל · פתח את הכתבה השנייה |
@@ -95,7 +97,7 @@
 
 ## עם AI ובלי AI
 
-המערכת עובדת גם בלי AI. עם AI אפשר לדבר חופשי, לבקש כמה דברים במשפט אחד, ולקבל תקצירים שמסומנים כ-AI. האישורים נשארים אותו דבר, ולפני פתיחה של אתר שהמערכת לא מכירה ה-AI צריך אישור.
+המערכת עובדת גם בלי AI, ומבינה בקשות בתחומים שבטבלה. עם AI אפשר גם לשאול שאלות פתוחות, כמו "למה הבורסה ירדה היום", לבקש לנסח הודעה, ולקבל תקצירים שמסומנים כ-AI. האישורים נשארים אותו דבר, ולפני פתיחה של אתר שהמערכת לא מכירה ה-AI צריך אישור.
 
 1. יוצרים מפתח ב-[Claude Console](https://platform.claude.com/keys/api-keys). זה חשבון נפרד מהמנוי הרגיל של Claude, ו[התשלום בו לפי שימוש](https://platform.claude.com/docs/en/about-claude/pricing).
 2. מדביקים אותו ב**הגדרות ← AI**.
@@ -149,7 +151,7 @@ JARVIS_AI_SIGN_IN=1 npm start      # use that sign-in or key instead of the one 
 | --- | --- |
 | `server/news`, `server/markets` | Sources, grouping headlines into stories, prices |
 | `server/approvals.js`, `server/actions` | The approval engine and every action it can run |
-| `server/assistant`, `server/brain` | Hebrew command rules, briefing, optional AI |
+| `server/assistant`, `server/brain` | Hebrew request rules, briefing, optional AI |
 | `public/js`, `public/js/hands` | The screen, voice and hand control |
 
 GitHub Actions runs the code check and all the tests on Windows, Mac and Linux after every change here.
