@@ -62,7 +62,7 @@ export function createDrawer({ state, onCommand, onSettings, onTutorial }) {
         h('h3', null, 'הקראה'),
         row('הקראה בקול', toggle(settings.voice.enabled, (enabled) => save({ voice: { enabled } }))),
         voices.length
-          ? row('קול', h('select', { onchange: (event) => { tellIfOnline(voices[event.target.selectedIndex]); save({ voice: { name: event.target.value } }); } }, voices.map((voice) => h('option', { value: voice.name, selected: voice === chosen }, voice.name))), online)
+          ? row('קול', h('select', { dir: 'ltr', onchange: (event) => { tellIfOnline(voices[event.target.selectedIndex]); save({ voice: { name: event.target.value } }); } }, voices.map((voice) => h('option', { value: voice.name, selected: voice === chosen }, voice.name))), online)
           : h('p', { class: 'warning' }, 'בדפדפן הזה לא נמצא קול בעברית, ולכן יוצגו כתוביות בלבד. ב-Windows כדאי לפתוח את המערכת ב-Microsoft Edge, או להתקין דיבור בעברית: הגדרות, שעה ושפה, שפה.'),
         row('מהירות', h('input', { type: 'range', min: 0.7, max: 1.5, step: 0.05, value: settings.voice.rate, onchange: (event) => save({ voice: { rate: Number(event.target.value) } }) })),
         h('button', { class: 'btn', type: 'button', onclick: () => narrator.play([{ text: 'ככה זה נשמע.' }]) }, 'השמעת דוגמה'),
