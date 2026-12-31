@@ -6,24 +6,28 @@
 
 ## התקנה ב-Windows
 
-1. מורידים את המערכת: [קובץ ZIP](https://github.com/mandydayan-jpg/legendary-adventure/archive/refs/heads/claude/zen-fermi-xtixs0.zip).
-2. מחלצים אותה: לחיצה ימנית על הקובץ שירד, ואז "חילוץ הכול" (Extract All).
-3. מתקינים את Node.js, תוכנה חינמית שמריצה את המערכת. ב[עמוד הרשמי](https://nodejs.org/en/download) לוחצים על <bdi>Windows Installer (.msi)</bdi>, פותחים את הקובץ שירד ולוחצים Next עד הסוף.
-4. פותחים את התיקייה שחולצה, נכנסים פנימה עד לתיקייה `jarvis`, ולוחצים פעמיים על `start-windows.bat`. ייתכן שהסיומת bat לא תוצג.
+1. פותחים במחשב את [קובץ ההתקנה](https://github.com/mandydayan-jpg/legendary-adventure/blob/claude/zen-fermi-xtixs0/jarvis/install/Jarvis-Install.bat), ולוחצים על סמל ההורדה בפינה הימנית שמעל הקוד.
+2. לוחצים פעמיים על הקובץ שירד, `Jarvis-Install.bat`. לא צריך להתקין שום דבר לפני כן, ולא צריך הרשאות מנהל.
+3. מחכים כמה דקות. בסוף המסך נפתח בדפדפן, ובשולחן העבודה מופיע הסמל Jarvis.
 
 ייתכן ש-Windows יציג את האזהרה "Windows protected your PC", כי הקובץ ירד מהאינטרנט. לוחצים על More info ואז על Run anyway.
 
 ## התקנה ב-Mac
 
-1. מורידים את אותו [קובץ ZIP](https://github.com/mandydayan-jpg/legendary-adventure/archive/refs/heads/claude/zen-fermi-xtixs0.zip) ופותחים אותו.
-2. מתקינים את Node.js: ב[עמוד הרשמי](https://nodejs.org/en/download) לוחצים על <bdi>macOS Installer (.pkg)</bdi>, ופותחים את הקובץ שירד.
-3. נכנסים לתיקייה `jarvis` ולוחצים פעמיים על `start-mac.command`.
+צריך macOS בגרסה 13.5 ומעלה.
 
-אם ה-Mac חוסם את הקובץ: פותחים את הגדרות המערכת, נכנסים ל-Privacy & Security, גוללים ל-Security ולוחצים על Open Anyway. הכפתור זמין [במשך שעה בערך](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unidentified-developer-mh40616/mac) מרגע ניסיון הפתיחה.
+1. לוחצים על Command ועל רווח יחד, כותבים Terminal ולוחצים Enter.
+2. מדביקים בחלון שנפתח את השורה הזו, ולוחצים Enter:
+
+   ```sh
+   curl -fsSL https://raw.githubusercontent.com/mandydayan-jpg/legendary-adventure/refs/heads/claude/zen-fermi-xtixs0/jarvis/install/mac.sh | bash
+   ```
+
+3. מחכים כמה דקות. בסוף המסך נפתח בדפדפן, ובשולחן העבודה מופיע הסמל Jarvis. אם ה-Mac שואל אם לתת ל-Terminal גישה לשולחן העבודה, מאשרים.
 
 ## הפעלה
 
-לחיצה כפולה על קובץ ההפעלה פותחת חלון שחור, ואז את המסך בדפדפן. בפעם הראשונה יורדים רכיבים, וזה יכול לקחת כמה דקות.
+לחיצה כפולה על הסמל Jarvis פותחת חלון שחור, ואז את המסך בדפדפן.
 
 - החלון השחור נשאר פתוח כל זמן שהמערכת פועלת. סגירה שלו עוצרת אותה.
 - הכתובת היא `http://127.0.0.1:4777`, והיא עובדת רק במחשב הזה.
@@ -122,14 +126,30 @@
 
 | מה רואים | מה עושים |
 | --- | --- |
-| נפתח עמוד על Node.js | מתקינים לפי העמוד, ולוחצים שוב על קובץ ההפעלה |
+| Jarvis is open now | סוגרים את החלון השחור של Jarvis, ולוחצים על מקש כלשהו בחלון ההתקנה. ב-Mac מריצים את ההתקנה שוב |
+| The download did not work | בודקים את החיבור לאינטרנט, ומפעילים שוב את קובץ ההתקנה |
 | The components could not be downloaded | בודקים את החיבור לאינטרנט ומפעילים שוב |
 | "החיבור לשרת נותק" | החלון השחור נסגר. מפעילים שוב |
 | המיקרופון או המצלמה חסומים | לוחצים על הסמל שמשמאל לכתובת בדפדפן ומאשרים |
 | מקור חדשות "לא ענה" | הסיבה מופיעה ב**הגדרות ← מקורות חדשות**. שאר המקורות ממשיכים לעבוד |
 | ה-AI לא עובד | הסיבה מופיעה ב**הגדרות ← AI**, ושם גם "בדיקת החיבור" |
 
-**עדכון גרסה:** מורידים שוב את ה-ZIP, מחלצים לתיקייה חדשה ומפעילים ממנה. ההגדרות ואנשי הקשר נשמרים.
+**עדכון גרסה:** מפעילים שוב את קובץ ההתקנה. ההגדרות ואנשי הקשר נשמרים.
+
+**הסרה:** סוגרים את Jarvis, ומוחקים את הסמל ואת התיקייה `Jarvis`. ב-Windows היא נמצאת ב-<code dir="ltr">%LOCALAPPDATA%</code>, וב-Mac בתיקייה Applications שבתיקיית המשתמש. ההגדרות ואנשי הקשר נמצאים בתיקייה נפרדת, <code dir="ltr">.jarvis</code>.
+
+<details>
+<summary>התקנה ידנית, בלי קובץ ההתקנה</summary>
+
+1. מורידים את [קובץ ה-ZIP](https://github.com/mandydayan-jpg/legendary-adventure/archive/refs/heads/claude/zen-fermi-xtixs0.zip) ומחלצים אותו: ב-Windows לחיצה ימנית ואז "חילוץ הכול" (Extract All), וב-Mac לחיצה כפולה.
+2. מתקינים את Node.js, התוכנה החינמית שמריצה את המערכת, מ[העמוד הרשמי](https://nodejs.org/en/download): <bdi>Windows Installer (.msi)</bdi> או <bdi>macOS Installer (.pkg)</bdi>.
+3. נכנסים לתיקייה `jarvis` ולוחצים פעמיים על `start-windows.bat` או על `start-mac.command`. בפעם הראשונה יורדים רכיבים, וזה יכול לקחת כמה דקות.
+
+אם ה-Mac חוסם את הקובץ: פותחים את הגדרות המערכת, נכנסים ל-Privacy & Security, גוללים ל-Security ולוחצים על Open Anyway. הכפתור זמין [במשך שעה בערך](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unidentified-developer-mh40616/mac) מרגע ניסיון הפתיחה.
+
+בעדכון מורידים שוב את ה-ZIP, ומפעילים מהתיקייה החדשה.
+
+</details>
 
 ## למפתחים
 

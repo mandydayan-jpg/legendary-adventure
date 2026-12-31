@@ -3,6 +3,11 @@ title Jarvis
 cd /d "%~dp0"
 if not exist "start.cjs" goto not_extracted
 
+rem The installation keeps its own copy of Node.js in a folder next to this one.
+set "PATH=%~dp0..\node;%PATH%"
+rem Some antivirus programs check secure connections with a certificate of their own. Windows trusts it, and so will Node.js.
+set "NODE_USE_SYSTEM_CA=1"
+
 where node >nul 2>nul
 if not errorlevel 1 goto start
 if exist "%ProgramFiles%\nodejs\node.exe" set "PATH=%ProgramFiles%\nodejs;%PATH%"

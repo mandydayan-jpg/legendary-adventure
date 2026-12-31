@@ -49,14 +49,16 @@ jobs:
       - run: npm run test:screen
         if: ${{ !cancelled() }}
 
-  start-file:
-    name: Start file (${{ matrix.os }})
+  # The files that people open on their own computer: installing from one file, and starting by hand.
+  files:
+    name: ${{ matrix.file }} (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, macos-latest]
+        file: [install-file, start-file]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -64,4 +66,4 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
-      - run: node test/start-file.js
+      - run: node test/${{ matrix.file }}.js

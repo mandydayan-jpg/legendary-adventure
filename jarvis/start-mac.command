@@ -1,6 +1,7 @@
 #!/bin/bash
 cd "$(dirname "$0")" || exit 1
-export PATH="$PATH:/usr/local/bin:/opt/homebrew/bin"
+# The installation keeps its own copy of Node.js in a folder next to this one.
+export PATH="$PWD/../node/bin:$PATH:/usr/local/bin:/opt/homebrew/bin"
 
 needs_node() {
   echo

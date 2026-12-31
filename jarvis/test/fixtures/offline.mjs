@@ -2,3 +2,4 @@
 globalThis.fetch = async () => {
   throw new Error('offline check');
 };
+console.log(`Node.js: ${process.execPath}`);
