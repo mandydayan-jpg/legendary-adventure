@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { isFaithful, numbersIn } from '../server/brain/faithful.js';
-import { aiMessage, fakeAi, fakeFetch, openScreen, rss, rssItem, startTestServer } from './helpers.js';
+import { aiMessage, fakeAi, fakeFetch, geminiSays, openScreen, rss, rssItem, startTestServer } from './helpers.js';
 
 const OUTLETS = ['ynet', 'walla', 'mako', 'maariv'];
 const sources = OUTLETS.map((id) => ({ id, name: id, url: `https://www.${id}.co.il/rss`, lang: 'he', category: 'israel', outlet: { id, name: id } }));
@@ -9,9 +9,9 @@ const sources = OUTLETS.map((id) => ({ id, name: id, url: `https://www.${id}.co.
 /** כל האתרים מדווחים על אותם סיפורים, ולכן כולם סיפורים גדולים. הראשון הוא החדש ביותר. */
 const feeds = (titles) => Object.fromEntries(sources.map(({ id, url }) => [url, () => new Response(rss(titles.map((title, i) => rssItem({ title, link: `https://www.${id}.co.il/${i}`, date: new Date(Date.now() - i * 600_000).toUTCString() }))))]));
 
-const summarize = (texts) => (body) => aiMessage('end_turn', { type: 'text', text: JSON.stringify({ summaries: JSON.parse(body.messages[0].content).map(({ id }, i) => ({ id, summary: texts[i] ?? null })) }) });
+const summarize = (texts) => (body) => aiMessage('end_turn', { type: 'text', text: JSON.stringify({ summaries: JSON.parse(body.messages[0].content[0].text).map(({ id }, i) => ({ id, summary: texts[i] ?? null })) }) });
 
-async function start(t, titles, replies, ai = { apiKey: 'sk-test', autoSummaries: true }) {
+async function start(t, titles, replies, ai = { apiKey: 'sk-ant-test', autoSummaries: true }) {
   const api = await fakeAi(t, replies);
   const routes = feeds(titles);
   const app = await startTestServer(t, { createBrain: api.createBrain, sources, fetchImpl: fakeFetch(routes) });
@@ -38,7 +38,7 @@ test('תקצירים: רק לסיפורים הגדולים, פעם אחת, ור�
   assert.equal(body.output_config.effort, 'low');
   assert.equal(body.output_config.format.type, 'json_schema');
   assert.equal(body.fallbacks, 'default');
-  assert.equal(JSON.parse(body.messages[0].content).length, 3);
+  assert.equal(JSON.parse(body.messages[0].content[0].text).length, 3);
   await app.refresh();
   assert.equal(app.api.requests.length, 1, 'סיפור שכבר סוכם לא נשלח שוב');
   assert.equal((await app.get('/api/state')).body.news.top[0].ai, 'רעידת אדמה בעוצמה 6.1 הורגשה בצפון.');
@@ -47,8 +47,21 @@ test('תקצירים: רק לסיפורים הגדולים, פעם אחת, ור�
   assert.equal((await app.get('/api/state')).body.news.top[0].ai, undefined);
 });
 
+test('תקצירים עם Gemini', async (t) => {
+  const summary = ({ contents }) => geminiSays(JSON.stringify({ summaries: JSON.parse(contents[0].parts[0].text).map(({ id }) => ({ id, summary: 'הורגשה רעידת אדמה.' })) }));
+  const app = await start(t, STORIES, [summary], { apiKey: 'AIzaSyTest', autoSummaries: true });
+  const screen = await openScreen(t, app);
+  await app.refresh();
+  await screen.until('news', (news) => news.top[0]?.ai === 'הורגשה רעידת אדמה.');
+  const { generationConfig, tools } = app.api.requests[0].body;
+  assert.equal(generationConfig.responseMimeType, 'application/json');
+  assert.deepEqual(generationConfig.responseJsonSchema.required, ['summaries']);
+  assert.deepEqual(generationConfig.thinkingConfig, { thinkingLevel: 'low' });
+  assert.equal(tools, undefined);
+});
+
 test('חיבור AI לבד לא שולח חדשות לסיכום. זה קורה רק אחרי שמפעילים', async (t) => {
-  const app = await start(t, STORIES, [summarize(['הורגשה רעידת אדמה.'])], { apiKey: 'sk-test' });
+  const app = await start(t, STORIES, [summarize(['הורגשה רעידת אדמה.'])], { apiKey: 'sk-ant-test' });
   const screen = await openScreen(t, app);
   await app.refresh();
   assert.equal((await app.get('/api/state')).body.settings.ai.autoSummaries, false);
@@ -87,7 +100,7 @@ test('אותו סיפור שאתר אחר מוביל עכשיו: התקציר נ
   Object.assign(app.routes, feeds(STORIES.slice(0, 2)));
   await app.refresh();
   await screen.until('news', (news) => news.top.length === 2 && news.top.every((story) => story.ai));
-  assert.deepEqual(JSON.parse(app.api.requests[1].body.messages[0].content).map((story) => story.headlines[0].title), [STORIES[1]]);
+  assert.deepEqual(JSON.parse(app.api.requests[1].body.messages[0].content[0].text).map((story) => story.headlines[0].title), [STORIES[1]]);
   assert.equal(app.api.requests.length, 2);
 });
 
@@ -96,7 +109,7 @@ test('תקלה בתקצירים לא פוגעת בחדשות, והניסיון �
   const screen = await openScreen(t, app);
   await app.refresh();
   while (!app.errors.length) await new Promise((resolve) => setTimeout(resolve, 5));
-  assert.match(app.errors[0], /מפתח ה-AI לא התקבל/);
+  assert.match(app.errors[0], /לא מכיר את המפתח/);
   assert.equal((await app.get('/api/state')).body.news.top.length, 1);
   await app.refresh();
   await screen.until('news', (news) => news.top[0]?.ai === 'הורגשה רעידת אדמה.');

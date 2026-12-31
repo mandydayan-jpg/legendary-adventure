@@ -20,20 +20,36 @@ const TABS = [
 // שרתי דואר לפי הספק, לפי התיעוד שלהם. ספק אחר ממלאים ידנית.
 const MAIL_HOSTS = { 'gmail.com': ['smtp.gmail.com', 465], 'yahoo.com': ['smtp.mail.yahoo.com', 465], 'icloud.com': ['smtp.mail.me.com', 587], 'me.com': ['smtp.mail.me.com', 587] };
 
-// הכתובות, שמות הכפתורים והשדות והסכום לפי התיעוד של Claude.
-const AI_STEPS = [
-  { title: 'נכנסים או נרשמים ל-Claude Console', url: 'https://platform.claude.com/', link: 'לאתר', details: ['זה חשבון למפתחים, והוא נפרד מהמנוי הרגיל של Claude.'] },
+// הכתובות, שמות הכפתורים והשדות, הסכומים ותנאי השימוש לפי התיעוד של Google ושל Claude.
+const AI_SERVICES = [
   {
-    title: 'מוסיפים יתרה', url: 'https://platform.claude.com/spending/billing', link: 'לעמוד היתרה',
-    details: [
-      'לוחצים על Buy credits. המינימום הוא 5 דולר, וכשהיתרה נגמרת ה-AI נעצר עד שמוסיפים עוד.',
-      'במנויים Max, Ultra ו-Team כלולה יתרה חודשית: מפעילים אותה באתר claude.ai, תחת Settings ואז Billing.',
+    name: 'Gemini', title: 'Gemini של Google, עם מסלול חינמי',
+    steps: [
+      { title: 'נכנסים לעמוד המפתחות עם חשבון Google', url: 'https://aistudio.google.com/apikey', link: 'לעמוד המפתחות', details: ['בכניסה הראשונה מאשרים את תנאי השימוש.'] },
+      { title: 'מעתיקים מפתח', details: ['אם כבר יש מפתח ברשימה אפשר להעתיק אותו. אם אין, לוחצים על Create API key. מפתח חדש מתחיל לעבוד אחרי דקה בערך.'] },
+      { title: 'רק אם Google מבקשת אימות', url: 'https://aistudio.google.com/projects', link: 'לעמוד הפרויקטים', details: ['ליד הפרויקט לוחצים על Verify project, ואז על Verify device, וסורקים את הקוד עם מצלמת הטלפון.'] },
     ],
+    limits: 'במסלול החינמי יש מכסה יומית. כשהיא נגמרת, ה-AI חוזר לעבוד למחרת.',
+    privacy: 'במסלול החינמי Google משתמשת במה שנשלח ובתשובות כדי לשפר את המוצרים שלה, ואנשים מטעמה יכולים לקרוא אותם. היא מבקשת לא לשלוח שם מידע אישי או סודי.',
   },
   {
-    title: 'יוצרים מפתח', url: 'https://platform.claude.com/keys/api-keys', link: 'לעמוד המפתחות',
-    details: ['לוחצים על Create key. אם מוצעות קודם דרכים אחרות להתחבר, בוחרים Somewhere else. ואז:'],
-    fields: [['Name', 'שם כלשהו, למשל Jarvis'], ['Expires', 'עד מתי המפתח יעבוד'], ['Linked account', 'השם שלך'], ['Scope', 'ה-workspace שלך, ולא Organization']],
+    name: 'Claude', title: 'Claude של Anthropic, בתשלום לפי שימוש',
+    steps: [
+      { title: 'נכנסים או נרשמים ל-Claude Console', url: 'https://platform.claude.com/', link: 'לאתר', details: ['זה חשבון למפתחים, והוא נפרד מהמנוי הרגיל של Claude.'] },
+      {
+        title: 'מוסיפים יתרה', url: 'https://platform.claude.com/spending/billing', link: 'לעמוד היתרה',
+        details: [
+          'לוחצים על Buy credits. המינימום הוא 5 דולר, וכשהיתרה נגמרת ה-AI נעצר עד שמוסיפים עוד.',
+          'במנויים Max, Ultra ו-Team כלולה יתרה חודשית: מפעילים אותה באתר claude.ai, תחת Settings ואז Billing.',
+        ],
+      },
+      {
+        title: 'יוצרים מפתח', url: 'https://platform.claude.com/keys/api-keys', link: 'לעמוד המפתחות',
+        details: ['לוחצים על Create key. אם מוצעות קודם דרכים אחרות להתחבר, בוחרים Somewhere else. ואז:'],
+        fields: [['Name', 'שם כלשהו, למשל Jarvis'], ['Expires', 'עד מתי המפתח יעבוד'], ['Linked account', 'השם שלך'], ['Scope', 'ה-workspace שלך, ולא Organization']],
+      },
+    ],
+    privacy: 'המידע נשמר אצל Anthropic ל-30 יום.',
   },
 ];
 
@@ -218,15 +234,21 @@ export function createDrawer({ state, onCommand, onSettings, onTutorial }) {
     },
 
     ai(note) {
-      const { ai, aiReady, aiProblem } = state.settings;
+      const { ai, aiReady, aiService, aiProblem } = state.settings;
       const signedIn = aiReady && !ai.apiKeySet; // התחברות של מפתחים, בלי מפתח שמור
-      const key = h('input', { type: 'password', dir: 'ltr', required: true, autocomplete: 'new-password', 'aria-label': 'מפתח API של Claude', placeholder: 'sk-ant-…' });
+      const key = h('input', { type: 'password', dir: 'ltr', required: true, autocomplete: 'new-password', 'aria-label': 'מפתח AI' });
       const result = h('p', { role: 'status' });
       const actions = h('div', { class: 'buttons', hidden: !aiReady }, h('button', { class: 'btn', type: 'button', onclick: check }, 'בדיקת החיבור'), !signedIn && h('button', { class: 'btn', type: 'button', onclick: disconnect }, 'ניתוק והסרת המפתח'));
-      const steps = h('form', { autocomplete: 'off', onsubmit: connect }, h('ol', { class: 'steps' },
-        AI_STEPS.map(({ title, url, link, details, fields }) => h('li', null, h('b', null, title), details.map((text) => h('p', { class: 'hint' }, text)), fields && h('dl', null, fields.map(([name, value]) => [h('dt', null, name), h('dd', null, value)])), externalLink(url, { class: 'btn' }, link))),
-        h('li', null, h('b', null, 'מדביקים את המפתח כאן'), h('p', { class: 'hint' }, 'האתר מציג אותו פעם אחת בלבד. הוא כמו סיסמה: כאן הוא נשמר רק במחשב הזה, ולא שולחים אותו לאף אחד.'), h('div', { class: 'key' }, key, h('button', { class: 'btn solid', type: 'submit' }, 'שמירה ובדיקה'))),
-      ));
+      const howTo = ({ name, title, steps, limits, privacy }) => h('details', { name: 'ai-service', open: name === (aiService ?? 'Gemini') },
+        h('summary', null, title),
+        h('ol', { class: 'steps' }, steps.map((step) => h('li', null, h('b', null, step.title), step.details.map((text) => h('p', { class: 'hint' }, text)), step.fields && h('dl', null, step.fields.map(([label, value]) => [h('dt', null, label), h('dd', null, value)])), step.url && externalLink(step.url, { class: 'btn' }, step.link)))),
+        h('p', { class: 'hint' }, limits, ' ', privacy));
+      const connecting = [
+        h('h3', null, 'מקבלים מפתח מאחד מהשניים'),
+        AI_SERVICES.map(howTo),
+        h('h3', null, 'מדביקים אותו כאן'),
+        h('form', { class: 'key', autocomplete: 'off', onsubmit: connect }, key, h('button', { class: 'btn solid', type: 'submit' }, 'שמירה ובדיקה'), h('p', { class: 'hint' }, 'המפתח הוא כמו סיסמה: הוא נשמר רק במחשב הזה, ולא שולחים אותו לאף אחד.')),
+      ];
 
       const report = (kind, text) => {
         result.className = kind;
@@ -262,20 +284,21 @@ export function createDrawer({ state, onCommand, onSettings, onTutorial }) {
         checking = false;
       }
 
-      const privacy = h('p', { class: 'hint' }, 'מה נשלח ל-AI: הבקשות שלך, כותרות החדשות, מחירים, מצב המחשב, ושמות של אנשי קשר, קבצים ותיקיות לפי הצורך. המידע נשמר אצל Anthropic ל-30 יום. מספרי הטלפון והכתובות מאנשי הקשר, סיסמאות, תוכן של קבצים ופלט של פקודות לא נשלחים. גם עם AI, שום הודעה לא יוצאת בלי שני האישורים.');
+      const sent = 'מה נשלח ל-AI: הבקשות שלך, כותרות החדשות, מחירים, מצב המחשב, ושמות של אנשי קשר, קבצים ותיקיות לפי הצורך. מספרי הטלפון והכתובות מאנשי הקשר, סיסמאות, תוכן של קבצים ופלט של פקודות לא נשלחים. גם עם AI, שום הודעה לא יוצאת בלי שני האישורים.';
       if (!aiWorks()) {
         return [
           aiProblem ? h('p', { class: 'warning' }, aiProblem) : h('p', { class: 'state' }, 'ה-AI עוד לא מחובר'),
-          !aiProblem && h('p', null, 'המערכת עובדת גם בלי AI. עם AI אפשר גם לשאול שאלות פתוחות, לבקש לנסח הודעה, ולקבל תקצירים לסיפורים הגדולים. מחברים פעם אחת:'),
-          steps, result, actions, privacy,
+          !aiProblem && h('p', null, 'המערכת עובדת גם בלי AI. עם AI אפשר גם לשאול שאלות פתוחות, לבקש לנסח הודעה, ולקבל תקצירים לסיפורים הגדולים.'),
+          connecting, result, actions, h('p', { class: 'hint' }, sent),
         ];
       }
+      const { limits, privacy } = AI_SERVICES.find(({ name }) => name === aiService);
       return [
-        h('p', { class: 'state on' }, `ה-AI מחובר. ${note}`),
+        h('p', { class: 'state on' }, `ה-AI מחובר ל-${aiService}. ${note}`),
         examples('אפשר לשאול עכשיו, למשל', AI_EXAMPLES),
-        row('תקצירים לסיפורים הגדולים', toggle(ai.autoSummaries, (autoSummaries) => save({ ai: { autoSummaries } })), 'שורה קצרה לשלושת הסיפורים הראשונים. היא מסומנת כ-AI, ומוצגת רק אם כל המספרים שבה מופיעים בידיעות עצמן. כשזה פועל, סיפורים חדשים נשלחים לסיכום לבד בכל רענון של החדשות, כל עוד המסך פתוח. זה נספר בתשלום.'),
-        h('details', null, h('summary', null, 'הוספת יתרה והחלפת מפתח'), steps),
-        result, actions, privacy,
+        row('תקצירים לסיפורים הגדולים', toggle(ai.autoSummaries, (autoSummaries) => save({ ai: { autoSummaries } })), 'שורה קצרה לשלושת הסיפורים הראשונים. היא מסומנת כ-AI, ומוצגת רק אם כל המספרים שבה מופיעים בידיעות עצמן. כשזה פועל, סיפורים חדשים נשלחים לסיכום לבד בכל רענון של החדשות, כל עוד המסך פתוח. זה נספר במכסה או בתשלום.'),
+        h('details', null, h('summary', null, 'החלפת מפתח'), connecting),
+        result, actions, h('p', { class: 'hint' }, sent, ' ', privacy, ' ', limits),
       ];
     },
 

@@ -1,5 +1,6 @@
 import { findFiles, systemStatus } from '../actions/lookup.js';
 import { webVersionOf } from '../actions/system.js';
+import { SECRET_KEY } from '../brain/key.js';
 import { UserError, describeError } from '../errors.js';
 import { findInstrument, kindOf } from '../markets/names.js';
 import { formatBytes, formatFullDate, formatTime } from '../text.js';
@@ -22,9 +23,6 @@ const asksToCompose = (intent, text) => intent.type === 'message' && (/^(?:כת�
 const isPartialMessage = (intent) => (intent.type === 'sendLimit' ? intent.reason !== 'channel' : intent.type === 'message' && !intent.to && intent.text !== '');
 /** בקשות שהכללים מזהים, אבל ה-AI מבין טוב יותר. */
 const needsBrain = (intent, text) => intent.open || (endsFreely(intent) && SECOND_REQUEST.test(text)) || asksToCompose(intent, text) || isPartialMessage(intent);
-
-/** מפתח שהודבק בשורת הבקשה לא ממשיך לשום מקום: לא ל-AI, לא לחיפוש ולא להודעה. */
-const AI_KEY = /sk-ant-/i;
 
 const SEND_LIMITS = {
   channel: 'אפשר לשלוח רק ב-WhatsApp ובמייל.',
@@ -69,7 +67,8 @@ export class Assistant {
     const text = String(input ?? '').trim();
     if (!text) throw new UserError('לא התקבל טקסט');
     if (text.length > 5_000) throw new UserError('הטקסט ארוך מדי');
-    if (AI_KEY.test(text)) return line('זה נראה כמו מפתח של AI, ולכן לא העברתי אותו הלאה. מפתח מדביקים רק כאן, בהגדרות.', { open: 'ai' });
+    // מפתח שהודבק בשורת הבקשה לא ממשיך לשום מקום: לא ל-AI, לא לחיפוש ולא להודעה.
+    if (SECRET_KEY.test(text)) return line('זה נראה כמו מפתח של AI, ולכן לא העברתי אותו הלאה. מפתח מדביקים רק כאן, בהגדרות.', { open: 'ai' });
     const { contacts, settings, brain } = this.#deps;
     const context = { contacts, watchlist: settings.get().watchlist };
     const intent = parseCommand(text, context);

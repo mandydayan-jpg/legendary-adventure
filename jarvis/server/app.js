@@ -61,7 +61,7 @@ export async function startServer({ port, dataDir, platform = createPlatform(), 
 
   const publicSettings = () => {
     const current = settings.get();
-    return { ...settings.getPublic(), mailReady: mailReady(current), aiReady: brain?.isReady() ?? false, aiProblem: brain?.problem() ?? null };
+    return { ...settings.getPublic(), mailReady: mailReady(current), aiReady: brain?.isReady() ?? false, aiService: brain?.service() ?? null, aiProblem: brain?.problem() ?? null };
   };
 
   const app = express();

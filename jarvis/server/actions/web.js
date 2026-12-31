@@ -40,6 +40,7 @@ export const SITES = [
   { url: 'https://www.gov.il/', names: ['אתר הממשלה', 'gov.il'] },
   { url: 'https://github.com/', names: ['גיטהאב', 'github'] },
   { url: 'https://claude.ai/', names: ['קלוד', 'claude'] },
+  { url: 'https://gemini.google.com/', names: ['ג׳מיני', 'ג׳ימני', 'גימני', 'gemini'] },
   { url: 'https://chatgpt.com/', names: ['צ׳אט gpt', 'צאט gpt', 'chatgpt'] },
 ];
 

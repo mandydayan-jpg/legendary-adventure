@@ -4,8 +4,14 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { aiCalls, aiSays, fakeAi } from '../helpers.js';
+import { aiCalls, aiSays, fakeAi, geminiError, geminiSays } from '../helpers.js';
 import { LONG, openScreen } from './open-screen.js';
+
+/** מדביק מפתח בהגדרות ה-AI ולוחץ על "שמירה ובדיקה". */
+async function connect(page, key) {
+  await page.fill('#drawer input[type=password]', key);
+  await page.click('#drawer .key button');
+}
 
 test('המסך מתעורר ומציג סיפורים ומחירים, בלי תקלות ובלי לפנות לאתרים אחרים', LONG, async (t) => {
   const { page, server, outside, problems } = await openScreen(t, { awake: false });
@@ -77,7 +83,7 @@ test('סיפור של תחום מודגש בפאנל שבו הוא מופיע', 
 test('הצעה של ה-AI מסומנת, הכפתור נעול ברגע הראשון, וביטול עוצר אותה', LONG, async (t) => {
   const ai = await fakeAi(t, [aiCalls(['create_note', { text: 'לקנות חלב' }]), aiSays('הפתק לא נשמר.')]);
   const { page, say, request, server } = await openScreen(t, { createBrain: ai.createBrain });
-  await request('PATCH', '/api/settings', { ai: { apiKey: 'sk-test' } });
+  await request('PATCH', '/api/settings', { ai: { apiKey: 'sk-ant-test' } });
   await say('תזכור בשבילי שצריך לקנות חלב מחר');
   await page.waitForSelector('#approve-first');
   assert.equal(await page.isDisabled('#approve-first'), true);
@@ -89,52 +95,63 @@ test('הצעה של ה-AI מסומנת, הכפתור נעול ברגע הראש�
   assert.equal(server.engine.list()[0].state, 'cancelled');
 });
 
-test('חיבור AI: מהבקשה ועד שאלה אמיתית, ותקלה בחשבון מוסברת ליד השדה', LONG, async (t) => {
-  const refused = (status, type) => ({ status, type: 'error', error: { type, message: 'x' } });
-  const ai = await fakeAi(t, [refused(401, 'authentication_error'), refused(402, 'billing_error'), aiSays('OK'), aiSays('מידע כללי, בלי מקור שנבדק: ריבית היא המחיר של הלוואה.')]);
+test('חיבור AI: מהבקשה ועד שאלה אמיתית, ומפתח שלא התקבל מוסבר ליד השדה', LONG, async (t) => {
+  const ai = await fakeAi(t, [geminiError(400, 'INVALID_ARGUMENT', 'x', ['ErrorInfo', { reason: 'API_KEY_INVALID' }]), geminiSays('OK'), geminiSays('מידע כללי, בלי מקור שנבדק: ריבית היא המחיר של הלוואה.')]);
   const { page, say, outside } = await openScreen(t, { createBrain: ai.createBrain });
   const boot = () => page.locator('#boot li').allTextContents();
-  const connect = async (key) => {
-    await page.fill('#drawer input[type=password]', key);
-    await page.click('#drawer .steps button[type=submit]');
-  };
+  const status = () => page.innerText('#drawer [role=status]');
   assert.ok((await boot()).includes('AI: לא מחובר'));
 
   await say('תחבר לי ai');
   await page.waitForSelector('#drawer[open] .steps');
-  assert.deepEqual(await page.locator('#drawer .steps a').evaluateAll((links) => links.map(({ href, target }) => [href, target])), [
+  const links = () => page.locator('#drawer .steps a:visible').evaluateAll((all) => all.map(({ href, target }) => [href, target]));
+  assert.deepEqual(await links(), [['https://aistudio.google.com/apikey', '_blank'], ['https://aistudio.google.com/projects', '_blank']], 'קודם השירות שיש לו מסלול חינמי');
+  await page.click('#drawer summary:has-text("Claude")');
+  assert.deepEqual(await links(), [
     ['https://platform.claude.com/', '_blank'], ['https://platform.claude.com/spending/billing', '_blank'], ['https://platform.claude.com/keys/api-keys', '_blank'],
   ]);
   assert.equal(await page.isVisible('#drawer .buttons'), false);
 
-  await connect('המפתח שלי');
+  await connect(page, 'sk-proj-Abc123');
   await page.waitForSelector('#drawer [role=status].warning');
-  assert.match(await page.innerText('#drawer [role=status]'), /מפתח מכיל רק אותיות באנגלית/);
+  assert.match(await status(), /מפתח של שירות AI אחר/);
   assert.equal(ai.requests.length, 0);
 
-  await connect('sk-ant-partial');
-  await page.waitForFunction(() => document.querySelector('#drawer [role=status]').textContent.includes('מפתח ה-AI לא התקבל'));
+  await connect(page, 'AIzaSyPartial');
+  await page.waitForFunction(() => document.querySelector('#drawer [role=status]').textContent.includes('חסר חלק מהמפתח'));
   assert.equal(await page.inputValue('#drawer input[type=password]'), '');
-
-  // המפתח נכון, אבל עוד אין יתרה. אחרי שמוסיפים אותה מספיק ללחוץ על הבדיקה, בלי להדביק שוב.
-  await connect('sk-ant-right');
-  await page.waitForFunction(() => document.querySelector('#drawer [role=status]').textContent.includes('אין יתרה'));
   assert.ok((await boot()).includes('AI: לא עובד, הסיבה בהגדרות'));
-  await page.click('#drawer .buttons button');
+
+  await connect(page, '  AQ.Ab8RN6-right_key ');
   await page.waitForSelector('#drawer .state.on');
-  assert.match(await page.innerText('#drawer .state'), /ה-AI מחובר\. הבדיקה הצליחה\./);
-  assert.ok((await boot()).includes('AI: מחובר'));
-  assert.deepEqual(ai.requests.map(({ headers }) => headers.authorization), ['Bearer sk-ant-partial', 'Bearer sk-ant-right', 'Bearer sk-ant-right']);
+  assert.match(await page.innerText('#drawer .state'), /ה-AI מחובר ל-Gemini\. הבדיקה הצליחה\./);
+  assert.ok((await boot()).includes('AI: מחובר ל-Gemini'));
+  assert.deepEqual(ai.requests.map(({ headers }) => headers['x-goog-api-key']), ['AIzaSyPartial', 'AQ.Ab8RN6-right_key']);
   assert.equal(await page.isChecked('#drawer .switch'), false, 'תקצירים אוטומטיים מתחילים כבויים');
+  assert.match(await page.innerText('#drawer .content > p:last-child'), /Google משתמשת במה שנשלח/);
 
   // לחיצה על דוגמה רק ממלאת את שורת הבקשה. השליחה נשארת לפי בחירה.
   await page.click('#drawer .examples button:has-text("ריבית")');
   await page.waitForSelector('#drawer:not([open])', { state: 'attached' });
-  assert.equal(ai.requests.length, 3);
+  assert.equal(ai.requests.length, 2);
   await page.press('#command-text', 'Enter');
   await page.waitForFunction(() => document.getElementById('caption-text').textContent.includes('המחיר של הלוואה'));
   assert.equal(await page.innerText('#caption-who'), 'AI');
   assert.deepEqual(outside, [], 'הדפדפן עצמו לא פונה לשום אתר');
+});
+
+test('חיבור Claude: אחרי שמוסיפים יתרה מספיק ללחוץ על הבדיקה, בלי להדביק שוב', LONG, async (t) => {
+  const ai = await fakeAi(t, [{ status: 402, type: 'error', error: { type: 'billing_error', message: 'x' } }, aiSays('OK')]);
+  const { page, say } = await openScreen(t, { createBrain: ai.createBrain });
+  await say('הגדרות AI');
+  await page.waitForSelector('#drawer[open] .steps');
+  await connect(page, 'sk-ant-right');
+  await page.waitForFunction(() => document.querySelector('#drawer [role=status]').textContent.includes('אין יתרה'));
+  await page.click('#drawer .buttons button');
+  await page.waitForSelector('#drawer .state.on');
+  assert.match(await page.innerText('#drawer .state'), /ה-AI מחובר ל-Claude/);
+  assert.match(await page.innerText('#drawer .content > p:last-child'), /Anthropic ל-30 יום/);
+  assert.deepEqual(ai.requests.map(({ headers }) => headers.authorization), ['Bearer sk-ant-right', 'Bearer sk-ant-right']);
 });
 
 test('הודעה מופיעה גם כשחלון ההגדרות פתוח, לידו ולא מאחוריו', LONG, async (t) => {

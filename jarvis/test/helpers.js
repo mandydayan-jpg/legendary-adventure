@@ -160,15 +160,23 @@ export const aiSays = (text) => aiMessage('end_turn', { type: 'text', text });
 let calls = 0;
 export const aiCalls = (...tools) => aiMessage('tool_use', { type: 'thinking', thinking: '', signature: 'sig-1' }, ...tools.map(([name, input]) => ({ type: 'tool_use', id: `toolu_${(calls += 1)}`, name, input })));
 
-/** שרת מדומה של Claude API על המחשב המקומי. כל בקשה מקבלת את התשובה הבאה ברשימה. */
+/** תשובה במבנה של Gemini API. */
+export const geminiMessage = (finishReason, ...parts) => ({ candidates: [{ index: 0, finishReason, content: { role: 'model', parts } }], usageMetadata: { promptTokenCount: 10, totalTokenCount: 20 }, modelVersion: 'gemini-test' });
+export const geminiSays = (text) => geminiMessage('STOP', { text });
+/** כמו בשירות עצמו, רק הקריאה הראשונה בתשובה חתומה. */
+export const geminiCalls = (...tools) => geminiMessage('STOP', ...tools.map(([name, args], i) => ({ functionCall: { id: `call-${(calls += 1)}`, name, args }, ...(i === 0 && { thoughtSignature: `signature-${calls}` }) })));
+/** תקלה במבנה של Google. */
+export const geminiError = (code, status, message = 'English detail', ...details) => ({ status: code, error: { code, status, message, details: details.map(([type, detail]) => ({ '@type': `type.googleapis.com/google.rpc.${type}`, ...detail })) } });
+
+/** שרת מדומה של שירות AI על המחשב המקומי. כל בקשה מקבלת את התשובה הבאה ברשימה. */
 export async function fakeAi(t, replies) {
   const requests = [];
   const server = createServer((req, res) => {
     const chunks = [];
     req.on('data', (chunk) => chunks.push(chunk));
     req.on('end', async () => {
-      const body = JSON.parse(Buffer.concat(chunks).toString());
-      requests.push({ url: req.url, headers: req.headers, body });
+      const body = JSON.parse(Buffer.concat(chunks).toString() || 'null');
+      requests.push({ method: req.method, url: req.url, headers: req.headers, body });
       const next = replies.length > 1 ? replies.shift() : replies[0];
       const reply = typeof next === 'function' ? await next(body, req) : next;
       const { status = 200, headers = {}, ...content } = reply;
@@ -228,4 +236,22 @@ export async function openScreen(t, app) {
       });
     },
   };
+}
+
+/** שרת עם AI מדומה ומסך פתוח. @param key המפתח קובע לאיזה AI פונים. null: בלי מפתח. */
+export async function startWithAi(t, replies, { key, ...options }) {
+  const ai = await fakeAi(t, replies);
+  const app = await startTestServer(t, { createBrain: ai.createBrain, ...options });
+  if (key !== null) await app.request('PATCH', '/api/settings', { ai: { apiKey: key } });
+  const screen = await openScreen(t, app);
+  let count = 0;
+  /** שולח בקשה ומחכה לתשובה הסופית של ה-AI. */
+  const ask = async (text) => {
+    count += 1;
+    const run = `run-number-${count}`;
+    const { body } = await app.post('/api/command', { text, run });
+    return { reply: body, run, done: () => screen.until('ai', (update) => update.id === run && update.status === 'done').then((update) => update.answer) };
+  };
+  const answerTo = async (text) => (await ask(text)).done();
+  return { ...app, ai, screen, ask, answerTo };
 }

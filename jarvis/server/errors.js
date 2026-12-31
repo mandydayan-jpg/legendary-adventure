@@ -8,6 +8,14 @@ export class UserError extends Error {
   }
 }
 
+/** תקלה של שירות ה-AI, עם הסבר. lasting: ניסיון חוזר לא יפתור אותה, למשל מפתח שנמחק. */
+export class AiError extends UserError {
+  constructor(message, { lasting = false } = {}) {
+    super(message, { status: 502, code: 'ai_error' });
+    this.lasting = lasting;
+  }
+}
+
 /** תיאור קצר של תקלה טכנית, בלי ערימת קריאות. */
 export function describeError(error) {
   if (!error) return 'שגיאה לא ידועה';

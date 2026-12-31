@@ -3,26 +3,10 @@ import { existsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { plainText, toSegments } from '../server/brain/plain.js';
-import { NOW, aiCalls, aiMessage, aiSays, chart, fakeAi, fakeFetch, googleItem, openScreen, rss, searchUrl, startTestServer } from './helpers.js';
+import { NOW, aiCalls, aiMessage, aiSays, chart, fakeFetch, googleItem, rss, searchUrl, startWithAi, tempDir } from './helpers.js';
 
 const KEY = 'sk-ant-test-secret';
-
-async function start(t, replies, options = {}) {
-  const ai = await fakeAi(t, replies);
-  const app = await startTestServer(t, { createBrain: ai.createBrain, ...options });
-  if (options.key !== null) await app.request('PATCH', '/api/settings', { ai: { apiKey: KEY } });
-  const screen = await openScreen(t, app);
-  let count = 0;
-  /** שולח בקשה ומחכה לתשובה הסופית של ה-AI. */
-  const ask = async (text) => {
-    count += 1;
-    const run = `run-number-${count}`;
-    const { body } = await app.post('/api/command', { text, run });
-    return { reply: body, run, done: () => screen.until('ai', (update) => update.id === run && update.status === 'done').then((update) => update.answer) };
-  };
-  const answerTo = async (text) => (await ask(text)).done();
-  return { ...app, ai, screen, ask, answerTo };
-}
+const start = (t, replies, options) => startWithAi(t, replies, { key: KEY, ...options });
 
 const resultsIn = ({ body }) => body.messages.at(-1).content.filter((block) => block.type === 'tool_result').map((block) => ({ ...JSON.parse(block.content), isError: block.is_error ?? false }));
 
@@ -269,7 +253,7 @@ test('תקלות של השירות מוסברות בעברית', async (t) => {
   const problem = (status, type, detail = {}) => ({ status, type: 'error', error: { type, message: 'English detail', ...detail } });
   const cases = [
     // תקלות במפתח או בחשבון: המסך זוכר אותן ומציע את ההגדרות.
-    [problem(401, 'authentication_error'), /מפתח ה-AI לא התקבל/, true],
+    [problem(401, 'authentication_error'), /לא מכיר את המפתח/, true],
     [problem(402, 'billing_error'), /אין יתרה/, true],
     [problem(400, 'invalid_request_error', { message: 'Your credit balance is too low to access the Anthropic API.' }), /אין יתרה/, true],
     [problem(400, 'invalid_request_error', { message: 'You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.' }), /תקרת ההוצאה החודשית/, true],
@@ -295,6 +279,35 @@ test('תקלות של השירות מוסברות בעברית', async (t) => {
   }
 });
 
+test('מפתח של Claude שנוצר לכל הארגון: ה-workspace נבחר לבד, פעם אחת', async (t) => {
+  // ההודעה מתוך התיעוד של Claude. לתקלה הזו אין קוד משלה.
+  const unscoped = { status: 400, type: 'error', error: { type: 'invalid_request_error', message: 'This API key is not scoped to a workspace, so this request must include the anthropic-workspace-id header with a workspace ID.' } };
+  const workspaces = (...names) => ({ data: names.map((name, i) => ({ type: 'workspace', id: `wrkspc_${i}`, name })), has_more: false });
+  const app = await start(t, [unscoped, workspaces('Team', 'Default'), aiSays('כאן.')]);
+  await app.answerTo('השאלה הראשונה עם המפתח הזה');
+  assert.equal((await app.answerTo('השאלה השנייה עם המפתח הזה')).segments[0].text, 'כאן.');
+  assert.deepEqual(app.ai.requests.map(({ method, url, headers }) => [method, url.split('?')[0], headers['anthropic-workspace-id']]), [
+    ['POST', '/v1/messages', undefined], ['GET', '/v1/organizations/workspaces', undefined], ['POST', '/v1/messages', 'wrkspc_1'], ['POST', '/v1/messages', 'wrkspc_1'],
+  ]);
+  assert.equal((await app.get('/api/state')).body.settings.aiProblem, null);
+
+  const without = await start(t, [unscoped, workspaces()]);
+  const [{ text }] = (await without.answerTo('שאלה בארגון שאין בו workspace')).segments;
+  assert.match(text, /נוצר לכל הארגון.*לבחור workspace ולא Organization/);
+  assert.equal((await without.get('/api/state')).body.settings.aiProblem, text);
+});
+
+test('מפתח שגרסה קודמת שמרה בלי לבדוק: המסך מסביר מה לא בסדר בו, ושום דבר לא נשלח', async (t) => {
+  const dataDir = tempDir(t);
+  writeFileSync(path.join(dataDir, 'settings.json'), JSON.stringify({ ai: { apiKey: '...a1B2' } }));
+  const app = await start(t, [], { key: null, dataDir });
+  assert.match((await app.get('/api/state')).body.settings.aiProblem, /מפתח מקוצר/);
+  assert.match((await app.answerTo('שאלה עם מפתח שלא יכול לעבוד')).segments[0].text, /מפתח מקוצר/);
+  assert.equal(app.ai.requests.length, 0);
+  await app.request('PATCH', '/api/settings', { ai: { apiKey: KEY } });
+  assert.equal((await app.get('/api/state')).body.settings.aiProblem, null);
+});
+
 test('בדיקת החיבור שולחת אותו מבנה של שאלה אמיתית', async (t) => {
   const app = await start(t, [aiSays('OK')]);
   const { status, body } = await app.post('/api/settings/test-ai');
@@ -317,7 +330,7 @@ test('תקלה בחשבון נשארת על המסך עד שהחיבור עוב�
 
   assert.equal(await testAi(), 502);
   assert.deepEqual(await updates(), [true]);
-  assert.match((await app.say('הגדרות AI')).segments[0].text, /מפתח ה-AI לא התקבל/);
+  assert.match((await app.say('הגדרות AI')).segments[0].text, /לא מכיר את המפתח/);
   assert.equal(await testAi(), 200);
   assert.deepEqual(await updates(), [true, false], 'החיבור חזר, והמסך יודע');
   assert.match((await app.say('הגדרות AI')).segments[0].text, /ה-AI מחובר/);

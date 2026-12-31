@@ -121,7 +121,7 @@ test('עדכונים חיים מגיעים למסך, בלי המפתח של הא
 
 test('סיסמאות לא חוזרות אף פעם מהשרת, ונשמרות רק בקובץ הפרטי', async (t) => {
   const app = await startTestServer(t);
-  const saved = await app.request('PATCH', '/api/settings', { email: { host: 'smtp.gmail.com', user: 'me@gmail.com', pass: 'very-secret-1' }, ai: { apiKey: 'sk-secret-2' } });
+  const saved = await app.request('PATCH', '/api/settings', { email: { host: 'smtp.gmail.com', user: 'me@gmail.com', pass: 'very-secret-1' }, ai: { apiKey: 'sk-ant-secret-2' } });
   assert.equal(saved.status, 200);
   assert.equal(saved.body.email.passSet, true);
   assert.equal(saved.body.mailReady, true);
@@ -132,19 +132,29 @@ test('סיסמאות לא חוזרות אף פעם מהשרת, ונשמרות ר
   if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o777, 0o600);
 });
 
-test('מפתח AI שהודבק נשמר נקי, ומפתח שלא יכול להיות נכון נדחה עם הסבר', async (t) => {
+test('מפתח AI שהודבק נשמר נקי, ומפתח שלא יכול לעבוד נדחה עם הסבר מדויק', async (t) => {
   const app = await startTestServer(t);
   const save = (apiKey) => app.request('PATCH', '/api/settings', { ai: { apiKey } });
-  for (const pasted of ['sk-ant-Abc_1-2', '  sk-ant-Abc_1-2\n', '\u200fsk-ant-\u200eAbc_1-2\u202c\ufeff', 'sk-ant-\nAbc_1-2', 'sk-ant-\u00a0Abc_1-2']) {
-    assert.equal((await save(pasted)).status, 200);
-    assert.equal(app.server.settings.get().ai.apiKey, 'sk-ant-Abc_1-2', JSON.stringify(pasted));
+  for (const key of ['sk-ant-Abc_1-2', 'AIzaSyAbc_1-2', 'AQ.Ab8RN_1-2']) {
+    const [start, end] = [key.slice(0, 7), key.slice(7)];
+    for (const pasted of [key, `  ${key}\n`, `\u200f${start}\u200e${end}\u202c\ufeff`, `${start}\n${end}`, `${start}\u00a0${end}`, `GEMINI_API_KEY="${key}"`, `המפתח שלי: ${key} תודה`, `curl "https://example.com/v1" \\\n  -H 'x-goog-api-key: ${key}' \\\n  -X POST`]) {
+      assert.equal((await save(pasted)).status, 200);
+      assert.equal(app.server.settings.get().ai.apiKey, key, JSON.stringify(pasted));
+    }
   }
-  for (const wrong of ['המפתח שלי', 'sk-ant-אבג', 'sk-ant-••••', 5, null, 'x'.repeat(501)]) {
+  const saved = app.server.settings.get().ai.apiKey;
+  for (const [wrong, expected] of [
+    ['המפתח שלי', /לא נראה כמו מפתח/], ['sk-ant-אבג', /לא נראה כמו מפתח/], [`AIza${'x'.repeat(500)}`, /לא נראה כמו מפתח/],
+    ['sk-ant-••••', /מקוצר/], ['sk-ant-api03-abc...xyz', /מקוצר/], ['...a1B2', /מקוצר/], ['AIzaSyA…', /מקוצר/],
+    ['sk-ant-admin01-abc', /מפתח ניהול/], ['sk-ant-oat01-abc', /קוד כניסה/],
+    ['sk-proj-abc', /שירות AI אחר/], ['gsk_abc', /שירות AI אחר/], ['xai-abc', /שירות AI אחר/],
+    [5, /צריך להיות טקסט/], [null, /צריך להיות טקסט/],
+  ]) {
     const { status, body } = await save(wrong);
     assert.equal(status, 400, String(wrong));
-    assert.match(body.message, /^מפתח AI: /);
+    assert.match(body.message, expected);
   }
-  assert.equal(app.server.settings.get().ai.apiKey, 'sk-ant-Abc_1-2');
+  assert.equal(app.server.settings.get().ai.apiKey, saved);
   assert.equal((await save('')).body.ai.apiKeySet, false);
 });
 

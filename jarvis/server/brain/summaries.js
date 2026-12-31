@@ -1,5 +1,3 @@
-import { betaJSONSchemaOutputFormat } from '@anthropic-ai/sdk/helpers/beta/json-schema';
-import { describeAiError, WITH_FALLBACK } from './client.js';
 import { isFaithful } from './faithful.js';
 import { plainText } from './plain.js';
 import { SUMMARY_PROMPT } from './prompt.js';
@@ -59,15 +57,9 @@ export function createSummaries({ settings, news, events, isReady, contact, logg
 
   async function ask(stories) {
     const input = stories.map((story) => ({ id: story.id, description: story.summary || null, headlines: story.outlets.slice(0, 12).map(({ name, title }) => ({ outlet: name, title })) }));
-    const response = await contact((client) => client.beta.messages.parse({
-      model: settings.get().ai.model,
-      max_tokens: 8_000,
-      system: SUMMARY_PROMPT,
-      messages: [{ role: 'user', content: JSON.stringify(input) }],
-      output_config: { effort: 'low', format: betaJSONSchemaOutputFormat(SCHEMA) },
-      ...WITH_FALLBACK,
-    }, { signal: controller.signal }));
-    return response.stop_reason === 'end_turn' ? response.parsed_output?.summaries ?? [] : [];
+    const messages = [{ role: 'user', content: [{ type: 'text', text: JSON.stringify(input) }] }];
+    const response = await contact({ system: SUMMARY_PROMPT, messages, effort: 'low', maxTokens: 8_000, schema: SCHEMA }, { signal: controller.signal });
+    return response.stop_reason === 'end_turn' ? JSON.parse(response.text).summaries : [];
   }
 
   /** סיפור חדש, או סיפור שהמספרים בכותרות שלו השתנו מאז שסוכם. */
@@ -92,7 +84,7 @@ export function createSummaries({ settings, news, events, isReady, contact, logg
       events.publish('news', addTo(news.getSnapshot()));
     } catch (error) {
       // בלי תקצירים המסך מציג את הכותרות עצמן. הניסיון הבא יהיה ברענון הבא של החדשות.
-      if (!controller.signal.aborted) logger.error(`News summaries: ${describeAiError(error) ?? error.message}`);
+      if (!controller.signal.aborted) logger.error(`News summaries: ${error.message}`);
     } finally {
       running = false;
     }

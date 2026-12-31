@@ -1,3 +1,4 @@
+import { readKey } from './brain/key.js';
 import { UserError } from './errors.js';
 import { JsonStore } from './store.js';
 
@@ -27,12 +28,6 @@ const text = (max) => (value, label) => {
 const flag = (value, label) => {
   if (typeof value !== 'boolean') throw new UserError(`${label}: ערך לא תקין`);
   return value;
-};
-/** מפתח שהודבק מאתר. העתקה בעברית יכולה להוסיף תווים שלא רואים, והם נמחקים כאן. */
-const pastedKey = (value, label) => {
-  const key = text(500)(typeof value === 'string' ? value.replace(/[\s\p{Cf}]/gu, '') : value, label);
-  if (/[^\x21-\x7e]/.test(key)) throw new UserError(`${label}: מפתח מכיל רק אותיות באנגלית, ספרות וסימנים. כדאי להעתיק אותו שוב`);
-  return key;
 };
 const number = (min, max, { integer = false } = {}) => (value, label) => {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) {
@@ -80,7 +75,7 @@ const SCHEMA = {
   },
   whatsapp: { openWith: [oneOf('link', 'app'), 'פתיחת WhatsApp'] },
   ai: {
-    apiKey: [pastedKey, 'מפתח AI'],
+    apiKey: [readKey, 'מפתח AI'],
     model: [text(100), 'מודל'],
     autoSummaries: [flag, 'תקצירי חדשות'],
   },

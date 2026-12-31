@@ -281,9 +281,11 @@ dialog::backdrop { background: rgb(3 5 10 / .74); }
 .steps li > * { grid-column: 2; }
 .steps b { align-self: center; font-weight: 600; }
 .steps .btn { justify-self: start; }
+.steps + .hint { margin-top: 16px; }
 .steps dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 12px; font-size: 14px; }
 .steps dt { color: var(--ink-2); }
-.steps .key { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-top: 4px; }
+.key { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.key .hint { grid-column: 1 / -1; }
 .state { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 600; }
 .state::before { content: ''; flex: none; width: 10px; height: 10px; border: 2px solid var(--ink-3); border-radius: 50%; }
 .state.on::before { border-color: var(--accent); background: var(--accent); }

@@ -353,7 +353,7 @@ function drawBoot() {
     news.updatedAt ? `חדשות: ${news.sourcesOk} מתוך ${news.sourcesTotal} מקורות ענו` : news.refreshing ? 'חדשות: קורא מקורות' : 'חדשות: אין חיבור למקורות',
     ready ? `שווקים: ${ready} מתוך ${markets.overview.length} מחירים` : markets.refreshing ? 'שווקים: טוען מחירים' : 'שווקים: אין חיבור לספק הנתונים',
     settings.mailReady ? 'מייל: מחובר' : 'מייל: לא מחובר',
-    settings.aiProblem ? 'AI: לא עובד, הסיבה בהגדרות' : settings.aiReady ? 'AI: מחובר' : 'AI: לא מחובר',
+    settings.aiProblem ? 'AI: לא עובד, הסיבה בהגדרות' : settings.aiReady ? `AI: מחובר ל-${settings.aiService}` : 'AI: לא מחובר',
   ];
   $('boot').replaceChildren(...lines.map((line) => h('li', null, line)));
 }
