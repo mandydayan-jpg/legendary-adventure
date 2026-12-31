@@ -1,0 +1,62 @@
+import { change } from './panels.js';
+import { sparkline } from './charts.js';
+import { $, externalLink, h } from './dom.js';
+import { ago, bytes, moment, price, tidy } from './format.js';
+
+/** חלון תוצאה: כתבות על נושא, קבצים שנמצאו, מחיר, או פלט של פקודה. */
+export function createSpotlight({ propose }) {
+  const dialog = $('spotlight');
+
+  function open(title, ...content) {
+    dialog.replaceChildren(
+      h('header', null, h('h2', { id: 'spotlight-title' }, tidy(title)), h('button', { class: 'x', type: 'button', 'aria-label': 'סגירה', onclick: () => dialog.close() }, '×')),
+      h('div', { class: 'content' }, content),
+    );
+    if (!dialog.open) dialog.show();
+  }
+
+  const articles = ({ items }) =>
+    h('ul', { class: 'stories' }, items.map((item) => h('li', { class: 'story' }, h('h3', { dir: 'auto' }, externalLink(item.link, null, item.title)), h('p', { class: 'meta' }, `${item.outletName} · ${ago(item.publishedAt)}`))));
+
+  const fileList = ({ items, complete }) => {
+    const act = (label, action, params) => h('button', { class: 'btn', type: 'button', onclick: () => propose(action, params) }, label);
+    return [
+      h('ul', { class: 'files' }, items.map((item) => h(
+        'li',
+        null,
+        h('div', null, h('b', { dir: 'auto' }, tidy(item.name)), h('p', { class: 'meta' }, `${item.kind === 'folder' ? 'תיקייה' : bytes(item.size)} · ${item.where} · ${item.modifiedAt ? moment(item.modifiedAt) : 'תאריך לא ידוע'}`)),
+        h('div', { class: 'file-actions' }, item.kind === 'folder' ? act('פתיחה', 'open_folder', { path: item.path }) : act('פתיחה', 'open_file', { path: item.path }), act('לסל המיחזור', 'trash_item', { path: item.path })),
+      ))),
+      !complete && h('p', { class: 'notice' }, 'החיפוש נעצר לפני שעבר על כל התיקיות, וייתכן שיש עוד קבצים מתאימים.'),
+    ];
+  };
+
+  const bigQuote = ({ symbol, kind, quote }) => [
+    h('div', { class: 'big-quote' }, h('p', { class: 'num', dir: 'auto' }, price(quote, kind)), change(quote), sparkline(quote, kind)),
+    h('p', { class: 'meta' }, `${quote.fullName || symbol} (${symbol}) · שעת המחיר ${moment(quote.marketTime)} · מקור: ${quote.provider}`),
+  ];
+
+  return {
+    close: () => dialog.close(),
+    get isOpen() {
+      return dialog.open;
+    },
+    topic: (topic) => open(`חדשות על ${topic.query}`, articles(topic)),
+    files: (files) => open(`תוצאות עבור ${files.query}`, fileList(files)),
+    quote: (entry) => open(entry.name, bigQuote(entry)),
+    /** תשובה של ה-AI, ומתחתיה הנתונים האמיתיים שהיא נשענת עליהם. */
+    ai({ question, text, quotes, topics, files }) {
+      const section = (title, content) => h('section', { class: 'basis' }, h('h3', null, tidy(title)), content);
+      open(
+        question,
+        h('div', { class: 'ai-answer' }, h('span', { class: 'badge' }, 'תשובת AI'), text.split('\n').filter(Boolean).map((line) => h('p', { dir: 'auto' }, tidy(line)))),
+        quotes.map((entry) => section(entry.name, bigQuote(entry))),
+        topics.map((topic) => section(`כתבות על ${topic.query}`, articles(topic))),
+        files && section(`קבצים: ${files.query}`, fileList(files)),
+      );
+    },
+    output(title, message, text) {
+      open(title, h('p', null, tidy(message)), text && h('pre', { dir: 'ltr' }, text));
+    },
+  };
+}

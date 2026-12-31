@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="referrer" content="no-referrer">
+<title>ג׳רוויס</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/ibm-plex-sans-hebrew-hebrew-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/css/app.css">
+<script type="module" src="/js/main.js"></script>
+</head>
+<body data-stage="standby" data-mood="idle">
+<div class="orb" id="orb-box" aria-hidden="true"><canvas id="orb"></canvas></div>
+
+<section class="standby" id="standby" aria-label="מסך המתנה">
+  <ul class="boot" id="boot"></ul>
+  <div class="standby-text">
+    <p class="greeting" id="greeting"></p>
+    <button class="wake" id="wake" type="button">להתחיל</button>
+    <p class="hint" id="wake-hint">לחיצה או מקש רווח</p>
+    <button class="btn quiet" id="enable-clap" type="button" hidden>להפעיל התעוררות בשתי מחיאות כף</button>
+  </div>
+</section>
+
+<header class="topbar" id="topbar">
+  <div class="clock"><span class="time num" id="clock"></span><span class="date" id="date"></span></div>
+  <div class="topbar-actions">
+    <p class="offline" id="offline" role="alert" hidden>החיבור לשרת נותק. מנסה להתחבר שוב</p>
+    <button class="btn alert" id="pending" type="button" hidden></button>
+    <button class="btn" id="tidy" type="button" hidden>החזרת הפאנלים למקום</button>
+    <button class="btn" id="hands" type="button">שליטה בידיים</button>
+    <button class="btn" id="refresh" type="button">רענון</button>
+    <button class="btn" id="sleep" type="button">המתנה</button>
+    <button class="btn" id="open-settings" type="button">הגדרות</button>
+  </div>
+</header>
+
+<main class="board-area"><div class="board" id="board"></div></main>
+<p id="move-help" hidden>אפשר לגרור כדי להזיז. במקלדת: חצים מזיזים, פלוס ומינוס משנים גודל, Delete מסתיר.</p>
+
+<section class="console" id="console" aria-label="שיחה">
+  <div class="suggestions" id="suggestions"></div>
+  <p class="caption" id="caption" aria-live="polite"><span class="who" id="caption-who"></span><span id="caption-text"></span></p>
+  <form class="command" id="command">
+    <button class="btn mic" id="mic" type="button" aria-pressed="false">דיבור</button>
+    <input id="command-text" type="text" autocomplete="off" spellcheck="false" maxlength="5000" aria-label="בקשה" placeholder="מה לעשות? למשל: מה חדש בכלכלה">
+    <button class="btn solid" type="submit">שליחה</button>
+  </form>
+  <div class="quick">
+    <button class="link" id="toggle-voice" type="button" aria-pressed="true">הקראה פועלת</button>
+    <button class="link" id="quick-briefing" type="button">תדריך</button>
+    <button class="link" id="quick-message" type="button">הודעה חדשה</button>
+    <button class="link" id="quick-help" type="button">מה אפשר לבקש</button>
+    <button class="link stop" id="quick-stop" type="button">עצור הכול</button>
+  </div>
+</section>
+
+<section class="tutorial" id="tutorial" aria-label="הדרכה לשליטה בידיים" hidden></section>
+<canvas class="hands-layer" id="hands-layer" aria-hidden="true"></canvas>
+
+<dialog class="modal approval" id="approval" aria-labelledby="approval-title"></dialog>
+<dialog class="modal compose" id="compose" aria-labelledby="compose-title"></dialog>
+<dialog class="modal spotlight" id="spotlight" aria-labelledby="spotlight-title"></dialog>
+<dialog class="drawer" id="drawer" aria-label="הגדרות"></dialog>
+<div class="toasts" id="toasts" role="status"></div>
+<div class="tooltip" id="tooltip" hidden></div>
+<noscript>כדי להציג את המסך צריך להפעיל JavaScript בדפדפן.</noscript>
+</body>
+</html>
