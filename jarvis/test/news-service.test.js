@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildStories } from '../server/news/cluster.js';
+import { buildStories, tokenize } from '../server/news/cluster.js';
 import { NewsService, shorten } from '../server/news/service.js';
-import { NOW, fakeFetch, googleItem, rss, rssItem } from './helpers.js';
+import { NOW, fakeFetch, googleItem, rss, rssItem, searchUrl } from './helpers.js';
 
 let counter = 0;
 const mention = (outlet, title, extra = {}) => ({
@@ -16,7 +16,8 @@ const mention = (outlet, title, extra = {}) => ({
   category: 'israel',
   specific: false,
   lang: 'he',
-  position: 3,
+  prominence: 0,
+  feed: outlet,
   viaAggregator: false,
   group: null,
   ...extra,
@@ -48,6 +49,89 @@ test('אירועים שונים עם מילים דומות לא מתחברים',
     { now: NOW },
   );
   assert.equal(stories.length, 4);
+});
+
+/** כתבה קשורה ב-Google News: מגיעה בלי שעה משלה. */
+const related = (outlet, title, extra = {}) => mention(outlet, title, { group: 'google#0', viaAggregator: true, publishedAt: null, groupPublishedAt: NOW - 3_600_000, ...extra });
+
+test('כתבה לא קשורה ש-Google News צירף לסיפור לא נספרת, והשעה שלה לא מומצאת', () => {
+  const [strike, recipes] = buildStories(
+    [
+      mention('a', 'שביתה בנמל אורנים: מאות אוניות ממתינות', { group: 'google#0', viaAggregator: true }),
+      related('b', 'נמל אורנים מושבת, המשא ומתן נמשך'),
+      related('c', 'השביתה באורנים: היצואנים דורשים פיצוי'),
+      related('d', 'חמישה מתכונים לסוף השבוע'),
+    ],
+    { now: NOW },
+  );
+  assert.deepEqual(outletsOf(strike), ['a', 'b', 'c']);
+  assert.equal(strike.latestPublishedAt, NOW - 3_600_000);
+  assert.deepEqual([outletsOf(recipes), recipes.latestPublishedAt], [['d'], null]);
+});
+
+test('כתבה קשורה לסיפור ישן נחשבת ישנה, גם בלי שעה משלה', () => {
+  assert.deepEqual(buildStories([related('a', 'הגשר בכביש השקמים נפתח', { groupPublishedAt: NOW - 3 * 86_400_000 })], { now: NOW }), []);
+});
+
+test('אירועים שונים לא נספרים יחד רק כי כותרת שלישית דומה לשניהם', () => {
+  const [factory, airline] = buildStories(
+    [
+      mention('a', 'שריפה פרצה במפעל הצעצועים באורנים'),
+      mention('b', 'מפעל הצעצועים באורנים ייסגר אחרי השריפה'),
+      mention('c', 'מפעל הצעצועים ייסגר, מאות עובדים יפוטרו'),
+      mention('d', 'מאות עובדים יפוטרו מחברת התעופה הלאומית'),
+      mention('e', 'חברת התעופה הלאומית רוכשת עשרה מטוסים'),
+    ],
+    { now: NOW },
+  );
+  assert.equal(factory.title, 'מפעל הצעצועים באורנים ייסגר אחרי השריפה');
+  assert.deepEqual(outletsOf(factory), ['a', 'b', 'c']);
+  assert.deepEqual(outletsOf(airline), ['d', 'e']);
+});
+
+test('קיצורים ודרכי כתיבה שונות של אותו שם מתחברים', () => {
+  assert.deepEqual(tokenize('הרמזורים בת"א הוחלפו'), tokenize('הרמזורים בתל אביב הוחלפו'));
+  assert.deepEqual(tokenize('מטוס F-35 נחת'), tokenize('מטוס F35 נחת'));
+});
+
+test('באנגלית נדרש דמיון גבוה יותר, כי ביטויים שגרתיים חוזרים בכתבות שונות', () => {
+  const en = { lang: 'en' };
+  const count = (...titles) => buildStories(titles.map((title, i) => mention(`site${i}`, title, en)), { now: NOW }).map((story) => story.outlets.length);
+  assert.deepEqual(count('Oakville bridge reopens after two years of repairs', 'Bridge in Oakville reopens after repairs'), [2]);
+  assert.deepEqual(count('Weight loss drugs keep factories in Oakville humming', 'Weight loss drugs could slow ageing, scientists say'), [1, 1]);
+  assert.deepEqual(count('Garden Life', 'Garden ideas that will change your life'), [1, 1]);
+});
+
+test('התחום נקבע לפי מספר הפידים ששייכו אליו את הסיפור, ולא לפי מספר הכתבות', () => {
+  const report = (outlet, title, feed, category, specific = true) => mention(outlet, title, { feed, category, specific });
+  const [match] = buildStories(
+    [
+      report('a', 'נבחרת הכדורעף זכתה בגביע הזהב', 'news', 'israel'),
+      report('b', 'גביע הזהב לנבחרת הכדורעף', 'news', 'israel'),
+      report('c', 'נבחרת הכדורעף עם גביע הזהב', 'sport-1', 'sport'),
+      report('d', 'גביע הזהב בידי נבחרת הכדורעף', 'sport-2', 'sport'),
+    ],
+    { now: NOW },
+  );
+  assert.deepEqual([match.outlets.length, match.category], [4, 'sport']);
+  const [chip] = buildStories(
+    [
+      report('a', 'שבב חדש של צפון לבן חוסך חשמל', 'business-1', 'business'),
+      report('b', 'צפון לבן חשפה שבב שחוסך חשמל', 'business-1', 'business'),
+      report('c', 'השבב של צפון לבן חוסך חשמל', 'tech', 'tech'),
+    ],
+    { now: NOW },
+  );
+  assert.equal(chip.category, 'tech');
+});
+
+test('סיפור שמוביל ב-Google News קודם לסיפור צדדי עם יותר אתרים, וסיפור חדש קודם לישן', () => {
+  const reports = (title, outlets, extra) => outlets.map((outlet) => mention(outlet, title, extra));
+  const order = (...groups) => buildStories(groups.flat(), { now: NOW }).map((story) => story.title);
+  const main = 'הממשלה אישרה את תוכנית הרכבת';
+  const gossip = 'הזמר המפורסם התחתן בחשאי';
+  assert.deepEqual(order(reports(gossip, ['a', 'b', 'c', 'd', 'e'], {}), reports(main, ['a', 'b', 'c'], { prominence: 38 })), [main, gossip]);
+  assert.deepEqual(order(reports(gossip, ['a', 'b', 'c'], { publishedAt: NOW - 10 * 3_600_000 }), reports(main, ['a', 'b', 'c'], {})), [main, gossip]);
 });
 
 test('אותה כותרת מאותו אתר בשני פידים נספרת כמקור אחד', () => {
@@ -154,6 +238,72 @@ test('מקור כבוי ומקורות באנגלית לא נקראים אלא �
   const withEnglish = fakeFetch({});
   await new NewsService({ settings: settingsWith({ english: true }), fetchImpl: withEnglish, sources, now: () => NOW }).refresh();
   assert.equal(withEnglish.calls.length, 3);
+});
+
+test('שמות אתרים: שם אחד לכל אתר, בלי שם האתר בכותרת ובלי אתרים שתורגמו במכונה', async () => {
+  const item = googleItem({
+    title: 'מוזיאון השעונים באורנים נפתח | היום',
+    outlet: 'היום',
+    outletUrl: 'https://www.israelhayom.co.il',
+    link: 'https://news.google.com/rss/articles/1',
+    related: [
+      { title: 'נפתח מוזיאון השעונים באורנים - תרבות - TheMarker', outlet: 'TheMarker', link: 'https://news.google.com/rss/articles/2' },
+      { title: 'מוזיאון השעונים באורנים נפתח לקהל', outlet: 'Ynet', link: 'https://news.google.com/rss/articles/3' },
+      { title: 'מוזיאון השעונים באורנים נפתח היום', outlet: 'Vietnam.vn', link: 'https://news.google.com/rss/articles/4' },
+      { title: 'מוזיאון השעונים באורנים נפתח', outlet: '懂球帝', link: 'https://news.google.com/rss/articles/5' },
+    ],
+  });
+  const news = new NewsService({ settings: settingsWith(), fetchImpl: fakeFetch({ 'https://google.co.il/rss': rss([item]) }), now: () => NOW, sources: [source('google', 'google', { prominence: 12 })] });
+  const [story] = (await news.refresh()).top;
+  assert.deepEqual(story.outlets.map(({ name, title }) => [name, title]).sort(), [
+    ['TheMarker', 'נפתח מוזיאון השעונים באורנים'],
+    ['ynet', 'מוזיאון השעונים באורנים נפתח לקהל'],
+    ['ישראל היום', 'מוזיאון השעונים באורנים נפתח'],
+  ]);
+});
+
+test('לכל אתר פנייה אחת בכל רגע, ואתר שלא הגיב לא מעכב את האחרים', async () => {
+  const running = new Map();
+  const asked = [];
+  const fetchImpl = async (url) => {
+    const { host, pathname } = new URL(url);
+    asked.push(`${host}${pathname}`);
+    running.set(host, (running.get(host) ?? 0) + 1);
+    assert.equal(running.get(host), 1, `שתי פניות יחד אל ${host}`);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    running.set(host, 0);
+    if (host === 'slow.example') throw new DOMException('timeout', 'TimeoutError');
+    return new Response(rss([rssItem({ title: 'כותרת', link: `https://${host}/1` })]));
+  };
+  const sources = ['a.example/1', 'slow.example/1', 'a.example/2', 'slow.example/2', 'b.example/1'].map((address) => source(address, 'rss', { url: `https://${address}` }));
+  const news = new NewsService({ settings: settingsWith(), fetchImpl, sources, now: () => NOW });
+  const snapshot = await news.refresh();
+  assert.equal(snapshot.sourcesOk, 3);
+  assert.deepEqual(asked.sort(), ['a.example/1', 'a.example/2', 'b.example/1', 'slow.example/1']);
+  assert.deepEqual(news.getSources().filter((entry) => entry.status === 'error').map((entry) => [entry.id, entry.error]), [['slow.example/1', 'לא התקבלה תשובה בזמן'], ['slow.example/2', 'לא התקבלה תשובה בזמן']]);
+});
+
+test('חיפוש נושא: כותרות מהחדשה לישנה, בלי עמודי אינדקס, ואם אין כותרת מתאימה זה נאמר', async () => {
+  const at = (hours) => new Date(NOW - hours * 3_600_000).toUTCString();
+  const article = (title, hours, outlet = 'גלובס', outletUrl = 'https://www.globes.co.il') => googleItem({ title, outlet, outletUrl, link: `https://news.google.com/${hours}`, date: at(hours) });
+  const fetchImpl = fakeFetch({
+    [searchUrl('intitle:אורן intitle:אנרגיה')]: rss([
+      article('אורן אנרגיה פרסמה דוחות', 9),
+      article('אורן אנרגיה - כל הכתבות והמידע הקשורים לאורן אנרגיה - עמוד 12', 1),
+      article('אורן אנרגיה מגייסת עובדים', 2, 'Vietnam.vn', 'https://vietnam.vn'),
+      article('אורן אנרגיה תקים תחנה סולארית', 3),
+    ]),
+    [searchUrl('intitle:נמל intitle:קורליה')]: rss([]),
+    [searchUrl('נמל קורליה')]: rss([article('הסכם הסחר נחתם', 8), article('אוניות ממתינות בים', 2)]),
+  });
+  const news = new NewsService({ settings: settingsWith(), fetchImpl, now: () => NOW });
+  const found = await news.search('אורן אנרגיה');
+  assert.equal(found.inTitle, true);
+  assert.deepEqual(found.items.map((item) => item.title), ['אורן אנרגיה תקים תחנה סולארית', 'אורן אנרגיה פרסמה דוחות']);
+  assert.deepEqual(found.items[0], { title: 'אורן אנרגיה תקים תחנה סולארית', link: 'https://news.google.com/3', outletName: 'גלובס', publishedAt: NOW - 3 * 3_600_000 });
+  const closest = await news.search('נמל קורליה');
+  assert.equal(closest.inTitle, false);
+  assert.deepEqual(closest.items.map((item) => item.title), ['הסכם הסחר נחתם', 'אוניות ממתינות בים']);
 });
 
 test('קיצור טקסט לא חותך מילה באמצע ומסומן בשלוש נקודות', () => {

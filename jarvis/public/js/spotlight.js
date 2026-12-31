@@ -15,6 +15,7 @@ export function createSpotlight({ propose }) {
     if (!dialog.open) dialog.show();
   }
 
+  const topicTitle = ({ query, inTitle }) => (inTitle ? `חדשות על ${query}` : `כתבות קרובות לנושא ${query}`);
   const articles = ({ items }) =>
     h('ul', { class: 'stories' }, items.map((item) => h('li', { class: 'story' }, h('h3', { dir: 'auto' }, externalLink(item.link, null, item.title)), h('p', { class: 'meta' }, `${item.outletName} · ${ago(item.publishedAt)}`))));
 
@@ -41,7 +42,7 @@ export function createSpotlight({ propose }) {
     get isOpen() {
       return dialog.open;
     },
-    topic: (topic) => open(`חדשות על ${topic.query}`, articles(topic)),
+    topic: (topic) => open(topicTitle(topic), articles(topic)),
     files: (files) => open(`תוצאות עבור ${files.query}`, fileList(files)),
     quote: (entry) => open(entry.name, bigQuote(entry)),
     /** תשובה של ה-AI, ומתחתיה הנתונים האמיתיים שהיא נשענת עליהם. */
@@ -51,7 +52,7 @@ export function createSpotlight({ propose }) {
         question,
         h('div', { class: 'ai-answer' }, h('span', { class: 'badge' }, 'תשובת AI'), text.split('\n').filter(Boolean).map((line) => h('p', { dir: 'auto' }, tidy(line)))),
         quotes.map((entry) => section(entry.name, bigQuote(entry))),
-        topics.map((topic) => section(`כתבות על ${topic.query}`, articles(topic))),
+        topics.map((topic) => section(topicTitle(topic), articles(topic))),
         files && section(`קבצים: ${files.query}`, fileList(files)),
       );
     },

@@ -26,6 +26,7 @@ const NAMES = {
   'sport5.co.il': ['ספורט 5', 'ערוץ הספורט', 'sport5'],
   'one.co.il': ['one', 'one - האתר מספר 1 בישראל'],
   'sport1.maariv.co.il': ['ספורט 1', 'ספורט1', 'sport1'],
+  'bbc.com': ['bbc', 'bbc news', 'bbc.com', 'bbc sport'],
 };
 
 const DISPLAY_NAMES = {
@@ -37,13 +38,30 @@ const DISPLAY_NAMES = {
   'globes.co.il': 'גלובס',
   'calcalist.co.il': 'כלכליסט',
   'geektime.co.il': 'גיקטיים',
-  'bbci.co.uk': 'BBC',
-  'theguardian.com': 'The Guardian',
+  'bbc.com': 'BBC',
   'nytimes.com': 'The New York Times',
-  'dowjones.io': 'MarketWatch',
+  'wsj.com': 'The Wall Street Journal',
+  'marketwatch.com': 'MarketWatch',
+  'abcnews.com': 'ABC News',
 };
 
 export const outletDisplayName = (id, fallback) => DISPLAY_NAMES[id] ?? fallback;
+
+/** אתרים זרים שמופיעים ב-Google News בתרגום מכונה לעברית. הם לא נספרים כמקור. */
+const TRANSLATED = new Set([
+  'vietnam.vn', 'sortiraparis.com', 'sortir à paris', 'europeantimes.news', 'the european times', 'xpert.digital', 'xpert.digital - konrad wolfenstein', 'traders union',
+]);
+/** גם אתר ששמו לא בעברית ולא באותיות לועזיות הוא אתר זר שתורגם. */
+export const isTranslatedSite = (id, name) => TRANSLATED.has(id) || !/[\u05d0-\u05eaa-z]/i.test(name);
+
+/** יש אתרים שמוסיפים לסוף הכותרת את שמם, ולפעמים גם את שם המדור: "כותרת - שוק ההון - TheMarker", "כותרת | וואלה חדשות". */
+export function withoutSiteName(title, name) {
+  const site = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const sectionBefore = name === 'TheMarker' ? '(?: - [^-|]{2,25})?' : '';
+  const sectionAfter = name === 'וואלה' ? '(?: [^|]{2,12})?' : '';
+  const suffix = new RegExp(`(?:${sectionBefore} - ${site}|\\s*\\|\\s*${site}${sectionAfter}| מאת ${site})$`, 'iu');
+  return title.replace(suffix, '').trim() || title;
+}
 
 const BY_NAME = new Map(Object.entries(NAMES).flatMap(([domain, names]) => names.map((name) => [name.toLowerCase(), domain])));
 

@@ -5,7 +5,7 @@ import test from 'node:test';
 import { Assistant } from '../server/assistant/assistant.js';
 import { MarketsService } from '../server/markets/service.js';
 import { NewsService } from '../server/news/service.js';
-import { NOW, chart, fakeComputer, fakeFetch, googleItem, rss, rssItem } from './helpers.js';
+import { NOW, chart, fakeComputer, fakeFetch, googleItem, rss, rssItem, searchUrl } from './helpers.js';
 
 const feed = (id, name, url, category, specific = false) => ({ id, name, url, kind: 'rss', lang: 'he', category, specific });
 const SOURCES = [
@@ -72,11 +72,23 @@ test('רשימת מעקב דרך פקודה, ושם לא מוכר לא מנוח�
 });
 
 test('חדשות על נושא, ופתיחת כתבה לפי מספר', async (t) => {
-  const searchUrl = `https://news.google.com/rss/search?${new URLSearchParams({ q: 'בנק ישראל when:2d', hl: 'he', gl: 'IL', ceid: 'IL:he' })}`;
-  const app = setup(t, { routes: { [searchUrl]: rss([googleItem({ title: 'הריבית ירדה', outlet: 'גלובס', outletUrl: 'https://www.globes.co.il', link: 'https://news.google.com/x' })]) } });
+  const article = (title, link) => googleItem({ title, outlet: 'גלובס', outletUrl: 'https://www.globes.co.il', link: `https://news.google.com/${link}` });
+  const app = setup(t, {
+    routes: {
+      [searchUrl('intitle:בנק intitle:ישראל')]: rss([article('בנק ישראל הוריד את הריבית', 'x')]),
+      [searchUrl('intitle:גשר intitle:השקמים')]: rss([]),
+      [searchUrl('גשר השקמים')]: rss([article('עבודות הכביש בדרום הסתיימו', 'y')]),
+      [searchUrl('intitle:כלום')]: rss([]),
+      [searchUrl('כלום')]: rss([]),
+    },
+  });
   const answer = await app.assistant.handle('חדשות על בנק ישראל');
-  assert.match(answer.segments[0].text, /נמצאה כתבה אחת על "בנק ישראל"\. החדשה ביותר, מ-גלובס: הריבית ירדה/);
+  assert.equal(answer.segments[0].text, 'נמצאה כתבה אחת על "בנק ישראל", מ-גלובס: בנק ישראל הוריד את הריבית');
   assert.equal(answer.topic.items.length, 1);
+  const closest = await app.assistant.handle('חדשות על גשר השקמים');
+  assert.match(closest.segments[0].text, /אין כותרת עם "גשר השקמים"\. אלה הכתבות הקרובות ביותר/);
+  assert.deepEqual([closest.topic.inTitle, closest.topic.items.length], [false, 1]);
+  assert.match(await app.textOf('חדשות על כלום'), /לא נמצאו כתבות על "כלום" מהיומיים האחרונים/);
   assert.match(await app.textOf('פתח כתבה 1'), /אין כרגע כתבה/);
   await app.news.refresh();
   await app.assistant.handle('פתח כתבה 1');

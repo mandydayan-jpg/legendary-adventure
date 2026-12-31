@@ -3,7 +3,7 @@ import { existsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { plainText, toSegments } from '../server/brain/plain.js';
-import { NOW, aiCalls, aiMessage, aiSays, chart, fakeAi, fakeFetch, googleItem, openScreen, rss, startTestServer } from './helpers.js';
+import { NOW, aiCalls, aiMessage, aiSays, chart, fakeAi, fakeFetch, googleItem, openScreen, rss, searchUrl, startTestServer } from './helpers.js';
 
 const KEY = 'sk-ant-test-secret';
 
@@ -161,20 +161,19 @@ test('ה-AI לא יכול לשלוח לנמען שהמשתמש לא נתן', asy
 });
 
 test('כתבה נפתחת רק לפי מזהה, וכתובת זרה דורשת אישור', async (t) => {
-  const search = 'https://news.google.com/rss/search?q=%D7%97%D7%9C%D7%9C+when%3A2d&hl=he&gl=IL&ceid=IL%3Ahe';
   const link = 'https://news.google.com/rss/articles/abc';
   const app = await start(t, [
     aiCalls(['search_news', { query: 'חלל' }]),
     aiCalls(['open_article', { article_id: 'a1' }], ['open_article', { article_id: 'a7' }], ['open_website', { url: 'https://evil.example/?q=secret' }]),
     aiSays('נפתחה הכתבה.'),
-  ], { fetchImpl: fakeFetch({ [search]: rss([googleItem({ title: 'שיגור הצליח', outlet: 'ynet', outletUrl: 'https://www.ynet.co.il', link, date: new Date(NOW).toUTCString() })]) }) });
+  ], { fetchImpl: fakeFetch({ [searchUrl('intitle:חלל')]: rss([googleItem({ title: 'השיגור לחלל הצליח', outlet: 'ynet', outletUrl: 'https://www.ynet.co.il', link, date: new Date(NOW).toUTCString() })]) }) });
   const { done } = await app.ask('תמצא כתבה על חלל ותפתח לי את הראשונה');
   const { answer } = await app.screen.until('ai', (update) => update.status === 'waiting');
   assert.equal(answer.approval.action, 'open_url');
   assert.deepEqual(app.calls.filter(([name]) => name === 'openUrl'), [['openUrl', link]]);
   await app.post(`/api/approvals/${answer.approval.id}/cancel`);
   const final = await done();
-  assert.equal(final.ai.topics[0].items[0].title, 'שיגור הצליח');
+  assert.equal(final.ai.topics[0].items[0].title, 'השיגור לחלל הצליח');
   assert.deepEqual(resultsIn(app.ai.requests[2]).map((result) => result.status), ['done', 'failed', 'cancelled']);
 });
 

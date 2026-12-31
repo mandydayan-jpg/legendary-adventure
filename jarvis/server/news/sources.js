@@ -1,7 +1,9 @@
 /**
  * רשימת מקורות החדשות.
  * category: תחום הפיד. specific=true כשהפיד כולו עוסק בתחום הזה בלבד.
- * kind 'google' הוא Google News, שמצרף לכל סיפור את רשימת האתרים שמדווחים עליו.
+ * kind 'google' הוא Google News, שמצרף לכל סיפור כתבות קשורות מאתרים אחרים, ומסדר את הסיפורים לפי חשיבות.
+ * prominence: כמה המיקום בפיד הזה מוסיף לגודל הסיפור.
+ * site: האתר עצמו, כשהפיד שלו יושב בכתובת אחרת.
  */
 export const CATEGORIES = {
   israel: { title: 'ישראל', minOutletsOffset: 0 },
@@ -13,21 +15,26 @@ export const CATEGORIES = {
   culture: { title: 'תרבות ובידור', minOutletsOffset: -1 },
 };
 
-const google = (id, name, path, category) => ({
+const EDITIONS = { he: 'hl=he&gl=IL&ceid=IL:he', en: 'hl=en-US&gl=US&ceid=US:en' };
+const google = (lang, id, name, path, category, prominence) => ({
   id: `google-${id}`,
   name: `Google News - ${name}`,
-  url: `https://news.google.com/rss${path}?hl=he&gl=IL&ceid=IL:he`,
+  url: `https://news.google.com/rss${path}?${EDITIONS[lang]}`,
   kind: 'google',
-  lang: 'he',
+  lang,
   category,
   specific: true,
+  prominence,
 });
-const topic = (id, name, code, category) => google(id, name, `/headlines/section/topic/${code}`, category);
+const topic = (id, name, code, category) => google('he', id, name, `/headlines/section/topic/${code}`, category, 12);
+const topicEn = (id, name, code, category) => google('en', `${id}-en`, `${name} באנגלית`, `/headlines/section/topic/${code}`, category, 12);
 const he = (id, name, url, category, specific = false) => ({ id, name, url, kind: 'rss', lang: 'he', category, specific });
-const en = (id, name, url, category, specific = true) => ({ id, name, url, kind: 'rss', lang: 'en', category, specific });
+const en = (id, name, url, category, site = null) => ({ id, name, url, kind: 'rss', lang: 'en', category, specific: true, site });
+const bbc = (id, name, path, category) => en(`bbc-${id}`, `BBC ${name}`, `https://feeds.bbci.co.uk/${path}/rss.xml`, category, 'https://www.bbc.com');
+const wsj = (id, name, file, category) => en(`wsj-${id}`, `Wall Street Journal ${name}`, `https://feeds.content.dowjones.io/public/rss/${file}`, category, 'https://www.wsj.com');
 
 export const SOURCES = [
-  google('top', 'ראשי', '', null),
+  google('he', 'top', 'ראשי', '', null, 40),
   topic('israel', 'ישראל', 'NATION', 'israel'),
   topic('world', 'עולם', 'WORLD', 'world'),
   topic('business', 'עסקים', 'BUSINESS', 'business'),
@@ -40,9 +47,9 @@ export const SOURCES = [
   he('ynet', 'ynet', 'https://www.ynet.co.il/Integration/StoryRss2.xml', 'israel'),
   he('ynet-sport', 'ynet ספורט', 'https://www.ynet.co.il/Integration/StoryRss3.xml', 'sport', true),
   he('ynet-economy', 'ynet כלכלה', 'https://www.ynet.co.il/Integration/StoryRss6.xml', 'business', true),
-  he('walla', 'וואלה חדשות', 'https://rss.walla.co.il/feed/1?type=main', 'israel'),
-  he('walla-world', 'וואלה עולם', 'https://rss.walla.co.il/feed/2', 'world', true),
-  he('mako-israel', 'mako בארץ', 'https://rcs.mako.co.il/rss/news-israel.xml', 'israel'),
+  he('walla', 'וואלה חדשות', 'https://www.walla.co.il/rss/homepagetaste', 'israel'),
+  he('walla-world', 'וואלה עולם', 'https://www.walla.co.il/rss/feed/news/world', 'world', true),
+  he('mako-israel', 'mako בארץ', 'https://rcs.mako.co.il/rss/news-israel.xml', 'israel', true),
   he('mako-world', 'mako בעולם', 'https://rcs.mako.co.il/rss/news-world.xml', 'world', true),
   he('mako-money', 'mako כלכלה', 'https://rcs.mako.co.il/rss/news-money.xml', 'business', true),
   he('maariv', 'מעריב', 'https://www.maariv.co.il/Rss/RssFeedsMivzakiChadashot', 'israel'),
@@ -50,35 +57,37 @@ export const SOURCES = [
   he('globes', 'גלובס', 'https://www.globes.co.il/webservice/rss/rssfeeder.asmx/FeederNode?iID=2', 'business'),
   he('globes-markets', 'גלובס שוק ההון', 'https://www.globes.co.il/webservice/rss/rssfeeder.asmx/FeederNode?iID=585', 'business', true),
   he('globes-global', 'גלובס שוקי עולם', 'https://www.globes.co.il/webservice/rss/rssfeeder.asmx/FeederNode?iID=1225', 'business', true),
-  he('calcalist', 'כלכליסט', 'https://www.calcalist.co.il/GeneralRSS/0,16335,L-8,00.xml', 'business'),
   he('geektime', 'גיקטיים', 'https://www.geektime.co.il/feed/', 'tech', true),
 
-  en('bbc-world', 'BBC World', 'https://feeds.bbci.co.uk/news/world/rss.xml', 'world'),
-  en('bbc-business', 'BBC Business', 'https://feeds.bbci.co.uk/news/business/rss.xml', 'business'),
-  en('bbc-tech', 'BBC Technology', 'https://feeds.bbci.co.uk/news/technology/rss.xml', 'tech'),
-  en('bbc-science', 'BBC Science', 'https://feeds.bbci.co.uk/news/science_and_environment/rss.xml', 'science'),
-  en('bbc-sport', 'BBC Sport', 'https://feeds.bbci.co.uk/sport/rss.xml', 'sport'),
-  en('guardian-world', 'The Guardian World', 'https://www.theguardian.com/world/rss', 'world'),
-  en('guardian-business', 'The Guardian Business', 'https://www.theguardian.com/uk/business/rss', 'business'),
+  google('en', 'top-en', 'ראשי באנגלית', '', null, 30),
+  topicEn('world', 'עולם', 'WORLD', 'world'),
+  topicEn('business', 'עסקים', 'BUSINESS', 'business'),
+  topicEn('tech', 'טכנולוגיה', 'TECHNOLOGY', 'tech'),
+  topicEn('science', 'מדע', 'SCIENCE', 'science'),
+  bbc('world', 'World', 'news/world', 'world'),
+  bbc('business', 'Business', 'news/business', 'business'),
+  bbc('tech', 'Technology', 'news/technology', 'tech'),
+  bbc('science', 'Science', 'news/science_and_environment', 'science'),
+  bbc('health', 'Health', 'news/health', 'science'),
+  bbc('culture', 'Entertainment & Arts', 'news/entertainment_and_arts', 'culture'),
+  bbc('sport', 'Sport', 'sport', 'sport'),
   en('nyt-world', 'New York Times World', 'https://rss.nytimes.com/services/xml/rss/nyt/World.xml', 'world'),
   en('nyt-business', 'New York Times Business', 'https://rss.nytimes.com/services/xml/rss/nyt/Business.xml', 'business'),
+  en('nyt-tech', 'New York Times Technology', 'https://rss.nytimes.com/services/xml/rss/nyt/Technology.xml', 'tech'),
+  en('nyt-science', 'New York Times Science', 'https://rss.nytimes.com/services/xml/rss/nyt/Science.xml', 'science'),
+  wsj('world', 'World', 'RSSWorldNews', 'world'),
+  wsj('business', 'Business', 'WSJcomUSBusiness', 'business'),
+  wsj('markets', 'Markets', 'RSSMarketsMain', 'business'),
+  wsj('tech', 'Technology', 'RSSWSJD', 'tech'),
   en('aljazeera', 'Al Jazeera', 'https://www.aljazeera.com/xml/rss/all.xml', 'world'),
-  en('cnbc', 'CNBC', 'https://www.cnbc.com/id/100003114/device/rss/rss.html', 'business'),
-  en('marketwatch', 'MarketWatch', 'https://feeds.content.dowjones.io/public/rss/mw_topstories', 'business'),
+  en('marketwatch', 'MarketWatch', 'https://feeds.content.dowjones.io/public/rss/mw_topstories', 'business', 'https://www.marketwatch.com'),
   en('techcrunch', 'TechCrunch', 'https://techcrunch.com/feed/', 'tech'),
-  en('theverge', 'The Verge', 'https://www.theverge.com/rss/index.xml', 'tech'),
 ];
 
-/** חיפוש חדשות על נושא מסוים, למשל חברה מרשימת המניות. */
-export function searchSource(query) {
-  const params = new URLSearchParams({ q: `${query} when:2d`, hl: 'he', gl: 'IL', ceid: 'IL:he' });
-  return {
-    id: `search:${query}`,
-    name: `Google News - ${query}`,
-    url: `https://news.google.com/rss/search?${params}`,
-    kind: 'google',
-    lang: 'he',
-    category: 'business',
-    specific: true,
-  };
+/** חיפוש חדשות על נושא. עם inTitle, רק כתבות שכל מילות הנושא מופיעות בכותרת שלהן. */
+export function searchSource(query, { inTitle }) {
+  const words = query.match(/[\p{L}\p{N}]+(?:[^\p{L}\p{N}\s]+[\p{L}\p{N}]+)*/gu) ?? [];
+  const terms = inTitle && words.length ? words.map((word) => `intitle:${word}`).join(' ') : query;
+  const params = new URLSearchParams({ q: `${terms} when:2d`, hl: 'he', gl: 'IL', ceid: 'IL:he' });
+  return { id: 'search', kind: 'google', lang: 'he', category: null, specific: false, prominence: 0, url: `https://news.google.com/rss/search?${params}` };
 }

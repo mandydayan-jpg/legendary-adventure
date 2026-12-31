@@ -1,13 +1,17 @@
 import { createHash } from 'node:crypto';
 
 /**
- * מקבץ כותרות שונות על אותו אירוע לסיפור אחד, ומדרג לפי כמה אתרים שונים דיווחו עליו.
+ * מקבץ כותרות שונות על אותו אירוע לסיפור אחד, ומדרג את הסיפורים לפי גודלם.
  * הכול חישוב פשוט על הטקסט המקורי. שום טקסט לא נוצר כאן.
+ *
+ * אתר נספר בסיפור רק אם הכותרת שלו קשורה ישירות לכותרת שמוצגת. קשר דרך כותרת שלישית לא מספיק,
+ * כי כך מתחברים בטעות אירועים שונים.
  */
 
-// עדיף לפספס חיבור בין שתי כותרות מאשר לחבר בטעות שני אירועים שונים.
-const SIMILARITY_THRESHOLD = 0.45;
-const SHORT_TITLE_THRESHOLD = 0.6; // כשיש רק שתי מילים משותפות נדרש דמיון גבוה יותר
+// הספים נקבעו על יותר מאלף כותרות אמיתיות בכל שפה. עדיף לפספס חיבור מאשר לחבר בטעות שני אירועים שונים.
+const MIN_SIMILARITY = { he: { 2: 0.6, 3: 0.38, more: 0.36 }, en: { 2: 0.6, 3: 0.5, more: 0.36 } }; // לפי מספר המילים המשותפות
+const MIN_SHARED_IN_GROUP = 0.65; // משקל המילים המשותפות כש-Google News כבר קישר בין הכתבות
+const MIN_CORPUS = 1000; // מונע ממילה להיחשב שכיחה רק כי נטענו מעט כותרות
 
 const STOP_WORDS = new Set(
   `של על את עם לא כי גם או אם זה זו זאת הוא היא הם הן אני אנחנו יש אין כל עוד אחרי לפני בין עד מה מי איך למה כמה כך כמו יותר פחות רק כבר
@@ -18,25 +22,32 @@ const STOP_WORDS = new Set(
    up down out off amid live update updates watch video`.split(/\s+/),
 );
 
+/** קיצורים נפוצים, כדי שכותרת עם ת"א וכותרת עם "תל אביב" יתחברו. */
+const ABBREVIATIONS = Object.entries({
+  'ת"א': 'תל אביב', 'ב"ש': 'באר שבע', 'פ"ת': 'פתח תקווה', 'ר"ג': 'רמת גן', 'ראשל"צ': 'ראשון לציון', 'ארה"ב': 'ארצות הברית', 'רה"מ': 'ראש הממשלה',
+  'יו"ש': 'יהודה ושומרון', 'ביהמ"ש': 'בית המשפט', 'ביה"ח': 'בית החולים', 'ביה"ס': 'בית הספר',
+}).map(([short, full]) => [new RegExp(`(?<![\\p{L}\\p{N}])([והבלמשכ]{0,2})${short.replace('"', '["״]')}(?![\\p{L}\\p{N}])`, 'gu'), `$1${full}`]);
+
 /** צירופים שהם שם אחד. בלי זה "תל אביב" נספר כשתי מילים משותפות. */
 const PHRASES = [
   'תל אביב', 'באר שבע', 'ראשון לציון', 'פתח תקווה', 'רמת גן', 'כפר סבא', 'בית שמש', 'קריית שמונה', 'קריית גת', 'בני ברק', 'בת ים', 'מודיעין עילית',
   'ניו יורק', 'לוס אנג\'לס', 'ארצות הברית', 'רצועת עזה', 'יהודה ושומרון', 'הבית הלבן', 'וול סטריט', 'ערב הסעודית', 'דרום קוריאה', 'צפון קוריאה',
-  'ראש הממשלה', 'ראש ממשלת', 'ראש העיר', 'בית המשפט', 'בית משפט', 'בית ספר', 'בית חולים', 'בית החולים', 'מזג האוויר', 'שוק ההון', 'ליגת העל', 'ליגת האלופות',
+  'ראש הממשלה', 'ראש ממשלת', 'ראש העיר', 'בית המשפט', 'בית משפט', 'בית ספר', 'בית הספר', 'בית חולים', 'בית החולים', 'מזג האוויר', 'שוק ההון', 'ליגת העל', 'ליגת האלופות',
   'new york', 'los angeles', 'white house', 'prime minister', 'supreme court', 'wall street', 'united states', 'united kingdom', 'middle east', 'north korea', 'south korea',
   'hong kong', 'saudi arabia', 'federal reserve', 'premier league', 'champions league',
 ].map((phrase) => {
   const words = phrase.replace(/'/g, '').split(' ');
-  return [new RegExp(`(?<![\\p{L}\\p{N}])([והבלמשכ]{0,2})${words.join('\\s+')}(?![\\p{L}\\p{N}])`, 'gu'), `$1${words.join('')}`];
+  return [new RegExp(`(?<![\\p{L}\\p{N}])([והבלמשכ]{0,2})${words.join('[\\s-]+')}(?![\\p{L}\\p{N}])`, 'gu'), `$1${words.join('')}`];
 });
 
 const HEBREW_WORD = /^[\u05d0-\u05ea]+$/;
 const PREFIXES = new Set('והבלמשכ');
 
 export function tokenize(title) {
-  let text = title
-    .toLowerCase()
-    .replace(/[\u0591-\u05c7]/g, '')
+  let text = title.toLowerCase().replace(/[\u0591-\u05c7]/g, '');
+  for (const [pattern, replacement] of ABBREVIATIONS) text = text.replace(pattern, replacement);
+  text = text
+    .replace(/(?<![\p{L}\p{N}])([a-z]{1,2})-(\d{1,4})(?!\d)/gu, '$1$2') // F-35 ו-F35 הם אותו דבר
     .replace(/(?<=\p{L})["'׳״‘’“”`](?=\p{L})/gu, '');
   for (const [pattern, replacement] of PHRASES) text = text.replace(pattern, replacement);
   const words = text.split(/[^\p{L}\p{N}]+/u);
@@ -61,189 +72,164 @@ function stripPrefix(token, vocabulary) {
   return current;
 }
 
-class UnionFind {
-  #parent = [];
-  add() {
-    this.#parent.push(this.#parent.length);
-    return this.#parent.length - 1;
-  }
-  find(x) {
-    while (this.#parent[x] !== x) {
-      this.#parent[x] = this.#parent[this.#parent[x]];
-      x = this.#parent[x];
-    }
-    return x;
-  }
-  union(a, b) {
-    this.#parent[this.find(a)] = this.find(b);
-  }
-}
-
-/** אותה כותרת מאותו אתר שהגיעה מכמה פידים היא אזכור אחד. */
+/** אותה כותרת מאותו אתר שהגיעה מכמה פידים היא כותרת אחת. */
 function mergeDuplicates(mentions) {
   const byKey = new Map();
-  const groups = new UnionFind();
-  const groupIndex = new Map();
   for (const mention of mentions) {
-    const key = `${mention.lang}|${mention.outlet}|${mention.title.replace(/[^\p{L}\p{N}]+/gu, ' ').trim().toLowerCase()}`;
-    if (mention.group && !groupIndex.has(mention.group)) groupIndex.set(mention.group, groups.add());
-    const group = mention.group ? groupIndex.get(mention.group) : groups.add();
+    const key = `${mention.outlet}|${mention.title.replace(/[^\p{L}\p{N}]+/gu, ' ').trim().toLowerCase()}`;
     const existing = byKey.get(key);
-    if (!existing) {
-      byKey.set(key, { ...mention, group, votes: mention.category ? [{ category: mention.category, specific: mention.specific }] : [] });
-      continue;
-    }
-    groups.union(group, existing.group);
-    if (mention.category) existing.votes.push({ category: mention.category, specific: mention.specific });
-    existing.position = Math.min(existing.position, mention.position);
-    existing.image ||= mention.image;
+    const headline = existing ?? { ...mention, groups: new Set(), votes: [] };
+    if (!existing) byKey.set(key, headline);
+    if (mention.group) headline.groups.add(mention.group);
+    if (mention.category) headline.votes.push({ feed: mention.feed, category: mention.category, specific: mention.specific });
+    headline.prominence = Math.max(headline.prominence, mention.prominence);
+    headline.image ||= mention.image;
+    headline.summary ||= mention.summary;
     // קישור ישיר לאתר עדיף על קישור דרך Google News.
-    if (!mention.viaAggregator && existing.viaAggregator) {
-      existing.link = mention.link;
-      existing.viaAggregator = false;
+    if (!mention.viaAggregator && headline.viaAggregator) {
+      headline.link = mention.link;
+      headline.viaAggregator = false;
     }
-    existing.summary ||= mention.summary;
-    if (mention.publishedAt && (!existing.publishedAt || mention.publishedAt < existing.publishedAt)) existing.publishedAt = mention.publishedAt;
+    if (mention.publishedAt && (!headline.publishedAt || mention.publishedAt < headline.publishedAt)) headline.publishedAt = mention.publishedAt;
   }
-  const units = new Map();
-  for (const mention of byKey.values()) {
-    const root = groups.find(mention.group);
-    if (!units.has(root)) units.set(root, []);
-    units.get(root).push(mention);
-  }
-  return [...units.values()];
+  return [...byKey.values()];
 }
 
-function similarity(a, b) {
+/** מילה נדירה ("קובה") מעידה על קשר הרבה יותר ממילה שמופיעה בכל מקום ("ישראל"). */
+function weighTokens(headlines) {
+  const raw = headlines.map((headline) => tokenize(headline.title));
+  const vocabulary = new Set(raw.flat());
+  const frequency = new Map();
+  const tokens = raw.map((list) => [...new Set(list.map((token) => stripPrefix(token, vocabulary)))]);
+  for (const token of tokens.flat()) frequency.set(token, (frequency.get(token) ?? 0) + 1);
+  const corpus = Math.max(MIN_CORPUS, headlines.length);
+  headlines.forEach((headline, i) => {
+    headline.tokens = new Map(tokens[i].map((token) => [token, Math.log(corpus / frequency.get(token)) / Math.log(corpus)]));
+    headline.norm = Math.hypot(...headline.tokens.values());
+  });
+}
+
+/** מידת הדמיון בין שתי כותרות, או 0 כשאין מספיק כדי לומר שהן על אותו אירוע. */
+function relation(a, b) {
   const [small, large] = a.tokens.size <= b.tokens.size ? [a, b] : [b, a];
-  let dot = 0;
   let shared = 0;
+  let sum = 0;
+  let dot = 0;
   for (const [token, weight] of small.tokens) {
     if (!large.tokens.has(token)) continue;
-    dot += weight * weight;
     shared += 1;
+    sum += weight;
+    dot += weight * weight;
   }
-  if (shared < 2) return 0;
-  const score = dot / (a.norm * b.norm);
-  return shared === 2 && score < SHORT_TITLE_THRESHOLD ? 0 : score;
+  const similarity = dot / (a.norm * b.norm);
+  const limits = MIN_SIMILARITY[a.lang];
+  // בכותרת של שתי מילים אין מספיק כדי לזהות אירוע.
+  if (shared >= 2 && small.tokens.size > 2 && similarity >= (limits[shared] ?? limits.more)) return similarity;
+  // הקבוצות של Google News רחבות מהאירוע עצמו, ולכן נדרשת גם מילה משמעותית משותפת.
+  return sum >= MIN_SHARED_IN_GROUP && [...a.groups].some((group) => b.groups.has(group)) ? similarity : 0;
 }
 
-function groupByTopic(mentions) {
-  const units = mergeDuplicates(mentions);
-  const all = units.flat();
-
-  const raw = new Map(all.map((mention) => [mention, tokenize(mention.title)]));
-  const vocabulary = new Set([...raw.values()].flat());
-  const frequency = new Map();
-  for (const mention of all) {
-    const tokens = [...new Set(raw.get(mention).map((token) => stripPrefix(token, vocabulary)))];
-    raw.set(mention, tokens);
-    for (const token of tokens) frequency.set(token, (frequency.get(token) || 0) + 1);
-  }
-  // מילה שמופיעה במעט כותרות שווה 1. מילים שמופיעות בכל מקום ("ישראל") שוות פחות.
-  // הסף נדיב בכוונה, כדי שמילות המפתח של סיפור ענק לא ייחשבו למילים שכיחות.
-  const common = Math.max(12, all.length * 0.025);
-  const weightOf = (count) => (count <= common ? 1 : Math.max(0.25, Math.log(all.length / count) / Math.log(all.length / common)));
-  for (const mention of all) {
-    mention.tokens = new Map(raw.get(mention).map((token) => [token, weightOf(frequency.get(token))]));
-    mention.norm = Math.sqrt([...mention.tokens.values()].reduce((sum, weight) => sum + weight * weight, 0));
-  }
-
-  const clusters = [];
+/** @returns {Map} לכל כותרת, הכותרות שקשורות אליה ומידת הדמיון. */
+function connect(headlines) {
+  const links = new Map(headlines.map((headline) => [headline, new Map()]));
   const index = new Map();
-  const ordered = units.sort((a, b) => b.length - a.length || Math.min(...a.map((m) => m.position)) - Math.min(...b.map((m) => m.position)));
-  for (const unit of ordered) {
+  for (const headline of headlines) {
     const candidates = new Set();
-    for (const mention of unit) {
-      for (const token of mention.tokens.keys()) {
-        for (const cluster of index.get(token) || []) candidates.add(cluster);
-      }
+    for (const token of headline.tokens.keys()) {
+      if (!index.has(token)) index.set(token, []);
+      for (const other of index.get(token)) candidates.add(other);
+      index.get(token).push(headline);
     }
-    let best = null;
-    let bestScore = SIMILARITY_THRESHOLD;
-    for (const cluster of candidates) {
-      let score = 0;
-      for (const mention of unit) for (const member of cluster) score = Math.max(score, similarity(mention, member));
-      if (score >= bestScore) {
-        bestScore = score;
-        best = cluster;
-      }
-    }
-    const target = best || [];
-    if (!best) clusters.push(target);
-    for (const mention of unit) {
-      target.push(mention);
-      for (const token of mention.tokens.keys()) {
-        if (!index.has(token)) index.set(token, new Set());
-        index.get(token).add(target);
-      }
+    for (const other of candidates) {
+      const score = relation(headline, other);
+      if (score === 0) continue;
+      links.get(headline).set(other, score);
+      links.get(other).set(headline, score);
     }
   }
-  return clusters;
+  return links;
 }
 
-const CATEGORY_PRIORITY = ['sport', 'tech', 'science', 'culture', 'business', 'world', 'israel'];
+/**
+ * בכל סיבוב נבחרת הכותרת שהכי הרבה אתרים קשורים אליה ישירות. היא הכותרת שתוצג, והקשורות אליה הן הסיפור.
+ * @returns רשימות של כותרות, ובכל אחת המוצגת ראשונה ואחריה האחרות מהקרובה לרחוקה.
+ */
+function groupByEvent(headlines) {
+  weighTokens(headlines);
+  const links = connect(headlines);
+  const size = new Map();
+  const measure = (headline) => {
+    const related = [...links.get(headline)].filter(([other]) => size.has(other));
+    const outlets = new Set([headline.outlet, ...related.map(([other]) => other.outlet)]);
+    // בין כותרות שוות, עדיפה כזו שהגיעה ישירות מהאתר, כי יש לה תקציר ותמונה.
+    size.set(headline, outlets.size * 1000 + (headline.viaAggregator ? 0 : 500) + related.reduce((sum, [, score]) => sum + score, 0));
+  };
+  for (const headline of headlines) size.set(headline, 0);
+  headlines.forEach(measure);
 
-/** פיד ראשי של אתר מכיל הכול, ולכן הוא קובע תחום רק כשאף פיד ייעודי לא כלל את הסיפור. */
-function categoryOf(cluster) {
-  const votes = cluster.flatMap((mention) => mention.votes);
+  const events = [];
+  while (size.size) {
+    let lead = null;
+    for (const [headline, value] of size) if (lead === null || value > size.get(lead)) lead = headline;
+    const related = [...links.get(lead)].filter(([other]) => size.has(other)).sort((a, b) => b[1] - a[1]).map(([other]) => other);
+    const event = [lead, ...related];
+    events.push(event);
+    for (const headline of event) size.delete(headline);
+    for (const other of new Set(event.flatMap((headline) => [...links.get(headline).keys()]))) if (size.has(other)) measure(other);
+  }
+  return events;
+}
+
+const CATEGORY_PRIORITY = ['sport', 'tech', 'science', 'culture', 'business', 'israel', 'world'];
+
+/**
+ * התחום הוא זה שהכי הרבה פידים שייכו אליו את הסיפור, ובשוויון זה שכלל יותר כתבות עליו.
+ * פיד ראשי של אתר מכיל הכול, ולכן הוא קובע רק כשאף פיד ייעודי לא כלל את הסיפור.
+ */
+function categoryOf(event) {
+  const votes = event.flatMap((headline) => headline.votes);
   const specific = votes.filter((vote) => vote.specific);
   const counted = specific.length ? specific : votes;
-  const count = (category) => counted.filter((vote) => vote.category === category).length;
-  const best = Math.max(0, ...CATEGORY_PRIORITY.map(count));
-  return best === 0 ? 'general' : CATEGORY_PRIORITY.find((category) => count(category) === best);
+  const strength = (category) => {
+    const own = counted.filter((vote) => vote.category === category);
+    return new Set(own.map((vote) => vote.feed)).size * 1000 + own.length;
+  };
+  const best = Math.max(0, ...CATEGORY_PRIORITY.map(strength));
+  const category = best === 0 ? 'general' : CATEGORY_PRIORITY.find((candidate) => strength(candidate) === best);
+  // Google News מציג סיפורי טכנולוגיה גם תחת עסקים, ושם יש להם יותר כתבות.
+  return category === 'business' && strength('tech') > 0 ? 'tech' : category;
 }
 
-/** הכותרת שמוצגת היא כותרת אמיתית: זו שהכי דומה לשאר הכותרות בסיפור. */
-function pickRepresentative(cluster) {
-  let best = cluster[0];
-  let bestScore = -1;
-  for (const mention of cluster) {
-    let score = mention.viaAggregator ? 0 : 0.15;
-    if (cluster.length > 1) {
-      for (const other of cluster) if (other !== mention) score += similarity(mention, other) / (cluster.length - 1);
-    }
-    if (score > bestScore) {
-      best = mention;
-      bestScore = score;
-    }
-  }
-  return best;
-}
-
-function toStory(cluster, now) {
-  const lead = pickRepresentative(cluster);
+function toStory(event, now) {
+  const [lead] = event;
   const outlets = new Map();
-  for (const mention of [lead, ...cluster]) {
-    if (!outlets.has(mention.outlet)) outlets.set(mention.outlet, { id: mention.outlet, name: mention.outletName, title: mention.title, link: mention.link });
+  for (const headline of event) {
+    if (!outlets.has(headline.outlet)) outlets.set(headline.outlet, { id: headline.outlet, name: headline.outletName, title: headline.title, link: headline.link });
   }
-  const times = cluster.map((mention) => mention.publishedAt).filter(Boolean);
+  const times = event.map((headline) => headline.publishedAt).filter(Boolean);
   const latest = times.length ? Math.max(...times) : null;
-  const ageHours = latest ? (now - latest) / 3_600_000 : 12;
-  const recency = ageHours <= 3 ? 5 : ageHours <= 6 ? 3 : ageHours <= 12 ? 1 : 0;
-  const prominence = Math.max(0, 5 - Math.min(...cluster.map((mention) => mention.position)) * 0.5);
+  const recency = latest ? 15 * Math.max(0, 1 - (now - latest) / (12 * 3_600_000)) : 0;
   return {
     id: createHash('sha256').update(`${lead.outlet}|${lead.title}`).digest('hex').slice(0, 16),
     title: lead.title,
     link: lead.link,
     outletName: lead.outletName,
     summary: lead.summary,
-    image: lead.image || cluster.find((mention) => mention.image)?.image || null,
+    image: event.find((headline) => headline.image)?.image ?? null,
     lang: lead.lang,
-    category: categoryOf(cluster),
+    category: categoryOf(event),
     outlets: [...outlets.values()],
-    firstPublishedAt: times.length ? Math.min(...times) : null,
     latestPublishedAt: latest,
-    score: outlets.size * 10 + prominence + recency,
+    score: outlets.size * 10 + Math.max(...event.map((headline) => headline.prominence)) + recency,
   };
 }
 
 /** @returns סיפורים ממוינים מהגדול לקטן. */
 export function buildStories(mentions, { now = Date.now(), maxAgeHours = 36 } = {}) {
   const oldest = now - maxAgeHours * 3_600_000;
-  const fresh = mentions.filter((mention) => !mention.publishedAt || mention.publishedAt >= oldest);
+  const fresh = mentions.filter(({ publishedAt, groupPublishedAt }) => (publishedAt ?? groupPublishedAt ?? now) >= oldest);
   const byLanguage = groupBy(fresh, (mention) => mention.lang);
-  const stories = [...byLanguage.values()].flatMap((group) => groupByTopic(group).map((cluster) => toStory(cluster, now)));
+  const stories = [...byLanguage.values()].flatMap((group) => groupByEvent(mergeDuplicates(group)).map((event) => toStory(event, now)));
   return stories.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
 }
 

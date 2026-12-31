@@ -186,7 +186,7 @@ export function createDrawer({ state, onCommand, onSettings, onTutorial }) {
       }, (error) => box.replaceChildren(h('p', { class: 'warning' }, error.message)));
       return [
         row('כמה מקורות צריכים לדווח כדי שסיפור ייחשב גדול', h('input', { type: 'number', min: 2, max: 10, value: settings.news.minOutlets, onchange: (event) => save({ news: { minOutlets: Number(event.target.value) } }) }), 'מספר גבוה יותר מציג פחות סיפורים. בטכנולוגיה, מדע ותרבות נדרש מקור אחד פחות.'),
-        row('גם מקורות באנגלית', toggle(settings.news.english, async (english) => { if (await save({ news: { english } })) open('news'); }), 'BBC, Guardian, New York Times, CNBC ועוד'),
+        row('גם מקורות באנגלית', toggle(settings.news.english, async (english) => { if (await save({ news: { english } })) open('news'); }), 'Google News באנגלית, BBC, New York Times, Wall Street Journal ועוד'),
         h('h3', null, 'המקורות'),
         box,
       ];

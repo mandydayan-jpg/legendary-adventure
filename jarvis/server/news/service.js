@@ -2,9 +2,9 @@ import { describeError } from '../errors.js';
 import { USER_AGENT, readLimited } from '../http.js';
 import { runLimited } from '../parallel.js';
 import { buildStories } from './cluster.js';
-import { domainOf, outletDisplayName, outletId } from './outlets.js';
-import { cleanText, decodeBody, parseFeed, parseGoogleNewsItem } from './parse.js';
-import { CATEGORIES, SOURCES } from './sources.js';
+import { domainOf, isTranslatedSite, outletDisplayName, outletId, withoutSiteName } from './outlets.js';
+import { decodeBody, parseFeed, parseGoogleNewsItem } from './parse.js';
+import { CATEGORIES, SOURCES, searchSource } from './sources.js';
 
 const FETCH_TIMEOUT_MS = 12_000;
 const MAX_FEED_BYTES = 8_000_000;
@@ -12,6 +12,8 @@ const PARALLEL = 8;
 const STORIES_PER_CATEGORY = 4;
 const TOP_STORIES = 5;
 const SUMMARY_LENGTH = 220;
+const RANKED_ITEMS = 40; // מהמקום הזה והלאה, המיקום ב-Google News כבר לא מעיד על חשיבות
+const INDEX_PAGE = /כל הכתבות והמידע הקשורים| - עמוד \d+$/; // עמוד שמרכז כתבות ישנות, ולא כתבה
 
 export async function fetchFeed(source, { fetchImpl = fetch, now = Date.now() } = {}) {
   const response = await fetchImpl(source.url, {
@@ -31,41 +33,53 @@ export function shorten(text, max = SUMMARY_LENGTH) {
 }
 
 function toMentions(source, items) {
-  const outlet = outletId({ name: source.name, url: source.url });
+  const outlet = outletId({ name: source.name, url: source.site ?? source.url });
   const own = { outlet, outletName: outletDisplayName(outlet, source.name) };
   const mentions = [];
   items.forEach((item, position) => {
     const base = {
+      feed: source.id,
       lang: source.lang,
       category: source.category,
       specific: source.specific,
-      publishedAt: item.publishedAt,
       image: item.image,
-      position,
+      prominence: 0,
     };
     if (source.kind !== 'google') {
       const summary = item.summary === item.title ? '' : shorten(item.summary);
-      mentions.push({ ...base, ...own, title: item.title, link: item.link, summary, group: null, viaAggregator: false });
+      mentions.push({ ...base, ...own, title: withoutSiteName(item.title, own.outletName), link: item.link, publishedAt: item.publishedAt, summary, group: null, viaAggregator: false });
       return;
     }
     const parsed = parseGoogleNewsItem(item);
     if (!parsed.outletName) return;
-    const group = `${source.id}#${position}`;
-    mentions.push({
-      ...base,
+    const fromGoogle = { ...base, summary: '', group: `${source.id}#${position}`, viaAggregator: true };
+    const lead = {
+      ...fromGoogle,
       outletName: parsed.outletName,
       outletUrl: parsed.outletUrl,
-      title: parsed.title,
+      title: withoutSiteName(parsed.title, parsed.outletName),
       link: parsed.link,
-      summary: '',
-      group,
-      viaAggregator: true,
-    });
-    for (const related of parsed.related) {
-      mentions.push({ ...base, outletName: related.outletName, title: related.title, link: related.link, summary: '', group, viaAggregator: true });
+      publishedAt: item.publishedAt,
+      prominence: source.prominence * Math.max(0, 1 - position / RANKED_ITEMS),
+    };
+    mentions.push(lead);
+    for (const { outletName, title: fullTitle, link } of parsed.related) {
+      const title = withoutSiteName(fullTitle, outletName);
+      if (title === lead.title && outletName === lead.outletName) continue; // הרשימה כוללת גם את הכתבה הראשית
+      // Google News נותן שעה רק לכתבה הראשית. לכתבות הקשורות אין שעה, ולכן היא לא מומצאת.
+      mentions.push({ ...fromGoogle, outletName, title, link, publishedAt: null, groupPublishedAt: item.publishedAt });
     }
   });
   return mentions;
+}
+
+function byHost(sources) {
+  const hosts = new Map();
+  for (const source of sources) {
+    const { host } = new URL(source.url);
+    hosts.set(host, [...(hosts.get(host) ?? []), source]);
+  }
+  return [...hosts.values()];
 }
 
 /** שם אתר שהופיע פעם אחת עם כתובת מזוהה גם כשהוא מופיע בלי כתובת. */
@@ -75,10 +89,13 @@ function assignOutlets(mentions) {
     const domain = outletUrl && domainOf(outletUrl);
     if (domain) learned.set(outletName.toLowerCase(), domain);
   }
-  return mentions.map(({ outletUrl, ...mention }) => ({
-    ...mention,
-    outlet: mention.outlet ?? outletId({ name: mention.outletName, url: outletUrl ?? (learned.has(mention.outletName.toLowerCase()) ? `https://${learned.get(mention.outletName.toLowerCase())}` : null) }),
-  }));
+  return mentions
+    .map(({ outletUrl, ...mention }) => {
+      const domain = learned.get(mention.outletName.toLowerCase());
+      const outlet = mention.outlet ?? outletId({ name: mention.outletName, url: outletUrl ?? (domain ? `https://${domain}` : null) });
+      return { ...mention, outlet, outletName: outletDisplayName(outlet, mention.outletName) };
+    })
+    .filter(({ outlet, outletName }) => !isTranslatedSite(outlet, outletName));
 }
 
 export function selectBigStories(stories, minOutlets) {
@@ -133,15 +150,21 @@ export class NewsService {
     const mentions = [];
     let succeeded = 0;
     const sources = this.#enabledSources();
-    await runLimited(sources, PARALLEL, async (source) => {
-      const checkedAt = this.#now();
-      try {
-        const items = await fetchFeed(source, { fetchImpl: this.#fetchImpl, now: checkedAt });
-        mentions.push(...toMentions(source, items));
-        succeeded += 1;
-        this.#health.set(source.id, { status: items.length ? 'ok' : 'empty', items: items.length, checkedAt });
-      } catch (error) {
-        this.#health.set(source.id, { status: 'error', error: describeError(error), checkedAt });
+    // לכל אתר פנייה אחת בכל רגע. כמה פניות יחד גורמות ל-Google News לחסום חלק מהן.
+    await runLimited(byHost(sources), PARALLEL, async (sameHost) => {
+      let unreachable = null;
+      for (const source of sameHost) {
+        const checkedAt = this.#now();
+        try {
+          if (unreachable) throw unreachable; // אתר שלא הגיב לא יגיב גם לפנייה הבאה, ואין טעם לחכות שוב
+          const items = await fetchFeed(source, { fetchImpl: this.#fetchImpl, now: checkedAt });
+          mentions.push(...toMentions(source, items));
+          succeeded += 1;
+          this.#health.set(source.id, { status: items.length ? 'ok' : 'empty', items: items.length, checkedAt });
+        } catch (error) {
+          if (error.name === 'TimeoutError') unreachable = error;
+          this.#health.set(source.id, { status: 'error', error: describeError(error), checkedAt });
+        }
       }
     });
     // אם אף מקור לא ענה, נשארת התמונה האחרונה עם השעה המקורית שלה.
@@ -160,13 +183,21 @@ export class NewsService {
     return this.getSnapshot();
   }
 
-  /** חדשות על נושא אחד (למשל מניה), בלי סינון הגודל, מהחדש לישן. */
-  async search(source) {
+  /**
+   * כתבות מהיומיים האחרונים על נושא אחד, בלי סינון הגודל.
+   * inTitle: הנושא מופיע בכותרות, והן מסודרות מהחדשה לישנה.
+   * אם אין אף כותרת כזאת, מוחזרות הכתבות הקרובות ביותר לפי Google News, בסדר שלו.
+   */
+  async search(query) {
+    const inTitle = await this.#articles(searchSource(query, { inTitle: true }));
+    if (inTitle.length) return { inTitle: true, items: inTitle.sort((a, b) => (b.publishedAt ?? 0) - (a.publishedAt ?? 0)) };
+    return { inTitle: false, items: await this.#articles(searchSource(query, { inTitle: false })) };
+  }
+
+  async #articles(source) {
     const items = await fetchFeed(source, { fetchImpl: this.#fetchImpl, now: this.#now() });
-    return items
-      .map(parseGoogleNewsItem)
-      .filter((item) => item.outletName)
-      .map(({ title, link, outletName, publishedAt }) => ({ title: cleanText(title), link, outletName, publishedAt }))
-      .sort((a, b) => (b.publishedAt ?? 0) - (a.publishedAt ?? 0));
+    return assignOutlets(toMentions(source, items))
+      .filter(({ title }) => !INDEX_PAGE.test(title))
+      .map(({ title, link, outletName, publishedAt }) => ({ title, link, outletName, publishedAt }));
   }
 }

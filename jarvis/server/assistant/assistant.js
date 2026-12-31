@@ -2,7 +2,7 @@ import { findFiles, systemStatus } from '../actions/lookup.js';
 import { webVersionOf } from '../actions/system.js';
 import { UserError, describeError } from '../errors.js';
 import { findInstrument, kindOf } from '../markets/names.js';
-import { CATEGORIES, searchSource } from '../news/sources.js';
+import { CATEGORIES } from '../news/sources.js';
 import { formatBytes, formatFullDate, formatTime } from '../text.js';
 import { buildBriefing, marketSegments, newsSegments } from './briefing.js';
 import { cleanCommand, parseCommand } from './commands.js';
@@ -143,16 +143,19 @@ export class Assistant {
   }
 
   async #newsTopic({ query }) {
-    let items;
+    let found;
     try {
-      items = (await this.#deps.news.search(searchSource(query))).slice(0, 12);
+      found = await this.#deps.news.search(query);
     } catch (error) {
       throw new UserError(`אי אפשר לחפש חדשות כרגע: ${describeError(error)}`);
     }
-    if (!items.length) return line(`לא נמצאו כתבות על "${query}" מהיומיים האחרונים.`);
+    const { items, inTitle } = found;
     const [first] = items;
-    const count = items.length === 1 ? 'נמצאה כתבה אחת' : `נמצאו ${items.length} כתבות`;
-    return line(`${count} על "${query}". החדשה ביותר, מ-${first.outletName}: ${first.title}`, { topic: { query, items } }, 'topic');
+    if (!first) return line(`לא נמצאו כתבות על "${query}" מהיומיים האחרונים.`);
+    const topic = { query, items, inTitle };
+    if (!inTitle) return line(`ביומיים האחרונים אין כותרת עם "${query}". אלה הכתבות הקרובות ביותר ש-Google News מצא.`, { topic }, 'topic');
+    if (items.length === 1) return line(`נמצאה כתבה אחת על "${query}", מ-${first.outletName}: ${first.title}`, { topic }, 'topic');
+    return line(`נמצאו ${items.length} כתבות על "${query}". החדשה ביותר, מ-${first.outletName}: ${first.title}`, { topic }, 'topic');
   }
 
   async #openStory({ index }) {

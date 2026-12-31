@@ -25,5 +25,6 @@ export function describeError(error) {
     ENOENT: 'הקובץ או התוכנה לא נמצאו',
     ENOSPC: 'אין מקום פנוי בדיסק',
   };
-  return known[code] || error.message || String(error);
+  if (known[code]) return known[code];
+  return error.message === 'fetch failed' ? 'החיבור לאתר נכשל' : error.message || String(error);
 }

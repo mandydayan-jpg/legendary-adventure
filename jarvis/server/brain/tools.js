@@ -3,7 +3,7 @@ import { FINAL } from '../approvals.js';
 import { quoteSentence } from '../assistant/speech.js';
 import { UserError, describeError } from '../errors.js';
 import { findInstrument, kindOf } from '../markets/names.js';
-import { CATEGORIES, searchSource } from '../news/sources.js';
+import { CATEGORIES } from '../news/sources.js';
 import { formatBytes } from '../text.js';
 
 /**
@@ -101,14 +101,17 @@ export function createTools({ settings, contacts, news, markets, engine, platfor
       input: { query: text('A few words in the language in which the topic is usually reported, mostly Hebrew.') },
       progress: ({ query }) => `מחפש חדשות על "${query}"…`,
       async run({ query }, turn) {
-        let items;
+        let found;
         try {
-          items = (await news.search(searchSource(query))).slice(0, 12);
+          found = await news.search(query);
         } catch (error) {
           throw new UserError(`אי אפשר לחפש חדשות כרגע: ${describeError(error)}`);
         }
-        if (items.length) turn.shown.topics.push({ query, items });
-        return { articles: items.map((item) => ({ article_id: turn.remember({ url: item.link, title: item.title }), title: item.title, outlet: item.outletName, published: stamp(item.publishedAt) })) };
+        const { inTitle } = found;
+        const items = found.items.slice(0, 12);
+        if (items.length) turn.shown.topics.push({ query, items, inTitle });
+        const note = inTitle ? undefined : 'No headline names this topic. These are the closest matches of Google News and may be about something else.';
+        return { note, articles: items.map((item) => ({ article_id: turn.remember({ url: item.link, title: item.title }), title: item.title, outlet: item.outletName, published: stamp(item.publishedAt) })) };
       },
     },
     {

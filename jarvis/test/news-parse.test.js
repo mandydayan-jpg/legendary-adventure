@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cleanText, decodeBody, parseDate, parseFeed, parseGoogleNewsItem, safeHttpUrl } from '../server/news/parse.js';
-import { domainOf, outletId } from '../server/news/outlets.js';
+import { domainOf, outletId, withoutSiteName } from '../server/news/outlets.js';
+import { CATEGORIES, SOURCES } from '../server/news/sources.js';
 import { NOW, googleItem, rss, rssItem } from './helpers.js';
 
 test('RSS 2.0: כותרת, קישור, תאריך ותמונה נקראים בדיוק כמו במקור', () => {
@@ -89,9 +90,34 @@ test('Google News: שם האתר יורד מהכותרת ורשימת האתרי
 test('אותו אתר מקבל אותו זיהוי מכל מקור', () => {
   assert.equal(outletId({ name: 'וואלה' }), 'walla.co.il');
   assert.equal(outletId({ name: 'x', url: 'https://rss.walla.co.il/feed/1' }), 'walla.co.il');
-  assert.equal(domainOf('https://feeds.bbci.co.uk/news/rss.xml'), 'bbci.co.uk');
+  assert.equal(outletId({ name: 'BBC', url: 'https://www.bbc.co.uk' }), outletId({ name: 'BBC World', url: 'https://www.bbc.com' }));
+  assert.equal(domainOf('https://feeds.example.co.uk/news/rss.xml'), 'example.co.uk');
   assert.equal(domainOf('https://www.theguardian.com/world'), 'theguardian.com');
   assert.equal(domainOf('nope'), null);
+});
+
+test('שם האתר יורד מסוף הכותרת, ושאר הכותרת לא משתנה', () => {
+  const cases = [
+    ['המדדים ירדו - שוק ההון - TheMarker', 'TheMarker', 'המדדים ירדו'],
+    ['הגשר נפתח | וואלה חדשות', 'וואלה', 'הגשר נפתח'],
+    ['הנפט עלה מאת Investing.com', 'Investing.com', 'הנפט עלה'],
+    ['הספר יצא לאור | גיקטיים', 'גיקטיים', 'הספר יצא לאור'],
+    ['הגשר נפתח | דיווח', 'וואלה', 'הגשר נפתח | דיווח'],
+    ['אז והיום', 'היום', 'אז והיום'],
+    ['משחק העונה | היום ב-20:00', 'היום', 'משחק העונה | היום ב-20:00'],
+    ['ynet', 'ynet', 'ynet'],
+  ];
+  for (const [title, outlet, expected] of cases) assert.equal(withoutSiteName(title, outlet), expected);
+});
+
+test('לכל מקור כתובת ומזהה משלו, ושני אתרים שהפידים שלהם באותה כתובת נספרים בנפרד', () => {
+  assert.equal(new Set(SOURCES.map((source) => source.id)).size, SOURCES.length);
+  assert.equal(new Set(SOURCES.map((source) => source.url)).size, SOURCES.length);
+  const outletOf = (id) => { const { name, url, site } = SOURCES.find((source) => source.id === id); return outletId({ name, url: site ?? url }); };
+  assert.equal(outletOf('wsj-markets'), 'wsj.com');
+  assert.equal(outletOf('marketwatch'), 'marketwatch.com');
+  assert.equal(outletOf('bbc-world'), 'bbc.com');
+  assert.ok(SOURCES.every(({ url, lang, category }) => url.startsWith('https://') && ['he', 'en'].includes(lang) && (category === null || Object.hasOwn(CATEGORIES, category))));
 });
 
 test('ניקוי טקסט וקישורים', () => {

@@ -6,8 +6,8 @@ import { aiMessage, fakeAi, fakeFetch, openScreen, rss, rssItem, startTestServer
 const OUTLETS = ['ynet', 'walla', 'mako', 'maariv'];
 const sources = OUTLETS.map((id) => ({ id, name: id, url: `https://www.${id}.co.il/rss`, lang: 'he', category: 'israel', outlet: { id, name: id } }));
 
-/** כל האתרים מדווחים על אותם סיפורים, ולכן כולם סיפורים גדולים. */
-const feeds = (titles) => Object.fromEntries(sources.map(({ id, url }) => [url, () => new Response(rss(titles.map((title, i) => rssItem({ title, link: `https://www.${id}.co.il/${i}`, date: new Date().toUTCString() }))))]));
+/** כל האתרים מדווחים על אותם סיפורים, ולכן כולם סיפורים גדולים. הראשון הוא החדש ביותר. */
+const feeds = (titles) => Object.fromEntries(sources.map(({ id, url }) => [url, () => new Response(rss(titles.map((title, i) => rssItem({ title, link: `https://www.${id}.co.il/${i}`, date: new Date(Date.now() - i * 600_000).toUTCString() }))))]));
 
 const summarize = (texts) => (body) => aiMessage('end_turn', { type: 'text', text: JSON.stringify({ summaries: JSON.parse(body.messages[0].content).map(({ id }, i) => ({ id, summary: texts[i] ?? null })) }) });
 
