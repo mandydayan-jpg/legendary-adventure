@@ -16,6 +16,19 @@ export function ensurePrivateDirectory(dir) {
   return dir;
 }
 
+/** ב-Windows אנטי-וירוס יכול להחזיק קובץ לרגע, ואז ההחלפה נכשלת. לכן מנסים שוב לפני שמדווחים על תקלה. */
+function replaceFile(from, to) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      renameSync(from, to);
+      return;
+    } catch (error) {
+      if (!['EPERM', 'EACCES', 'EBUSY'].includes(error.code) || attempt === 10) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, attempt * 10);
+    }
+  }
+}
+
 /** קובץ JSON עם כתיבה אטומית: או שהכול נשמר, או שהקובץ הקודם נשאר. */
 export class JsonStore {
   #file;
@@ -48,7 +61,7 @@ export class JsonStore {
     const temp = `${this.#file}.${process.pid}.tmp`;
     try {
       writeFileSync(temp, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
-      renameSync(temp, this.#file);
+      replaceFile(temp, this.#file);
     } catch (error) {
       rmSync(temp, { force: true });
       throw error;

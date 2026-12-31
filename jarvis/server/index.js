@@ -37,7 +37,7 @@ async function main() {
     } catch (error) {
       if (error.code !== 'EADDRINUSE') throw error;
       if (await isAlreadyRunning(port)) {
-        const url = `http://localhost:${port}`;
+        const url = `http://127.0.0.1:${port}`;
         console.log(`Jarvis is already running: ${url}`);
         await open(url);
         return;

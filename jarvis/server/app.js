@@ -214,7 +214,7 @@ export async function startServer({ port, dataDir, platform = createPlatform(), 
 
   return {
     port: actualPort,
-    url: `http://localhost:${actualPort}`,
+    url: `http://127.0.0.1:${actualPort}`,
     news,
     markets,
     engine,

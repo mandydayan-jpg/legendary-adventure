@@ -1,0 +1,5 @@
+# קובצי ההפעלה חייבים להגיע עם סוף השורה המדויק של המערכת שלהם, גם בהורדת ZIP.
+*.bat -text
+*.command text eol=lf
+*.task binary
+*.woff2 binary

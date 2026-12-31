@@ -12,7 +12,7 @@
     "start": "node server/index.js --open",
     "server": "node server/index.js",
     "test": "node --test \"test/*.test.js\"",
-    "check-sources": "node server/check-sources.js"
+    "test:screen": "node --test \"test/screen/*.test.js\""
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",
@@ -24,6 +24,7 @@
     "trash": "^10.1.1"
   },
   "devDependencies": {
+    "playwright": "1.63.0",
     "smtp-server": "^3.23.5"
   }
 }
