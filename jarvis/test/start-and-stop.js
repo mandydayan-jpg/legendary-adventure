@@ -18,9 +18,13 @@ export async function openUntil(pattern, [command, args], options) {
   const opened = {
     output: '',
     async close() {
-      if (child.exitCode === null && child.signalCode === null) {
-        if (isWindows) spawnSync('taskkill', ['/pid', String(child.pid), '/t', '/f']);
-        else process.kill(-child.pid);
+      if (isWindows) spawnSync('taskkill', ['/pid', String(child.pid), '/t', '/f']);
+      else {
+        try {
+          process.kill(-child.pid);
+        } catch (error) {
+          if (!['ESRCH', 'EPERM'].includes(error.code)) throw error; // כבר נסגר לבד
+        }
       }
       await exited;
     },

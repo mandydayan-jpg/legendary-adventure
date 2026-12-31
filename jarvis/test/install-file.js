@@ -63,7 +63,7 @@ if (isWindows) {
   const script = `[Console]::OutputEncoding = [Text.Encoding]::UTF8; $shell = New-Object -ComObject Shell.Application;
     foreach ($place in 'Desktop', 'Programs') { $link = $shell.NameSpace([Environment]::GetFolderPath($place)).ParseName('Jarvis.lnk').GetLink;
     $icon = ''; $null = $link.GetIconLocation([ref]$icon); $link.Path; $link.WorkingDirectory; $icon }; [Environment]::GetFolderPath('Desktop')`;
-  const links = spawnSync('powershell.exe', ['-NoProfile', '-Command', script], { env, encoding: 'utf8' });
+  const links = spawnSync(`${system}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`, ['-NoProfile', '-Command', script], { env, encoding: 'utf8' });
   const lines = links.stdout.trim().split(/\r?\n/);
   const app = path.join(target, 'app');
   const link = [path.join(app, 'start-windows.bat'), app, path.join(app, 'install', 'jarvis.ico')];
