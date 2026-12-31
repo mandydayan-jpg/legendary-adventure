@@ -99,9 +99,11 @@ body:not([data-stage='active']) { height: 100dvh; overflow: hidden; }
 .tab { display: flex; }
 .handle { min-height: 26px; padding: 1px 12px 2px; border: 0; border-radius: 5px 5px 0 0; background: var(--tab); color: #03141a; font-size: 14px; font-weight: 600; }
 [data-free='true'] .handle { cursor: grab; touch-action: none; }
-.frame { min-height: 64px; padding: 14px; border: 1px solid var(--frame); border-radius: var(--radius) 0 var(--radius) var(--radius); background: linear-gradient(160deg, rgb(13 22 42 / .96), rgb(8 13 26 / .96)); overflow: hidden; }
+.frame { min-height: 64px; padding: 14px; border: 1px solid var(--frame); border-radius: var(--radius) 0 var(--radius) var(--radius); background: linear-gradient(160deg, #0d162a, #080d1a); overflow: hidden; }
 .foot { display: flex; justify-content: space-between; gap: 12px; min-height: 20px; padding: 3px 2px 0; color: var(--ink-3); font-size: 12px; }
 [data-free='true'] .foot { padding-inline-end: 20px; cursor: grab; }
+/* פאנל שהוזז יכול להיות מעל פאנל אחר, ולכן גם לשורת המקור שלו יש רקע. */
+.panel:is(.held, .moved) .foot { padding: 3px 8px 3px 20px; border-radius: 0 0 6px 6px; background: var(--void); }
 .grip { display: none; }
 [data-free='true'] .grip { position: absolute; bottom: 0; left: 0; display: block; width: 20px; height: 20px; cursor: nesw-resize; touch-action: none; }
 .grip::before { content: ''; position: absolute; bottom: 4px; left: 2px; width: 9px; height: 9px; border: solid var(--frame); border-width: 0 0 2px 2px; opacity: 0; transition: opacity .15s; }

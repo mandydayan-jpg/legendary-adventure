@@ -25,8 +25,9 @@ export function asOf(time, now = Date.now()) {
 
 export function greeting(time) {
   const hour = new Date(time).getHours();
-  if (hour >= 5 && hour < 12) return 'בוקר טוב';
-  if (hour >= 12 && hour < 17) return 'צהריים טובים';
+  if (hour < 5) return 'שלום'; // לפנות בוקר לא אומרים "ערב טוב", ו"לילה טוב" הוא פרידה
+  if (hour < 12) return 'בוקר טוב';
+  if (hour < 17) return 'צהריים טובים';
   return 'ערב טוב';
 }
 

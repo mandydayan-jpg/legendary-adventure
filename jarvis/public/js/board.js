@@ -61,6 +61,7 @@ export function createBoard(root, { dropZone, onChange = () => {} }) {
     let bottom = height;
     for (const panel of shown) {
       const custom = isFree() ? saved.get(panel.id) : null;
+      panel.element.classList.toggle('moved', Boolean(custom));
       if (!held.has(panel.id)) {
         const auto = { ...places.get(panel.id), scale: 1 };
         put(panel, custom ? keepReachable({ x: custom.x * width, y: custom.y, scale: custom.scale }, { width: panel.width, boardWidth: width }) : auto);
