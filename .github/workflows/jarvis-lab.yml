@@ -1,0 +1,49 @@
+# Temporary experiments on real Windows and Mac machines. Not part of Jarvis.
+name: Jarvis lab
+
+on:
+  push:
+    paths:
+      - '.github/lab/**'
+      - '.github/workflows/jarvis-lab.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jarvis-lab-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mac-audio:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm ci && npx playwright install chromium
+        working-directory: jarvis
+      - run: node .github/lab/mac-audio.mjs
+
+  window:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm ci --omit=dev
+        working-directory: jarvis
+      - run: node .github/lab/windows.mjs
+      - uses: actions/upload-artifact@v5
+        if: ${{ !cancelled() }}
+        with:
+          name: window
+          path: shots
