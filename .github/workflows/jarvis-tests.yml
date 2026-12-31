@@ -41,7 +41,9 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: npm ci
+      - run: npm run lint
       - run: npm test
+        if: ${{ !cancelled() }}
       - run: npx playwright install --with-deps chromium
         if: ${{ !cancelled() }}
       - run: npm run test:screen

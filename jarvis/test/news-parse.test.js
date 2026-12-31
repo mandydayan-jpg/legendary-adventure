@@ -17,7 +17,7 @@ test('RSS 2.0: כותרת, קישור, תאריך ותמונה נקראים בד
   assert.equal(item.title, 'רוה"מ: "נמשיך" - עדכון');
   assert.equal(item.link, 'https://example.co.il/a?x=1&y=2');
   assert.equal(item.summary, 'תיאור קצר');
-  assert.equal(item.image, 'https://img.example.co.il/1.jpg?w=1&h=2');
+  assert.deepEqual(item.images, ['https://img.example.co.il/1.jpg?w=1&h=2']);
   assert.equal(item.publishedAt, NOW - 3_600_000);
 });
 
@@ -118,6 +118,16 @@ test('לכל מקור כתובת ומזהה משלו, ושני אתרים שהפ
   assert.equal(outletOf('marketwatch'), 'marketwatch.com');
   assert.equal(outletOf('bbc-world'), 'bbc.com');
   assert.ok(SOURCES.every(({ url, lang, category }) => url.startsWith('https://') && ['he', 'en'].includes(lang) && (category === null || Object.hasOwn(CATEGORIES, category))));
+});
+
+test('תמונות: הגדולה קודם, ורק כתובות מאובטחות', () => {
+  const medium = 'https://ynet-pic1.yit.co.il/picserver6/crop_images/2026/12/31/a/a_0_0_850_479_0_medium.jpg';
+  const xml = rss([
+    rssItem({ title: 'א', link: 'https://a.co.il/1', extra: `<description><![CDATA[<img src='${medium}'>]]></description>` }),
+    rssItem({ title: 'ב', link: 'https://a.co.il/2', extra: '<image624X383>https://img.test/c.jpg</image624X383><image435X329>https://img.test/f.jpg</image435X329><description><![CDATA[<img src="https://img.test/a.jpg">]]></description>' }),
+    rssItem({ title: 'ג', link: 'https://a.co.il/3', extra: '<enclosure url="http://img.test/1.jpg" type="image/jpeg"/>' }),
+  ]);
+  assert.deepEqual(parseFeed(xml, { now: NOW }).map((item) => item.images), [[medium.replace('medium', 'large'), medium], ['https://img.test/c.jpg', 'https://img.test/f.jpg', 'https://img.test/a.jpg'], []]);
 });
 
 test('ניקוי טקסט וקישורים', () => {

@@ -29,12 +29,10 @@ export function externalLink(url, props, ...children) {
   return safe ? h('a', { ...props, href: url, target: '_blank', rel: 'noopener noreferrer' }, ...children) : h('span', props, ...children);
 }
 
-let toastTimer = 0;
 export function toast(message, { bad = false, action = null } = {}) {
   const box = $('toasts');
   const item = h('div', { class: `toast${bad ? ' bad' : ''}` }, h('p', null, message), action && h('button', { class: 'btn', type: 'button', onclick: () => { action.run(); item.remove(); } }, action.label));
   box.append(item);
   while (box.children.length > 3) box.firstElementChild.remove();
-  toastTimer += 1;
   setTimeout(() => item.remove(), action ? 30_000 : 7_000);
 }

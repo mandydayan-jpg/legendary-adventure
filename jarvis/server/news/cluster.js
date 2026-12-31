@@ -83,7 +83,7 @@ function mergeDuplicates(mentions) {
     if (mention.group) headline.groups.add(mention.group);
     if (mention.category) headline.votes.push({ feed: mention.feed, category: mention.category, specific: mention.specific });
     headline.prominence = Math.max(headline.prominence, mention.prominence);
-    headline.image ||= mention.image;
+    if (!headline.images.length) headline.images = mention.images;
     headline.summary ||= mention.summary;
     // קישור ישיר לאתר עדיף על קישור דרך Google News.
     if (!mention.viaAggregator && headline.viaAggregator) {
@@ -200,7 +200,7 @@ function categoryOf(event) {
   return category === 'business' && strength('tech') > 0 ? 'tech' : category;
 }
 
-function toStory(event, now) {
+function toStory(event, now, freshHours) {
   const [lead] = event;
   const outlets = new Map();
   for (const headline of event) {
@@ -208,14 +208,14 @@ function toStory(event, now) {
   }
   const times = event.map((headline) => headline.publishedAt).filter(Boolean);
   const latest = times.length ? Math.max(...times) : null;
-  const recency = latest ? 15 * Math.max(0, 1 - (now - latest) / (12 * 3_600_000)) : 0;
+  const recency = latest ? 15 * Math.max(0, 1 - (now - latest) / (freshHours * 3_600_000)) : 0;
   return {
     id: createHash('sha256').update(`${lead.outlet}|${lead.title}`).digest('hex').slice(0, 16),
     title: lead.title,
     link: lead.link,
     outletName: lead.outletName,
     summary: lead.summary,
-    image: event.find((headline) => headline.image)?.image ?? null,
+    images: event.find((headline) => headline.images.length)?.images ?? [],
     lang: lead.lang,
     category: categoryOf(event),
     outlets: [...outlets.values()],
@@ -224,12 +224,15 @@ function toStory(event, now) {
   };
 }
 
-/** @returns סיפורים ממוינים מהגדול לקטן. */
-export function buildStories(mentions, { now = Date.now(), maxAgeHours = 36 } = {}) {
+/**
+ * @param freshHours אחרי כמה שעות סיפור כבר לא מקבל עדיפות על היותו חדש
+ * @returns סיפורים ממוינים מהגדול לקטן.
+ */
+export function buildStories(mentions, { now = Date.now(), maxAgeHours = 36, freshHours = 12 } = {}) {
   const oldest = now - maxAgeHours * 3_600_000;
   const fresh = mentions.filter(({ publishedAt, groupPublishedAt }) => (publishedAt ?? groupPublishedAt ?? now) >= oldest);
   const byLanguage = groupBy(fresh, (mention) => mention.lang);
-  const stories = [...byLanguage.values()].flatMap((group) => groupByEvent(mergeDuplicates(group)).map((event) => toStory(event, now)));
+  const stories = [...byLanguage.values()].flatMap((group) => groupByEvent(mergeDuplicates(group)).map((event) => toStory(event, now, freshHours)));
   return stories.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
 }
 

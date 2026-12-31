@@ -20,7 +20,8 @@ export class Narrator {
   #settings;
   #run = 0;
   #release = null;
-  #current = null; // בלי הפניה חיה, כרום מוחק את ההקראה באמצע
+  // eslint-disable-next-line no-unused-private-class-members -- בלי הפניה חיה, כרום מוחק את ההקראה באמצע
+  #current = null;
   speaking = false;
 
   constructor(settings) {

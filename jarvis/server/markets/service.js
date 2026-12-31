@@ -1,7 +1,7 @@
 import { UserError, describeError } from '../errors.js';
 import { USER_AGENT, readLimited } from '../http.js';
 import { runLimited } from '../parallel.js';
-import { OVERVIEW, kindOf } from './names.js';
+import { OVERVIEW, findInstrument, kindOf } from './names.js';
 
 const HOSTS = ['https://query1.finance.yahoo.com', 'https://query2.finance.yahoo.com'];
 const TIMEOUT_MS = 10_000;
@@ -29,6 +29,11 @@ function thin(points) {
   return Array.from({ length: MAX_POINTS }, (_, i) => points[Math.round(i * step)]);
 }
 
+function pointsOf(result) {
+  const closes = result.indicators?.quote?.[0]?.close ?? [];
+  return (result.timestamp ?? []).map((time, i) => ({ time: time * 1000, price: positive(closes[i]) })).filter((point) => point.price !== null);
+}
+
 /** מפרש תשובה של Yahoo Finance. מחיר חסר או לא הגיוני הוא שגיאה, לא אפס. */
 export function parseChart(json, symbol, { now = Date.now() } = {}) {
   const failure = json?.chart?.error;
@@ -41,12 +46,10 @@ export function parseChart(json, symbol, { now = Date.now() } = {}) {
 
   const previousClose = positive(meta.chartPreviousClose) ?? positive(meta.previousClose);
   const change = previousClose === null ? null : price - previousClose;
-  const closes = result.indicators?.quote?.[0]?.close ?? [];
-  const points = (result.timestamp ?? [])
-    .map((time, i) => ({ time: time * 1000, price: positive(closes[i]) }))
-    .filter((point) => point.price !== null);
   const session = meta.currentTradingPeriod?.regular;
   const isOpen = positive(session?.start) && positive(session?.end) ? now >= session.start * 1000 && now < session.end * 1000 : null;
+  // מטבעות וקריפטו נסחרים כל היממה, ואין להם שעת סגירה.
+  const closes = isOpen && session.end - session.start < 20 * 3600;
 
   return {
     symbol,
@@ -59,16 +62,25 @@ export function parseChart(json, symbol, { now = Date.now() } = {}) {
     decimals: Number.isInteger(meta.priceHint) ? Math.min(Math.max(meta.priceHint, 0), 4) : 2,
     marketTime: seconds * 1000,
     isOpen,
-    points: thin(points),
+    points: thin(pointsOf(result)),
+    dayEnd: closes ? session.end * 1000 : null,
     provider: 'Yahoo Finance',
   };
 }
 
-export async function fetchQuote(symbol, { fetchImpl = fetch, now = Date.now() } = {}) {
+/** רק הנקודות מהיום שהמחיר שייך אליו, לפי השעון של הבורסה. */
+function parseDay(json, marketTime) {
+  const result = json?.chart?.result?.[0];
+  if (!result) return [];
+  const day = (time) => Math.floor((time / 1000 + (result.meta?.gmtoffset ?? 0)) / 86_400);
+  return thin(pointsOf(result).filter((point) => day(point.time) === day(marketTime)));
+}
+
+async function ask(symbol, period, parse, fetchImpl) {
   let lastError;
   for (const host of HOSTS) {
     try {
-      const response = await fetchImpl(`${host}/v8/finance/chart/${encodeURIComponent(symbol)}?range=1d&interval=5m&includePrePost=false`, {
+      const response = await fetchImpl(`${host}/v8/finance/chart/${encodeURIComponent(symbol)}?${period}&includePrePost=false`, {
         headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
@@ -80,13 +92,27 @@ export async function fetchQuote(symbol, { fetchImpl = fetch, now = Date.now() }
       } catch {
         throw new Error('ספק הנתונים החזיר תשובה לא תקינה');
       }
-      return parseChart(json, symbol, { now });
+      return parse(json);
     } catch (error) {
       if (error instanceof UserError) throw error; // סימול שלא קיים לא יימצא גם בשרת השני
       lastError = error;
     }
   }
   throw lastError;
+}
+
+export async function fetchQuote(symbol, { fetchImpl = fetch, now = Date.now() } = {}) {
+  let ranges = [];
+  const quote = await ask(symbol, 'range=1d&interval=5m', (json) => {
+    ranges = json?.chart?.result?.[0]?.meta?.validRanges ?? [];
+    return parseChart(json, symbol, { now });
+  }, fetchImpl);
+  // בפתיחת המסחר עוד אין נקודות להיום, והמחיר הוא עדיין של יום המסחר הקודם. הגרף הוא של אותו יום.
+  if (!quote.points.length && ranges.includes('5d')) {
+    quote.dayEnd = null;
+    quote.points = await ask(symbol, 'range=5d&interval=15m', (json) => parseDay(json, quote.marketTime), fetchImpl).catch(() => []);
+  }
+  return quote;
 }
 
 export function isUnusual(quote, kind) {
@@ -164,10 +190,11 @@ export class MarketsService {
     return quote;
   }
 
-  /** מניה נכנסת לרשימה רק אחרי שהסימול נבדק מול ספק הנתונים. */
-  async addToWatchlist(rawSymbol, rawName = '') {
-    const symbol = normalizeSymbol(rawSymbol);
-    const name = String(rawName ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  /** מניה נכנסת לרשימה לפי סימול או שם מוכר, ורק אחרי שהסימול נבדק מול ספק הנתונים. */
+  async addToWatchlist(wanted, rawName = '') {
+    const known = rawName ? null : findInstrument(wanted);
+    const symbol = normalizeSymbol(known?.symbol ?? wanted);
+    const name = String(known?.name ?? rawName ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
     if (this.#settings.get().watchlist.some((entry) => entry.symbol === symbol)) throw new UserError(`${symbol} כבר ברשימה`);
     if (this.#settings.get().watchlist.length >= MAX_WATCHLIST) throw new UserError(`אפשר לעקוב אחרי עד ${MAX_WATCHLIST} מניות`);
     const quote = await this.lookup(symbol);

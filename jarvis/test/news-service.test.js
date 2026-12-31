@@ -11,7 +11,7 @@ const mention = (outlet, title, extra = {}) => ({
   title,
   link: `https://${outlet}.co.il/${(counter += 1)}`,
   summary: '',
-  image: null,
+  images: [],
   publishedAt: NOW - 3_600_000,
   category: 'israel',
   specific: false,
@@ -230,6 +230,36 @@ test('כשאין אינטרנט נשארת התמונה הקודמת עם השע
   assert.equal(snapshot.top.length, 1);
 });
 
+test('עומס רגעי באתר: עוד ניסיון אחד, ואם גם הוא נכשל נשארות הכתבות מהבדיקה הקודמת', async () => {
+  let clock = NOW;
+  let failures = 1;
+  const calls = [];
+  const fetchImpl = async (url) => {
+    calls.push(url);
+    if (url.includes('google') && failures > 0) {
+      failures -= 1;
+      return new Response('', { status: 429 });
+    }
+    return new Response(url.includes('google') ? bigStoryFeed() : rss([]));
+  };
+  const news = new NewsService({ settings: settingsWith(), fetchImpl, now: () => clock, sources: [source('google', 'google'), source('ynet')] });
+  const state = () => news.getSources().map(({ status, shownFrom }) => [status, shownFrom]);
+
+  assert.deepEqual([(await news.refresh()).top.length, calls.length], [1, 3]);
+  assert.deepEqual(state(), [['ok', null], ['empty', null]]);
+
+  failures = Infinity;
+  clock += 2 * 3_600_000;
+  const kept = await news.refresh();
+  assert.deepEqual([kept.top.length, kept.sourcesOk, kept.updatedAt], [1, 1, clock]);
+  assert.deepEqual(state(), [['error', NOW], ['empty', null]]);
+  assert.equal(calls.length, 6);
+
+  clock += 2 * 3_600_000;
+  assert.equal((await news.refresh()).top.length, 0);
+  assert.deepEqual(state(), [['error', null], ['empty', null]]);
+});
+
 test('מקור כבוי ומקורות באנגלית לא נקראים אלא אם הופעלו', async () => {
   const sources = [source('one'), source('two'), source('eng', 'rss', { lang: 'en' })];
   const fetchImpl = fakeFetch({});
@@ -283,7 +313,7 @@ test('לכל אתר פנייה אחת בכל רגע, ואתר שלא הגיב ל
   assert.deepEqual(news.getSources().filter((entry) => entry.status === 'error').map((entry) => [entry.id, entry.error]), [['slow.example/1', 'לא התקבלה תשובה בזמן'], ['slow.example/2', 'לא התקבלה תשובה בזמן']]);
 });
 
-test('חיפוש נושא: כותרות מהחדשה לישנה, בלי עמודי אינדקס, ואם אין כותרת מתאימה זה נאמר', async () => {
+test('חיפוש נושא: הסיפורים הגדולים קודם, בלי עמודי אינדקס, ואם אין כותרת מתאימה זה נאמר', async () => {
   const at = (hours) => new Date(NOW - hours * 3_600_000).toUTCString();
   const article = (title, hours, outlet = 'גלובס', outletUrl = 'https://www.globes.co.il') => googleItem({ title, outlet, outletUrl, link: `https://news.google.com/${hours}`, date: at(hours) });
   const fetchImpl = fakeFetch({
@@ -292,18 +322,24 @@ test('חיפוש נושא: כותרות מהחדשה לישנה, בלי עמוד
       article('אורן אנרגיה - כל הכתבות והמידע הקשורים לאורן אנרגיה - עמוד 12', 1),
       article('אורן אנרגיה מגייסת עובדים', 2, 'Vietnam.vn', 'https://vietnam.vn'),
       article('אורן אנרגיה תקים תחנה סולארית', 3),
+      article('מנכ"ל אורן אנרגיה התפטר במפתיע', 30, 'ynet', 'https://www.ynet.co.il'),
+      article('התפטר במפתיע: מנכ"ל אורן אנרגיה עוזב', 28, 'וואלה', 'https://www.walla.co.il'),
     ]),
+    [searchUrl('intitle:רכבת')]: rss(Array.from({ length: 20 }, (_, i) => article(`רכבת ${String.fromCharCode(0x5d0 + i).repeat(4)}`, i + 1))),
     [searchUrl('intitle:נמל intitle:קורליה')]: rss([]),
     [searchUrl('נמל קורליה')]: rss([article('הסכם הסחר נחתם', 8), article('אוניות ממתינות בים', 2)]),
   });
   const news = new NewsService({ settings: settingsWith(), fetchImpl, now: () => NOW });
   const found = await news.search('אורן אנרגיה');
-  assert.equal(found.inTitle, true);
-  assert.deepEqual(found.items.map((item) => item.title), ['אורן אנרגיה תקים תחנה סולארית', 'אורן אנרגיה פרסמה דוחות']);
-  assert.deepEqual(found.items[0], { title: 'אורן אנרגיה תקים תחנה סולארית', link: 'https://news.google.com/3', outletName: 'גלובס', publishedAt: NOW - 3 * 3_600_000 });
+  assert.deepEqual([found.inTitle, found.total, found.hidden], [true, 4, 0]);
+  assert.deepEqual(found.items.map((item) => [item.title, item.outlets.length]), [['מנכ"ל אורן אנרגיה התפטר במפתיע', 2], ['אורן אנרגיה תקים תחנה סולארית', 1], ['אורן אנרגיה פרסמה דוחות', 1]]);
+  assert.deepEqual(found.items[1], { title: 'אורן אנרגיה תקים תחנה סולארית', link: 'https://news.google.com/3', outlets: [{ name: 'גלובס' }], latestPublishedAt: NOW - 3 * 3_600_000 });
+  const many = await news.search('רכבת');
+  assert.deepEqual([many.total, many.items.length, many.hidden], [20, 12, 8]);
+  assert.equal(many.items[0].latestPublishedAt, NOW - 3_600_000);
   const closest = await news.search('נמל קורליה');
   assert.equal(closest.inTitle, false);
-  assert.deepEqual(closest.items.map((item) => item.title), ['הסכם הסחר נחתם', 'אוניות ממתינות בים']);
+  assert.deepEqual(closest.items.map((item) => [item.title, item.outlets[0].name]), [['הסכם הסחר נחתם', 'גלובס'], ['אוניות ממתינות בים', 'גלובס']]);
 });
 
 test('קיצור טקסט לא חותך מילה באמצע ומסומן בשלוש נקודות', () => {

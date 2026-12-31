@@ -62,6 +62,9 @@ export function outlets(list, shown = 2) {
   return list.length > shown ? `${names} ועוד ${list.length - shown}` : names;
 }
 
+/** "ynet, מאקו ועוד 5 · לפני שעה". כשאין מקום בשורה אחת, הזמן יורד לשורה הבאה בשלמותו. */
+export const reported = (story) => `${outlets(story.outlets)} ${`· ${ago(story.latestPublishedAt)}`.replaceAll(' ', '\u00a0')}`;
+
 export const STATES = {
   done: 'בוצע', handed_off: 'ממתין לשליחה ב-WhatsApp', failed: 'נכשל', cancelled: 'בוטל', expired: 'פג הזמן',
   awaiting_first: 'ממתין לאישור', awaiting_second: 'ממתין לאישור שני', executing: 'מתבצע', editing: 'בעריכה',

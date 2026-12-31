@@ -72,9 +72,11 @@ test('רשימת מעקב דרך פקודה, ושם לא מוכר לא מנוח�
 });
 
 test('חדשות על נושא, ופתיחת כתבה לפי מספר', async (t) => {
-  const article = (title, link) => googleItem({ title, outlet: 'גלובס', outletUrl: 'https://www.globes.co.il', link: `https://news.google.com/${link}` });
+  const article = (title, link, outlet = 'גלובס', outletUrl = 'https://www.globes.co.il', hours = 1) => googleItem({ title, outlet, outletUrl, link: `https://news.google.com/${link}`, date: new Date(NOW - hours * 3_600_000).toUTCString() });
   const app = setup(t, {
     routes: {
+      [searchUrl('intitle:רכבת')]: rss([article('שביתה הוכרזה בתחנות הרכבת', 'r1', undefined, undefined, 5), article('קו רכבת חדש ייפתח בצפון', 'r2', 'ynet', 'https://www.ynet.co.il', 2)]),
+      [searchUrl('intitle:נמל')]: rss([article('הנמל החדש באשדות נחנך', 'n1'), article('נחנך הנמל החדש באשדות', 'n2', 'ynet', 'https://www.ynet.co.il')]),
       [searchUrl('intitle:בנק intitle:ישראל')]: rss([article('בנק ישראל הוריד את הריבית', 'x')]),
       [searchUrl('intitle:גשר intitle:השקמים')]: rss([]),
       [searchUrl('גשר השקמים')]: rss([article('עבודות הכביש בדרום הסתיימו', 'y')]),
@@ -85,6 +87,8 @@ test('חדשות על נושא, ופתיחת כתבה לפי מספר', async (t
   const answer = await app.assistant.handle('חדשות על בנק ישראל');
   assert.equal(answer.segments[0].text, 'נמצאה כתבה אחת על "בנק ישראל", מ-גלובס: בנק ישראל הוריד את הריבית');
   assert.equal(answer.topic.items.length, 1);
+  assert.equal(await app.textOf('מה חדש על נמל'), 'נמצאו 2 כתבות על "נמל". הסיפור הגדול: הנמל החדש באשדות נחנך. לפי גלובס ו-ynet.');
+  assert.equal(await app.textOf('מה חדש על רכבת'), 'נמצאו 2 כתבות על "רכבת". הסיפור החדש ביותר, מ-ynet: קו רכבת חדש ייפתח בצפון');
   const closest = await app.assistant.handle('חדשות על גשר השקמים');
   assert.match(closest.segments[0].text, /אין כותרת עם "גשר השקמים"\. אלה הכתבות הקרובות ביותר/);
   assert.deepEqual([closest.topic.inTitle, closest.topic.items.length], [false, 1]);

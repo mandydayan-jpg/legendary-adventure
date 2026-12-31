@@ -10,6 +10,8 @@ const parser = new XMLParser({
   trimValues: true,
 });
 
+const MAX_IMAGES = 3;
+
 const asArray = (value) => (value === undefined || value === null ? [] : Array.isArray(value) ? value : [value]);
 
 function textOf(node) {
@@ -52,8 +54,9 @@ export function parseDate(value, now = Date.now()) {
   return time;
 }
 
-function findImage(entry, html) {
-  const candidates = [];
+/** כתובות של תמונת הכתבה, מהגדולה לקטנה. הדפדפן עובר לבאה כשתמונה לא נטענת או קטנה מדי. */
+function findImages(entry, html) {
+  const candidates = [textOf(entry.image624X383), textOf(entry.image435X329)]; // כך mako מסמן גדלים של אותה תמונה
   const media = [...asArray(entry['media:content']), ...asArray(entry['media:group']).flatMap((group) => asArray(group?.['media:content']))];
   for (const item of media) {
     const isImage = item?.['@_medium'] === 'image' || /^image\//.test(item?.['@_type'] || '') || (!item?.['@_type'] && !item?.['@_medium']);
@@ -64,12 +67,12 @@ function findImage(entry, html) {
     if (/^image\//.test(item?.['@_type'] || '')) candidates.push(item?.['@_url']);
   }
   candidates.push(/<img\b[^>]*?\bsrc\s*=\s*["']([^"']+)["']/i.exec(html)?.[1]);
-  for (const candidate of candidates) {
-    const url = safeHttpUrl(candidate && decodeHTML(candidate), { httpsOnly: true });
-    if (url) return url;
-  }
-  return null;
+  const urls = candidates.map((candidate) => safeHttpUrl(candidate && decodeHTML(candidate), { httpsOnly: true })).filter(Boolean);
+  return [...new Set(urls.flatMap(largerFirst))].slice(0, MAX_IMAGES);
 }
+
+/** הפיד של ynet מקשר לגרסה בינונית של התמונה. באותו שרת יש גם גרסה גדולה. */
+const largerFirst = (url) => (/^https:\/\/ynet-pic\d*\.yit\.co\.il\/.+_medium\.\w+$/.test(url) ? [url.replace(/_medium\.(\w+)$/, '_large.$1'), url] : [url]);
 
 function linkOf(entry) {
   for (const link of asArray(entry.link)) {
@@ -107,7 +110,7 @@ export function parseFeed(xml, { now = Date.now() } = {}) {
       html,
       summary: cleanText(html),
       publishedAt: parseDate(entry.pubDate ?? entry['dc:date'] ?? entry.published ?? entry.updated, now),
-      image: findImage(entry, `${html} ${textOf(entry['content:encoded'])}`),
+      images: findImages(entry, `${html} ${textOf(entry['content:encoded'])}`),
       source: {
         name: cleanText(textOf(entry.source)),
         url: safeHttpUrl(asArray(entry.source)[0]?.['@_url']),

@@ -19,16 +19,17 @@ const hideTooltip = () => {
 
 /**
  * קו המחיר של יום המסחר. הקו המקווקו הוא הסגירה הקודמת.
- * הציר האופקי לפי זמן אמיתי, כך שהפסקה במסחר נראית כהפסקה.
+ * הציר האופקי הוא יום המסחר לפי זמן אמיתי: עד הסגירה הקו נגמר בשעה הנוכחית, והפסקה נראית כהפסקה.
  */
 export function sparkline(quote, kind) {
-  const { points, previousClose } = quote;
+  const { points, previousClose, dayEnd } = quote;
   if (points.length < 2) return h('span', { class: 'no-chart' }, 'אין גרף');
   const values = points.map((point) => point.price);
   const low = Math.min(...values, previousClose ?? Infinity);
   const high = Math.max(...values, previousClose ?? -Infinity);
   const from = points[0].time;
-  const span = points.at(-1).time - from || 1;
+  const last = points.at(-1).time;
+  const span = Math.max(last, dayEnd ?? 0) - from || 1;
   const x = (at) => ((at - from) / span) * WIDTH;
   const y = (value) => (high === low ? HEIGHT / 2 : HEIGHT - PAD - ((value - low) / (high - low)) * (HEIGHT - PAD * 2));
   const line = points.map((point, i) => `${i ? 'L' : 'M'}${x(point.time).toFixed(2)} ${y(point.price).toFixed(2)}`).join('');
@@ -37,7 +38,7 @@ export function sparkline(quote, kind) {
   const chart = svg(
     'svg',
     { class: 'spark', viewBox: `0 0 ${WIDTH} ${HEIGHT}`, preserveAspectRatio: 'none', 'aria-hidden': 'true' },
-    svg('path', { class: 'area', d: `${line}L${WIDTH} ${HEIGHT}L0 ${HEIGHT}Z` }),
+    svg('path', { class: 'area', d: `${line}L${x(last).toFixed(2)} ${HEIGHT}L0 ${HEIGHT}Z` }),
     ...(previousClose ? [svg('line', { class: 'base', x1: 0, x2: WIDTH, y1: y(previousClose), y2: y(previousClose) })] : []),
     svg('path', { class: 'line', d: line }),
     cursor,

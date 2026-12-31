@@ -136,6 +136,7 @@ body:not([data-stage='active']) { height: 100dvh; overflow: hidden; }
 .hero + .stories { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
 .story { padding-inline-start: 10px; border-inline-start: 2px solid transparent; transition: border-color .2s; }
 .story h3 { font-weight: 500; line-height: 1.35; }
+.story h3, .hero h3, .hero .summary { text-align: right; } /* גם כותרת באנגלית נשארת בקו של הרשימה */
 .is-focus .story.is-focus, .is-focus .hero.is-focus h3 { border-color: var(--accent); }
 .is-focus .story.is-focus h3, .is-focus .hero.is-focus h3 { color: #9beefc; }
 .category .stories { gap: 9px; }

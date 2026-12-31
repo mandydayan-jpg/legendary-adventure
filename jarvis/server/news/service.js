@@ -9,8 +9,10 @@ import { CATEGORIES, SOURCES, searchSource } from './sources.js';
 const FETCH_TIMEOUT_MS = 12_000;
 const MAX_FEED_BYTES = 8_000_000;
 const PARALLEL = 8;
+const KEEP_ANSWER_MS = 3 * 3_600_000;
 const STORIES_PER_CATEGORY = 4;
 const TOP_STORIES = 5;
+const TOPIC_STORIES = 12;
 const SUMMARY_LENGTH = 220;
 const RANKED_ITEMS = 40; // מהמקום הזה והלאה, המיקום ב-Google News כבר לא מעיד על חשיבות
 const INDEX_PAGE = /כל הכתבות והמידע הקשורים| - עמוד \d+$/; // עמוד שמרכז כתבות ישנות, ולא כתבה
@@ -20,7 +22,7 @@ export async function fetchFeed(source, { fetchImpl = fetch, now = Date.now() } 
     headers: { 'User-Agent': USER_AGENT, Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.5' },
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   });
-  if (!response.ok) throw new Error(`האתר החזיר שגיאה ${response.status}`);
+  if (!response.ok) throw Object.assign(new Error(`האתר החזיר שגיאה ${response.status}`), { busy: response.status === 429 || response.status >= 500 });
   const bytes = await readLimited(response, MAX_FEED_BYTES);
   return parseFeed(decodeBody(bytes, response.headers.get('content-type') || ''), { now });
 }
@@ -42,7 +44,7 @@ function toMentions(source, items) {
       lang: source.lang,
       category: source.category,
       specific: source.specific,
-      image: item.image,
+      images: item.images,
       prominence: 0,
     };
     if (source.kind !== 'google') {
@@ -114,7 +116,8 @@ export class NewsService {
   #onUpdate;
   #running = null;
   #health = new Map();
-  #snapshot = { updatedAt: null, top: [], categories: {}, scanned: 0 };
+  #answers = new Map();
+  #snapshot = { updatedAt: null, top: [], categories: {} };
 
   constructor({ settings, fetchImpl = fetch, sources = SOURCES, now = Date.now, onUpdate = () => {} }) {
     this.#settings = settings;
@@ -135,7 +138,16 @@ export class NewsService {
 
   getSources() {
     const enabled = new Set(this.#enabledSources().map((source) => source.id));
-    return this.#sources.map(({ id, name, lang, category }) => ({ id, name, lang, category, enabled: enabled.has(id), ...(this.#health.get(id) || { status: 'unknown' }) }));
+    return this.#sources.map(({ id, name, lang, category }) => {
+      const health = this.#health.get(id) ?? { status: 'unknown' };
+      return { id, name, lang, category, enabled: enabled.has(id), ...health, shownFrom: health.status === 'error' ? (this.#answerOf(id)?.at ?? null) : null };
+    });
+  }
+
+  /** התשובה האחרונה של המקור, כל עוד היא לא ישנה מדי. */
+  #answerOf(id) {
+    const answer = this.#answers.get(id);
+    return answer && this.#now() - answer.at <= KEEP_ANSWER_MS ? answer : null;
   }
 
   /** רענון אחד בכל רגע נתון. קריאות מקבילות מחכות לאותו רענון. */
@@ -146,10 +158,9 @@ export class NewsService {
     return this.#running;
   }
 
-  async #refresh() {
-    const mentions = [];
-    let succeeded = 0;
-    const sources = this.#enabledSources();
+  /** @returns המקורות שדיווחו על עומס רגעי. */
+  async #read(sources) {
+    const busy = [];
     // לכל אתר פנייה אחת בכל רגע. כמה פניות יחד גורמות ל-Google News לחסום חלק מהן.
     await runLimited(byHost(sources), PARALLEL, async (sameHost) => {
       let unreachable = null;
@@ -158,46 +169,56 @@ export class NewsService {
         try {
           if (unreachable) throw unreachable; // אתר שלא הגיב לא יגיב גם לפנייה הבאה, ואין טעם לחכות שוב
           const items = await fetchFeed(source, { fetchImpl: this.#fetchImpl, now: checkedAt });
-          mentions.push(...toMentions(source, items));
-          succeeded += 1;
+          this.#answers.set(source.id, { mentions: toMentions(source, items), at: checkedAt });
           this.#health.set(source.id, { status: items.length ? 'ok' : 'empty', items: items.length, checkedAt });
         } catch (error) {
           if (error.name === 'TimeoutError') unreachable = error;
+          if (error.busy) busy.push(source);
           this.#health.set(source.id, { status: 'error', error: describeError(error), checkedAt });
         }
       }
     });
+    return busy;
+  }
+
+  async #refresh() {
+    const sources = this.#enabledSources();
+    const busy = await this.#read(sources);
+    if (busy.length) await this.#read(busy); // עומס רגעי חולף לרוב תוך שניות, ובינתיים כל השאר כבר ענו
+    const answered = sources.filter(({ id }) => this.#health.get(id).status !== 'error').length;
     // אם אף מקור לא ענה, נשארת התמונה האחרונה עם השעה המקורית שלה.
-    if (succeeded > 0) {
+    if (answered > 0) {
       const now = this.#now();
+      // מקור שלא ענה הפעם משתתף עם התשובה האחרונה שלו, כדי שתקלה רגעית לא תעלים סיפורים מהמסך.
+      const mentions = sources.flatMap(({ id }) => this.#answerOf(id)?.mentions ?? []);
       const stories = buildStories(assignOutlets(mentions), { now });
-      this.#snapshot = {
-        updatedAt: now,
-        scanned: mentions.length,
-        ...selectBigStories(stories, this.#settings.get().news.minOutlets),
-      };
+      this.#snapshot = { updatedAt: now, ...selectBigStories(stories, this.#settings.get().news.minOutlets) };
     }
-    this.#snapshot.sourcesOk = succeeded;
+    this.#snapshot.sourcesOk = answered;
     this.#snapshot.sourcesTotal = sources.length;
     this.#onUpdate(this.getSnapshot());
     return this.getSnapshot();
   }
 
   /**
-   * כתבות מהיומיים האחרונים על נושא אחד, בלי סינון הגודל.
-   * inTitle: הנושא מופיע בכותרות, והן מסודרות מהחדשה לישנה.
-   * אם אין אף כותרת כזאת, מוחזרות הכתבות הקרובות ביותר לפי Google News, בסדר שלו.
+   * סיפורים מהיומיים האחרונים על נושא אחד. קודם אלה שיותר אתרים כתבו עליהם, עם עדיפות קטנה לחדשים.
+   * כשאתר אחד בלבד כתב על כל סיפור, הסדר הוא מהחדש לישן.
+   * inTitle: הנושא מופיע בכותרות. אם אין אף כותרת כזאת, מוחזרות הכתבות הקרובות ביותר לפי Google News, בסדר שלו.
+   * total: כמה כתבות נמצאו. hidden: כמה סיפורים קטנים לא נכללו ברשימה.
    */
   async search(query) {
-    const inTitle = await this.#articles(searchSource(query, { inTitle: true }));
-    if (inTitle.length) return { inTitle: true, items: inTitle.sort((a, b) => (b.publishedAt ?? 0) - (a.publishedAt ?? 0)) };
-    return { inTitle: false, items: await this.#articles(searchSource(query, { inTitle: false })) };
+    const named = await this.#articles(searchSource(query, { inTitle: true }));
+    const inTitle = named.length > 0;
+    const articles = inTitle ? named : await this.#articles(searchSource(query, { inTitle: false }));
+    const stories = inTitle
+      ? buildStories(articles, { now: this.#now(), maxAgeHours: 72, freshHours: 72 })
+      : articles.map((article) => ({ ...article, outlets: [{ name: article.outletName }], latestPublishedAt: article.publishedAt }));
+    const items = stories.slice(0, TOPIC_STORIES).map(({ title, link, outlets, latestPublishedAt }) => ({ title, link, outlets: outlets.map(({ name }) => ({ name })), latestPublishedAt }));
+    return { inTitle, total: articles.length, hidden: stories.length - items.length, items };
   }
 
   async #articles(source) {
     const items = await fetchFeed(source, { fetchImpl: this.#fetchImpl, now: this.#now() });
-    return assignOutlets(toMentions(source, items))
-      .filter(({ title }) => !INDEX_PAGE.test(title))
-      .map(({ title, link, outletName, publishedAt }) => ({ title, link, outletName, publishedAt }));
+    return assignOutlets(toMentions(source, items)).filter(({ title }) => !INDEX_PAGE.test(title));
   }
 }

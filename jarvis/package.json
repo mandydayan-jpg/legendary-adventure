@@ -11,6 +11,7 @@
   "scripts": {
     "start": "node server/index.js --open",
     "server": "node server/index.js",
+    "lint": "eslint",
     "test": "node --test test/*.test.js",
     "test:screen": "node --test test/screen/*.test.js"
   },
@@ -24,6 +25,9 @@
     "trash": "^10.1.1"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
     "playwright": "1.63.0",
     "smtp-server": "^3.23.5"
   }

@@ -39,8 +39,8 @@ const DISPLAY_NAMES = {
   'calcalist.co.il': 'כלכליסט',
   'geektime.co.il': 'גיקטיים',
   'bbc.com': 'BBC',
-  'nytimes.com': 'The New York Times',
-  'wsj.com': 'The Wall Street Journal',
+  'nytimes.com': 'New York Times',
+  'wsj.com': 'Wall Street Journal',
   'marketwatch.com': 'MarketWatch',
   'abcnews.com': 'ABC News',
 };

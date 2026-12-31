@@ -1,7 +1,7 @@
 import { change } from './panels.js';
 import { sparkline } from './charts.js';
 import { $, externalLink, h } from './dom.js';
-import { ago, bytes, moment, price, tidy } from './format.js';
+import { bytes, moment, price, reported, tidy } from './format.js';
 
 /** חלון תוצאה: כתבות על נושא, קבצים שנמצאו, מחיר, או פלט של פקודה. */
 export function createSpotlight({ propose }) {
@@ -16,8 +16,15 @@ export function createSpotlight({ propose }) {
   }
 
   const topicTitle = ({ query, inTitle }) => (inTitle ? `חדשות על ${query}` : `כתבות קרובות לנושא ${query}`);
-  const articles = ({ items }) =>
-    h('ul', { class: 'stories' }, items.map((item) => h('li', { class: 'story' }, h('h3', { dir: 'auto' }, externalLink(item.link, null, item.title)), h('p', { class: 'meta' }, `${item.outletName} · ${ago(item.publishedAt)}`))));
+  const articles = ({ items, hidden }) => [
+    h('ul', { class: 'stories' }, items.map((item) => h(
+      'li',
+      { class: 'story' },
+      h('h3', { dir: 'auto' }, externalLink(item.link, null, item.title)),
+      h('p', { class: 'meta', title: item.outlets.map((outlet) => outlet.name).join(', ') }, reported(item)),
+    ))),
+    hidden > 0 && h('p', { class: 'notice' }, hidden === 1 ? 'סיפור קטן אחד לא מוצג.' : `${hidden} סיפורים קטנים לא מוצגים.`),
+  ];
 
   const fileList = ({ items, complete }) => {
     const act = (label, action, params) => h('button', { class: 'btn', type: 'button', onclick: () => propose(action, params) }, label);

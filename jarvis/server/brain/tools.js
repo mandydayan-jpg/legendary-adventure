@@ -97,7 +97,7 @@ export function createTools({ settings, contacts, news, markets, engine, platfor
     },
     {
       name: 'search_news',
-      description: 'Headlines from the last two days about one topic, company or person, newest first. Use it when the question is about something specific.',
+      description: 'News stories from the last two days about one topic, company or person. The first ones are the biggest: more outlets report them. Use it when the question is about something specific.',
       input: { query: text('A few words in the language in which the topic is usually reported, mostly Hebrew.') },
       progress: ({ query }) => `מחפש חדשות על "${query}"…`,
       async run({ query }, turn) {
@@ -107,11 +107,11 @@ export function createTools({ settings, contacts, news, markets, engine, platfor
         } catch (error) {
           throw new UserError(`אי אפשר לחפש חדשות כרגע: ${describeError(error)}`);
         }
-        const { inTitle } = found;
-        const items = found.items.slice(0, 12);
-        if (items.length) turn.shown.topics.push({ query, items, inTitle });
+        const { items, inTitle } = found;
+        if (!items.length) return { stories: [], note: 'No article from the last two days was found.' };
+        turn.shown.topics.push({ query, ...found });
         const note = inTitle ? undefined : 'No headline names this topic. These are the closest matches of Google News and may be about something else.';
-        return { note, articles: items.map((item) => ({ article_id: turn.remember({ url: item.link, title: item.title }), title: item.title, outlet: item.outletName, published: stamp(item.publishedAt) })) };
+        return { note, stories: items.map((story) => describeStory(story, turn)) };
       },
     },
     {

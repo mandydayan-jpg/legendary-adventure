@@ -9,9 +9,9 @@ import { findInstrument } from '../markets/names.js';
  */
 
 const CATEGORY_WORDS = {
-  israel: 'ישראל|הארץ|בארץ|בישראל|מהארץ|מישראל',
-  world: 'העולם|עולם|בעולם|מהעולם|חוץ|חו"ל|בחו"ל',
-  business: 'כלכלה|הכלכלה|בכלכלה|כלכליות|עסקים|בעסקים|השקעות|בהשקעות|שוק ההון|בשוק ההון',
+  israel: 'ישראל|הארץ|בארץ|בישראל|מהארץ|מישראל|מקומיות',
+  world: 'העולם|עולם|בעולם|מהעולם|חוץ|חו"ל|בחו"ל|בינלאומיות',
+  business: 'כלכלה|הכלכלה|בכלכלה|כלכליות|עסקים|העסקים|בעסקים|השקעות|בהשקעות|שוק ההון|בשוק ההון',
   tech: 'טכנולוגיה|בטכנולוגיה|הטכנולוגיה|הייטק|בהייטק|היי טק',
   science: 'מדע|במדע|בריאות|בבריאות|הבריאות|המדע|רפואה|ברפואה',
   sport: 'ספורט|בספורט|הספורט',
@@ -28,6 +28,13 @@ const EMAIL = '(?:הודעת\\s+)?(?:מייל|אימייל|דוא"ל|דואל|em
 const WHATSAPP = '(?:הודעת\\s+|הודעה\\s+ב-?)?(?:וואטסאפ|ווטסאפ|ווצאפ|וואצאפ|whatsapp)|הודעה';
 const COMPUTER = '(?:ה?מחשב)';
 const HANDS = '(?:ה?ידיים|ה?שליטה (?:בידיים|עם הידיים)|ה?מצלמה)';
+const NAME = "ג[׳'’]?א?רוויס|jarvis";
+const TODAY = '(?: היום| עכשיו| כרגע| הבוקר| הערב)?';
+const WHATS_NEW = `(?:מה|יש(?: משהו)?) (?:חדש|קורה|קרה|היה)${TODAY}`;
+const UPDATE_ME = '(?:עדכן|עדכני|תעדכן|תעדכני) אותי';
+const MARKETS = '(?:ה?(?:שווקים|שוק|בורסה|מניות|מניות שלי|מדדים)|וול סטריט)';
+const STOCK = '(?:מניית |ה?מניה (?:של )?)?';
+const WATCHLIST = '(?:רשימת )?ה?(?:מעקב|מניות|רשימה)(?: שלי)?';
 
 const rule = (source, handler) => [new RegExp(`^(?:${source})$`, 'is'), handler];
 const intent = (type, extra = {}) => () => ({ type, ...extra });
@@ -48,14 +55,16 @@ const RULES = [
 
   // תדריך
   rule('wake up.*|daddy.?s home.*|התעורר|התעוררי|קום|קומי|הגעתי(?: הביתה)?|חזרתי(?: הביתה)?|אני בבית', intent('briefing')),
-  rule('בוקר טוב|צהריים טובים|ערב טוב|תדריך(?: (?:בוקר|ערב|יומי))?|(?:תן|תני|תנו) לי (?:תדריך|עדכון|סיכום)|עדכן אותי|עדכני אותי|תעדכן אותי|תעדכני אותי|מה (?:חדש|קורה|קרה|קרה היום|חדש היום)|סיכום(?: היום)?|עדכון', intent('briefing')),
-  rule('עזרה|פקודות|help|מה (?:את|אתה) (?:יודע|יודעת|יכול|יכולה) לעשות|מה אפשר (?:לבקש|לעשות|להגיד)', intent('help')),
+  rule(`בוקר טוב|צהריים טובים|ערב טוב|תדריך(?: (?:בוקר|ערב|יומי))?|${UPDATE_ME}|מה (?:נשמע|המצב|העניינים)|${WHATS_NEW}|סיכום(?: היום)?|עדכון`, intent('briefing')),
+  rule('עזרה|פקודות|help|תעזור לי|תעזרי לי|מה (?:את|אתה) (?:יודע|יודעת|יכול|יכולה) לעשות|מה אפשר (?:לבקש|לעשות|להגיד)|איך (?:זה עובד|משתמשים .+)', intent('help')),
+  rule(`(?:(?:היי|הי|הלו|שלום)(?: ${NAME})?|${NAME})`, intent('greeting')),
+  rule(`תודה(?: רבה| לך)?(?: ${NAME})?`, intent('thanks')),
   rule('רענן|רענני|תרענן|תרענני|(?:רענן|רענני|תרענן|תרענני) (?:את )?(?:החדשות|הנתונים|השווקים|הכול|הכל)', intent('refresh')),
 
   // המסך והידיים
   rule(`(?:הפעל|הפעילי|תפעיל|תפעילי|להפעיל|הדלק|תדליק) (?:את )?${HANDS}|שליטה (?:בידיים|עם הידיים)`, intent('screen', { what: 'handsOn' })),
   rule(`(?:כבה|כבי|תכבה|תכבי|לכבות) (?:את )?${HANDS}`, intent('screen', { what: 'handsOff' })),
-  rule('הדרכה|הדרכת (?:ה)?ידיים|(?:איך|תלמד אותי|תלמדי אותי|למד אותי|תראה לי איך) (?:מזיזים|להזיז|תופסים|לתפוס|לשלוט|שולטים)(?: .*)?', intent('screen', { what: 'handsTutorial' })),
+  rule('הדרכה|הדרכת (?:ה)?ידיים|(?:איך|תלמד אותי|תלמדי אותי|למד אותי) (?:מזיזים|להזיז|תופסים|לתפוס|לשלוט|שולטים)(?: .*)?', intent('screen', { what: 'handsTutorial' })),
   rule('(?:סדר|סדרי|תסדר|תסדרי|לסדר|החזר|תחזיר|תחזירי) (?:את )?(?:ה?מסך|ה?פאנלים|ה?לוח)(?: למקום)?', intent('screen', { what: 'tidy' })),
 
   // שעה ותאריך
@@ -72,7 +81,7 @@ const RULES = [
   rule('(?:הגבר|הגבירי|תגביר|תגבירי|להגביר)(?: (?:את )?ה?(?:שמע|ווליום|עוצמה|קול|מוזיקה))?', act('volume', { direction: 'up' })),
   rule('(?:הנמך|הנמיכי|תנמיך|תנמיכי|להנמיך|החלש|תחליש)(?: (?:את )?ה?(?:שמע|ווליום|עוצמה|קול|מוזיקה))?', act('volume', { direction: 'down' })),
   rule('(?:השתק|השתיקי|תשתיק|תשתיקי|להשתיק)(?: (?:את )?ה?(?:שמע|ווליום|קול|מוזיקה|מחשב))?|בטל השתקה', act('volume', { direction: 'mute' })),
-  rule(`(?:מה )?(?:ה)?(?:מצב|סטטוס)(?: של)? ${COMPUTER}|כמה (?:מקום פנוי|מקום נשאר|זיכרון פנוי)(?: ${COMPUTER}| במחשב| בדיסק)?`, intent('system')),
+  rule(`(?:מה )?ה?(?:מצב|סטטוס)(?: של)? ב?${COMPUTER}|${WHATS_NEW} (?:במחשב|עם המחשב)|כמה (?:מקום פנוי|מקום נשאר|זיכרון פנוי)(?: ${COMPUTER}| במחשב| בדיסק)?`, intent('system')),
 
   rule('(?:תזכיר|תזכירי|הזכר|להזכיר) לי .+', intent('noReminders')),
 
@@ -84,17 +93,23 @@ const RULES = [
   rule(`${SEARCH} (?:לי )?ב(?:מחשב|קבצים) (?:את )?(.+)`, (m) => ({ type: 'files', query: m[1].trim() })),
   rule(`${OPEN} (?:את )?(?:ה?תיקיי?ה|ה?תיקיית|ספריית)(?: של)? (.+)`, (m) => folder(m[1])),
 
+  // שווקים. לפני החדשות, כי "מה קורה בבורסה" הוא בקשה למחירים.
+  rule(`(?:(?:מה |איך )?(?:ה?מצב (?:של |ב)?|(?:קורה|חדש)${TODAY} (?:עם |ב)|עם |עוש(?:ה|ים) |נ(?:סגר|פתח)(?:ה|ו)? )?)?${MARKETS}${TODAY}|רשימת ה?מעקב`, intent('markets')),
+
   // חדשות
-  rule('(?:מה )?ה?חדשות(?: היום| עכשיו| האחרונות| הגדולות)?|מה בחדשות', intent('news', { category: null })),
-  rule(`(?:מה )?(?:ה)?חדשות (?:ה|ב|מ)?(${CATEGORY})|מה (?:חדש|קורה|קרה) (${CATEGORY})`, (m) => ({ type: 'news', category: categoryOf(m[1] ?? m[2]) ?? categoryOf(`ה${m[1] ?? m[2]}`) ?? null })),
-  rule(`(?:${SEARCH} )?(?:לי )?חדשות (?:על|בנושא|לגבי) (.+)|מה (?:חדש|קורה|קרה) (?:עם|לגבי) (.+)|מה אומרים על (.+)`, (m) => ({ type: 'newsTopic', query: (m[1] ?? m[2] ?? m[3]).trim() })),
+  rule(`(?:מה )?ה?(?:חדשות|כותרות)(?: האחרונות| הגדולות| הראשיות)?${TODAY}|(?:${WHATS_NEW}|מה(?: יש)?) בחדשות${TODAY}|(?:${WHATS_NEW}|(?:מה )?ה?חדשות) (?:ב|מה)?ארץ ו(?:ב|מה)?עולם${TODAY}`, intent('news', { category: null })),
+  rule(`(?:מה )?ה?חדשות (?:על )?(?:ה|ב|מ)?(${CATEGORY})${TODAY}|${WHATS_NEW} (?:בעולם |בתחום )?(${CATEGORY})${TODAY}`, (m) => ({ type: 'news', category: categoryOf(m[1] ?? m[2]) ?? categoryOf(`ה${m[1] ?? m[2]}`) ?? null })),
+  rule(`(?:${SEARCH} (?:לי )?|יש )?ה?(?:חדשות|כתבות|כתבה|עדכונים|עדכון) (?:על|בנושא|לגבי) (.+?)${TODAY}|${WHATS_NEW} (?:על|עם|לגבי|אצל) (.+?)${TODAY}|מה (?:אומרים|כותבים|מדווחים) (?:על|לגבי) (.+?)${TODAY}|${UPDATE_ME} (?:על|בנושא|לגבי) (.+?)${TODAY}`, topic),
   rule(`${OPEN} (?:את )?(?:ה)?(?:כתבה|סיפור|כותרת) (?:מספר )?(?:ה)?(ראשונה|ראשון|שנייה|שניה|שני|שלישית|שלישי|רביעית|רביעי|חמישית|חמישי|[1-5])`, (m) => ({ type: 'openStory', index: ordinal(m[1]) })),
 
-  // שווקים
-  rule('(?:מה )?(?:מצב |קורה ב|עם )?ה?(?:שווקים|שוק|בורסה|מניות|מניות שלי)|(?:מה )?(?:מצב |קורה ב)?ה?בורסה|(?:מה עם )?המניות שלי|רשימת ה?מעקב', intent('markets')),
-  rule('(?:הוסף|הוסיפי|תוסיף|תוסיפי) (?:את )?(?:מניית |המניה )?(.+?) ל(?:רשימת )?ה?(?:מעקב|מניות|רשימה)|(?:עקוב|עקבי|תעקוב|תעקבי) (?:אחרי|אחר) (?:מניית |המניה )?(.+)', (m) => ({ type: 'watch', op: 'add', query: (m[1] ?? m[2]).trim() })),
-  rule('(?:הסר|הסירי|תסיר|תסירי|מחק|תמחק|הורד|תוריד) (?:את )?(?:מניית |המניה )?(.+?) מ(?:רשימת )?ה?(?:מעקב|מניות|רשימה)|(?:הפסק|תפסיק|תפסיקי) לעקוב (?:אחרי|אחר) (?:מניית |המניה )?(.+)', (m) => ({ type: 'watch', op: 'remove', query: (m[1] ?? m[2]).trim() })),
-  rule('(?:מה|כמה) ה?(?:מחיר|שער|שווי)(?: של)? (?:מניית |המניה )?(.+)|כמה (?:עולה|שווה) (?:מניית |המניה )?(.+)|(?:מה (?:מצב|עם) )?(?:מניית|המניה של) (.+)|מה (?:מצב|עם) (.+)', (m) => quote(m[1] ?? m[2] ?? m[3] ?? m[4])),
+  // מניות ומטבעות
+  rule(`(?:הוסף|הוסיפי|תוסיף|תוסיפי) (?:את )?${STOCK}(.+?) ל${WATCHLIST}|(?:עקוב|עקבי|תעקוב|תעקבי) (?:אחרי|אחר) ${STOCK}(.+)`, (m) => ({ type: 'watch', op: 'add', query: (m[1] ?? m[2]).trim() })),
+  rule(`(?:הוסף|הוסיפי|תוסיף|תוסיפי) (?:את )?${STOCK}(.+)`, (m, watchlist) => (findInstrument(m[1], watchlist) ? { type: 'watch', op: 'add', query: m[1].trim() } : null)),
+  rule(`(?:הסר|הסירי|תסיר|תסירי|מחק|תמחק|הורד|תוריד) (?:את )?${STOCK}(.+?) מ${WATCHLIST}|(?:הפסק|תפסיק|תפסיקי) לעקוב (?:אחרי|אחר) ${STOCK}(.+)`, (m) => ({ type: 'watch', op: 'remove', query: (m[1] ?? m[2]).trim() })),
+  rule(`(?:(?:מה|כמה) )?ה?(?:מחיר|שער|שווי)(?: של)? ${STOCK}(.+?)${TODAY}|(?:מה (?:מצב|עם) )?(?:מניית|ה?מניה של) (.+?)${TODAY}|(?:כמה (?:עולה|שווה)|מה (?:מצב|עם)) ${STOCK}(.+?)${TODAY}|(?:מה|כמה|איך) ([א-ת].*?)${TODAY}`, (m, watchlist) => quote(m.slice(1).find(Boolean), watchlist)),
+
+  // נושא חופשי. אחרון, כי כל מה שלמעלה מדויק יותר.
+  rule(`(?:מה )?ה?חדשות (?:ב-)?(.+?)${TODAY}|(?:${WHATS_NEW}|מה ה?מצב) ב-?(.+?)${TODAY}`, topic),
 
   // אינטרנט
   rule(`${SEARCH} (?:לי )?ביוטיוב (?:את )?(.+)`, (m) => ({ type: 'action', action: 'open_url', params: { url: `https://www.youtube.com/results?search_query=${encodeURIComponent(m[1].trim())}` } })),
@@ -133,8 +148,12 @@ function openAnything(name) {
   return { type: 'action', action: 'open_app', params: { name: clean } };
 }
 
-function quote(name) {
-  const instrument = findInstrument(trimmed(name));
+function topic(match) {
+  return { type: 'newsTopic', query: match.slice(1).find(Boolean).trim() };
+}
+
+function quote(name, watchlist) {
+  const instrument = findInstrument(trimmed(name), watchlist);
   return instrument ? { type: 'quote', ...instrument } : null;
 }
 
@@ -192,17 +211,21 @@ function message(text, contacts) {
 }
 
 const ADDRESS_TO_ASSISTANT = /^(?:(?:היי|הי|הלו|שלום|אוקיי|hey|hi|ok)[\s,]+)?(?:ג׳רוויס|גרוויס|ג'רוויס|ג׳ארוויס|ג'ארוויס|jarvis)[\s,:!.]+/i;
+const HELLO = /^(?:היי|הי|הלו|שלום)[\s,!.]+(?=\S)/;
 const POLITE = /^(?:בבקשה|נא|אפשר|תוכל|תוכלי|אתה יכול|את יכולה|אני רוצה)[\s,]+/;
 
-/** מסיר פנייה בשם ומילות נימוס מתחילת המשפט. בתוכן עצמו לא נוגעים. */
+/** מסיר ברכה, פנייה בשם ומילות נימוס מתחילת המשפט. בתוכן עצמו לא נוגעים. */
 export function cleanCommand(input) {
-  return String(input ?? '').normalize('NFC').replace(/[\u200e\u200f\u202a-\u202e]/g, '').trim().replace(ADDRESS_TO_ASSISTANT, '').replace(POLITE, '').trim();
+  return String(input ?? '').normalize('NFC').replace(/[\u200e\u200f\u202a-\u202e]/g, '').trim().replace(ADDRESS_TO_ASSISTANT, '').replace(HELLO, '').replace(POLITE, '').trim();
 }
 
-function firstMatch(rules, text) {
+/** "תראה לי את החדשות" הוא "החדשות", ו"תעדכן אותי מה קורה בעולם" הוא "מה קורה בעולם". */
+const SHOW_ME = new RegExp(`^(?:(?:(?:תן|תני|תנו|תראה|תראי|הראה|הראי|תגיד|תגידי|ספר|ספרי|תספר|תספרי|תעשה|תעשי) לי|(?:הקרא|הקריאי|תקריא|תקריאי)(?: לי)?) (?:את )?|${UPDATE_ME} (?=מה ))`);
+
+function firstMatch(rules, text, watchlist) {
   for (const [pattern, handler] of rules) {
     const match = text.match(pattern);
-    const result = match && handler(match);
+    const result = match && handler(match, watchlist);
     if (result) return result;
   }
   return null;
@@ -218,8 +241,9 @@ export function parseCommand(input, { contacts, watchlist = [] }) {
     .replace(/[׳’`]/g, '׳')
     .replace(/[\s,]+(?:בבקשה|תודה)[.!?]*$/, '')
     .replace(/[?!.]+$/, '')
+    .replace(SHOW_ME, '')
     .trim();
-  const known = firstMatch(RULES, flat);
+  const known = firstMatch(RULES, flat, watchlist);
   if (known) return known;
   const instrument = findInstrument(flat, watchlist);
   return instrument ? { type: 'quote', ...instrument } : null;

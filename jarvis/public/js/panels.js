@@ -1,14 +1,18 @@
 import { ring, sparkline } from './charts.js';
 import { externalLink, h } from './dom.js';
-import { NO_DATA, STATES, ago, bytes, moment, number, outlets, price, tidy } from './format.js';
+import { NO_DATA, STATES, ago, bytes, moment, number, price, reported, tidy } from './format.js';
 
 /**
  * כל פונקציה כאן מתארת פאנל אחד: {id, title, className, span, source, stamp, content}.
  * הלוח מצייר את המסגרת, ובתחתית שלה את המקור והשעה.
  */
 
-const image = (url, className) =>
-  url && h('img', { class: className, src: url, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', onerror: (event) => event.target.remove() });
+/** התמונה הראשונה שנטענת ורחבה מספיק. תמונה זעירה הייתה נמתחת ומיטשטשת. */
+function image([first, ...others], className, minWidth) {
+  const next = ({ target }) => (others.length ? target.setAttribute('src', others.shift()) : target.remove());
+  const check = (event) => event.target.naturalWidth < minWidth && next(event);
+  return first && h('img', { class: className, src: first, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', onerror: next, onload: check });
+}
 
 const direction = (story) => (story.lang === 'en' ? 'ltr' : 'rtl');
 
@@ -19,7 +23,7 @@ function hero(story) {
   return h(
     'article',
     { class: 'hero', dataset: { story: story.id } },
-    image(story.image, 'hero-image'),
+    image(story.images, 'hero-image', 300),
     h('h3', { dir: direction(story) }, externalLink(story.link, null, story.title)),
     story.summary && h('p', { class: 'summary', dir: direction(story) }, story.summary),
     aiSummary(story),
@@ -33,7 +37,7 @@ export function storyRow(story) {
     'li',
     { class: 'story', dataset: { story: story.id } },
     h('h3', { dir: direction(story) }, externalLink(story.link, null, story.title)),
-    h('p', { class: 'meta', title: story.outlets.map((outlet) => outlet.name).join(', ') }, `${outlets(story.outlets)} · ${ago(story.latestPublishedAt)}`),
+    h('p', { class: 'meta', title: story.outlets.map((outlet) => outlet.name).join(', ') }, reported(story)),
     aiSummary(story),
   );
 }
@@ -71,7 +75,7 @@ export function categoryPanels(news, categories) {
       id,
       title,
       className: 'category',
-      content: stories.length ? [image(stories.find((story) => story.image)?.image, 'category-image'), h('ul', { class: 'stories' }, stories.map(storyRow))] : empty(waiting ?? 'אין כרגע סיפור גדול בתחום'),
+      content: stories.length ? [image(stories[0].images, 'category-image', 200), h('ul', { class: 'stories' }, stories.map(storyRow))] : empty(waiting ?? 'אין כרגע סיפור גדול בתחום'),
     };
   });
 }
@@ -121,7 +125,7 @@ export function watchlistPanel(markets, { onAdd, onRemove }) {
   const form = h(
     'form',
     { class: 'add', onsubmit: (event) => { event.preventDefault(); onAdd(event.target.elements.symbol.value, event.target); } },
-    h('input', { name: 'symbol', type: 'text', dir: 'ltr', maxlength: 20, required: true, autocomplete: 'off', placeholder: 'NVDA', 'aria-label': 'סימול מניה להוספה' }),
+    h('input', { name: 'symbol', type: 'text', dir: 'auto', maxlength: 20, required: true, autocomplete: 'off', placeholder: 'NVDA', 'aria-label': 'סימול או שם של מניה להוספה' }),
     h('button', { class: 'btn', type: 'submit' }, 'הוספה'),
   );
   return {
@@ -129,7 +133,7 @@ export function watchlistPanel(markets, { onAdd, onRemove }) {
     title: 'המניות שלי',
     className: 'watchlist',
     source: markets.watchlist.length ? 'מקור: Yahoo Finance. ייתכן עיכוב' : '',
-    content: [markets.watchlist.length ? quoteTable(markets.watchlist, 'המניות שלי', onRemove) : empty('עוד אין מניות ברשימה. אפשר להוסיף לפי סימול באנגלית.'), form],
+    content: [markets.watchlist.length ? quoteTable(markets.watchlist, 'המניות שלי', onRemove) : empty('עוד אין מניות ברשימה. אפשר להוסיף לפי סימול באנגלית, או לפי שם של חברה מוכרת.'), form],
   };
 }
 

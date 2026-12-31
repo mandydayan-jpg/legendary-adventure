@@ -102,13 +102,12 @@ test('ה-AI עונה לפי נתון אמיתי, וההיסטוריה רק מת�
 });
 
 test('הודעה של ה-AI יוצאת רק אחרי שני אישורים, והמספר לא נשלח אליו', async (t) => {
-  let contact;
   const app = await start(t, [
     aiCalls(['find_contacts', { name: 'אמא' }]),
     () => aiCalls(['send_whatsapp', { to: contact.id, text: 'מזל טוב! אוהבים אותך.' }]),
     aiSays('WhatsApp נפתח, ונשאר ללחוץ שם על שלח.'),
   ]);
-  contact = app.server.contacts.save({ name: 'רות כהן', aliases: ['אמא'], phone: '050-1234567', email: 'ruth@example.com' });
+  const contact = app.server.contacts.save({ name: 'רות כהן', aliases: ['אמא'], phone: '050-1234567', email: 'ruth@example.com' });
   const { done, run } = await app.ask('כתוב לאמא ברכה קצרה ליום ההולדת שלה');
   const waiting = await app.screen.until('ai', (update) => update.status === 'waiting');
   assert.equal(waiting.id, run);
@@ -302,17 +301,20 @@ test('קלט לא תקין של כלי נדחה, ולולאה אינסופית �
 });
 
 test('הכללים הקבועים עונים קודם, ומה שהם לא פותרים עובר ל-AI', async (t) => {
-  const app = await start(t, [aiSays('תשובת AI.')], { platform: { openApp: async () => null } });
+  const fetchImpl = async (url) => new Response(rss([]), { status: String(url).includes('/rss/search') ? 200 : 404 });
+  const app = await start(t, [aiSays('תשובת AI.')], { platform: { openApp: async () => null }, fetchImpl });
   app.server.contacts.save({ name: 'דנה', phone: '0501234567' });
   assert.match((await app.say('מה השעה')).segments[0].text, /^השעה/);
   assert.equal((await app.say('שלח לדנה אני מאחר')).approval.preview.fields[2].value, 'אני מאחר');
   assert.equal((await app.say('תכתוב לדנה: אני בדרך')).approval.preview.fields[2].value, 'אני בדרך');
   assert.equal((await app.say('פתח בלונדר')).failed, true);
+  assert.match((await app.say('מה קרה בקורליה')).segments[0].text, /לא נמצאו כתבות על "קורליה"/);
   assert.equal(app.ai.requests.length, 0);
 
   assert.equal((await app.say('פתח את המצגת ותשלח אותה לדנה במייל')).thinking, true);
   assert.equal((await app.say('תכתוב לדנה הודעה יפה ליום הולדת')).thinking, true);
   assert.equal((await app.say('חפש את הקובץ של התקציב שדנה שלחה')).thinking, true);
+  assert.equal((await app.say('מה קרה בקורליה לפני מאה שנה')).thinking, true);
 });
 
 test('עיצוב של תשובה: בלי סימני Markdown, ובמשפטים קצרים', () => {

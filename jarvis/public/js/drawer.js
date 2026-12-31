@@ -1,7 +1,7 @@
 import { api, get, post } from './api.js';
 import { $, h, toast } from './dom.js';
 import { EXAMPLES } from './examples.js';
-import { ago, phone } from './format.js';
+import { ago, moment, phone } from './format.js';
 import { gestureTable } from './hands/tutorial.js';
 import { logRow } from './panels.js';
 import { Narrator, canListen, hebrewVoices } from './voice.js';
@@ -181,7 +181,7 @@ export function createDrawer({ state, onCommand, onSettings, onTutorial }) {
           }),
           h('span', null, source.name),
           h('span', { class: `health ${source.status}`, title: source.error ?? '' }, `${labels[source.status]}${source.checkedAt ? `, ${ago(source.checkedAt)}` : ''}`),
-          source.error && h('small', null, source.error),
+          source.error && h('small', null, source.shownFrom ? `${source.error}. מוצגות הכתבות שהתקבלו ממנו ב-${moment(source.shownFrom)}` : source.error),
         ))));
       }, (error) => box.replaceChildren(h('p', { class: 'warning' }, error.message)));
       return [

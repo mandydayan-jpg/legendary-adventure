@@ -71,6 +71,8 @@ export class Assistant {
       case 'stop': return this.#stop(intent);
       case 'approveBySpeech': return line('אישור ניתן רק בלחיצה על המסך, כדי ששום דבר לא יצא בטעות.', {}, 'approvals');
       case 'help': return line('אלה הדברים שאפשר לבקש.', { open: 'help' });
+      case 'greeting': return line('כאן. מה לעשות?');
+      case 'thanks': return line('בשמחה.');
       case 'refresh': return this.#refresh();
       case 'screen': return SCREEN[intent.what] ? line(SCREEN[intent.what], { screen: intent.what }) : { segments: [], screen: intent.what };
       case 'time': return line(`השעה ${formatTime(this.#deps.now())}.`);
@@ -149,13 +151,14 @@ export class Assistant {
     } catch (error) {
       throw new UserError(`אי אפשר לחפש חדשות כרגע: ${describeError(error)}`);
     }
-    const { items, inTitle } = found;
+    const { items, inTitle, total } = found;
     const [first] = items;
-    if (!first) return line(`לא נמצאו כתבות על "${query}" מהיומיים האחרונים.`);
-    const topic = { query, items, inTitle };
-    if (!inTitle) return line(`ביומיים האחרונים אין כותרת עם "${query}". אלה הכתבות הקרובות ביותר ש-Google News מצא.`, { topic }, 'topic');
-    if (items.length === 1) return line(`נמצאה כתבה אחת על "${query}", מ-${first.outletName}: ${first.title}`, { topic }, 'topic');
-    return line(`נמצאו ${items.length} כתבות על "${query}". החדשה ביותר, מ-${first.outletName}: ${first.title}`, { topic }, 'topic');
+    if (!first) return line(`לא נמצאו כתבות על "${query}" מהיומיים האחרונים.`, { unresolved: true });
+    const topic = { query, ...found };
+    if (!inTitle) return line(`ביומיים האחרונים אין כותרת עם "${query}". אלה הכתבות הקרובות ביותר ש-Google News מצא.`, { topic, unresolved: true }, 'topic');
+    if (total === 1) return line(`נמצאה כתבה אחת על "${query}", מ-${first.outlets[0].name}: ${first.title}`, { topic }, 'topic');
+    const lead = first.outlets.length > 1 ? `הסיפור הגדול: ${storySentence(first)}` : `הסיפור החדש ביותר, מ-${first.outlets[0].name}: ${first.title}`;
+    return line(`נמצאו ${total} כתבות על "${query}". ${lead}`, { topic }, 'topic');
   }
 
   async #openStory({ index }) {

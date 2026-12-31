@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ago, bytes, outlets, phone, price, tidy } from '../public/js/format.js';
+import { ago, bytes, outlets, phone, price, reported, tidy } from '../public/js/format.js';
 
 const MINUTE = 60_000;
 
@@ -23,6 +23,7 @@ test('נפח, טלפון ורשימת מקורות', () => {
   assert.deepEqual([null, 0, 1536, 48000, 16.9 * 1024 ** 3].map(bytes), ['אין נתון', '0 בתים', '1.5 קילו', '46.9 קילו', '16.9 ג׳יגה']);
   assert.deepEqual(['972501234567', '97231234567', '14155550123', ''].map(phone), ['050-1234567', '03-1234567', '+14155550123', '']);
   assert.equal(outlets([{ name: 'א' }, { name: 'ב' }, { name: 'ג' }, { name: 'ד' }]), 'א, ב ועוד 2');
+  assert.equal(reported({ outlets: [{ name: 'א' }, { name: 'ב' }], latestPublishedAt: Date.now() - 5 * MINUTE }), 'א, ב ·\u00a0לפני\u00a05\u00a0דקות');
 });
 
 test('שם קובץ שמתחיל במספר נשאר בסדר הנכון, ושאר הטקסט לא משתנה', () => {

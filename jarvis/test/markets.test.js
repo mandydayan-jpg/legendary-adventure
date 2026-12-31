@@ -18,6 +18,7 @@ test('שינוי יומי מחושב מול סגירת אתמול, ונקודו�
   assert.equal(quote.isOpen, true);
   assert.equal(quote.marketTime, NOW - 60_000);
   assert.deepEqual(quote.points.map((point) => point.price), [100, 104]);
+  assert.equal(quote.dayEnd, NOW + 3_600_000, 'הגרף נמתח עד סוף יום המסחר');
 });
 
 test('בלי סגירה קודמת אין אחוז שינוי, ובלי מחיר יש שגיאה', () => {
@@ -31,8 +32,10 @@ test('בלי סגירה קודמת אין אחוז שינוי, ובלי מחיר
 
 test('בורסה סגורה ומסחר בלי שעות ידועות', () => {
   const closed = parseChart(chart('X', { currentTradingPeriod: { regular: { start: seconds - 9000, end: seconds - 3600 } } }), 'X', { now: NOW });
-  assert.equal(closed.isOpen, false);
+  assert.deepEqual([closed.isOpen, closed.dayEnd], [false, null]);
   assert.equal(parseChart(chart('X', { currentTradingPeriod: {} }), 'X', { now: NOW }).isOpen, null);
+  const allDay = parseChart(chart('BTC-USD', { currentTradingPeriod: { regular: { start: seconds - 9 * 3600, end: seconds + 15 * 3600 } } }), 'BTC-USD', { now: NOW });
+  assert.deepEqual([allDay.isOpen, allDay.dayEnd], [true, null]);
 });
 
 test('תקלה בשרת אחד עוברת לשרת השני, וסימול שלא קיים לא', async () => {
@@ -40,6 +43,22 @@ test('תקלה בשרת אחד עוברת לשרת השני, וסימול שלא
   assert.equal((await fetchQuote('NVDA', { fetchImpl, now: NOW })).price, 105);
   await assert.rejects(fetchQuote('NOPE', { fetchImpl, now: NOW }), /NOPE לא נמצא/);
   assert.equal(fetchImpl.calls.length, 3);
+});
+
+test('בפתיחת המסחר מוצג הגרף של היום שהמחיר שייך אליו, ורק כשהספק נותן גרף כזה', async () => {
+  const priceAt = NOW - 18 * 3_600_000;
+  const week = (symbol) => url(symbol).replace('range=1d&interval=5m', 'range=5d&interval=15m');
+  const morning = (symbol, validRanges) => json(chart(symbol, { regularMarketTime: priceAt / 1000, validRanges }, []));
+  const days = chart('X.TA', { gmtoffset: 7200 }, [1, 2, 3, 4]);
+  days.chart.result[0].timestamp = [priceAt - 25 * 3_600_000, priceAt - 7_200_000, priceAt - 3_600_000, priceAt].map((time) => time / 1000);
+  const fetchImpl = fakeFetch({ [url('X.TA')]: () => morning('X.TA', ['1d', '5d']), [week('X.TA')]: () => json(days), [url('GC=F')]: () => morning('GC=F', ['1mo']), [url('Y.TA')]: () => morning('Y.TA', ['1d', '5d']) });
+  const quote = await fetchQuote('X.TA', { fetchImpl, now: NOW });
+  assert.deepEqual([quote.points.map((point) => point.price), quote.dayEnd], [[2, 3, 4], null]);
+  fetchImpl.calls.length = 0;
+  assert.deepEqual((await fetchQuote('GC=F', { fetchImpl, now: NOW })).points, []);
+  assert.equal(fetchImpl.calls.length, 1);
+  const failed = await fetchQuote('Y.TA', { fetchImpl, now: NOW });
+  assert.deepEqual([failed.price, failed.points], [105, []]);
 });
 
 test('כשהספק נופל נשמר המחיר האחרון עם השעה שלו ומוצגת התקלה', async (t) => {
@@ -66,8 +85,9 @@ test('רשימת מניות: רק סימול שנבדק נכנס, בלי כפי�
   const settings = new Settings(file);
   const fetchImpl = fakeFetch({ [url('NVDA')]: () => json(chart('NVDA')), [url('NOPE')]: notFound });
   const markets = new MarketsService({ settings, fetchImpl, now: () => NOW });
-  assert.deepEqual(await markets.addToWatchlist(' nvda ', 'אנבידיה'), { symbol: 'NVDA', name: 'אנבידיה' });
-  await assert.rejects(markets.addToWatchlist('NVDA'), /כבר ברשימה/);
+  assert.deepEqual(await markets.addToWatchlist(' nvda '), { symbol: 'NVDA', name: 'אנבידיה' });
+  for (const same of ['NVDA', 'אנבידיה']) await assert.rejects(markets.addToWatchlist(same), /כבר ברשימה/);
+  await assert.rejects(markets.addToWatchlist('חברת בלבולים'), /סימול לא תקין/);
   await assert.rejects(markets.addToWatchlist('NOPE'), /לא נמצא/);
   await assert.rejects(markets.addToWatchlist('../x'), /סימול לא תקין/);
   assert.deepEqual(new Settings(file).get().watchlist, [{ symbol: 'NVDA', name: 'אנבידיה' }]);
