@@ -34,11 +34,17 @@ function fits(schema, value) {
   return typeof value === 'string' && types.includes('string') && (!schema.enum || schema.enum.includes(value));
 }
 
-/** הקלט של ה-AI נבדק גם כאן, ולא רק אצל ספק השירות. */
-function isValidInput(schema, input) {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) return false;
-  const names = Object.keys(schema);
-  return Object.keys(input).every((name) => names.includes(name)) && names.every((name) => Object.hasOwn(input, name) && fits(schema[name], input[name]));
+/**
+ * הקלט של ה-AI נבדק לפני שכלי רץ. שדה שמותר לו להיות ריק יכול גם לא להישלח.
+ * בקלט שגוי חוזר הסבר, כדי שה-AI יוכל לתקן את הבקשה.
+ */
+function readInput(schema, given) {
+  if (!given || typeof given !== 'object' || Array.isArray(given)) return { problem: 'The input must be an object' };
+  const unknown = Object.keys(given).find((name) => !Object.hasOwn(schema, name));
+  if (unknown !== undefined) return { problem: `Unknown parameter: ${unknown}` };
+  const input = Object.fromEntries(Object.keys(schema).map((name) => [name, given[name] ?? null]));
+  const wrong = Object.keys(schema).find((name) => !fits(schema[name], input[name]));
+  return wrong === undefined ? { input } : { problem: `Missing or invalid value: ${wrong}` };
 }
 
 export function createTools({ settings, contacts, news, markets, engine, platform, paths, logger, now }) {
@@ -345,10 +351,10 @@ export function createTools({ settings, contacts, news, markets, engine, platfor
   const byName = new Map(tools.map((tool) => [tool.name, tool]));
 
   return {
+    // בלי strict: המודלים שמחליפים כשיש סירוב מקבלים עד 20 כלים כאלה, וכאן יש יותר. את הקלט בודק readInput.
     definitions: tools.map(({ name, description, input }) => ({
       name,
       description,
-      strict: true,
       input_schema: { type: 'object', properties: input, required: Object.keys(input), additionalProperties: false },
     })),
 
@@ -356,10 +362,12 @@ export function createTools({ settings, contacts, news, markets, engine, platfor
     async run(call, turn) {
       const reply = (content, isError = false) => ({ type: 'tool_result', tool_use_id: call.id, content: JSON.stringify(content), ...(isError ? { is_error: true } : {}) });
       const tool = byName.get(call.name);
-      if (!tool || !isValidInput(tool.input, call.input)) return reply({ status: 'failed', message: 'Unknown tool or invalid input' }, true);
-      turn.onProgress(tool.progress(call.input));
+      if (!tool) return reply({ status: 'failed', message: 'There is no such tool' }, true);
+      const { input, problem } = readInput(tool.input, call.input);
+      if (problem) return reply({ status: 'failed', message: problem }, true);
+      turn.onProgress(tool.progress(input));
       try {
-        const result = await tool.run(call.input, turn);
+        const result = await tool.run(input, turn);
         return reply(result, result.status === 'failed');
       } catch (error) {
         if (turn.signal.aborted) throw error;

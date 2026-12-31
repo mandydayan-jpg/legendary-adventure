@@ -132,6 +132,22 @@ test('סיסמאות לא חוזרות אף פעם מהשרת, ונשמרות ר
   if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o777, 0o600);
 });
 
+test('מפתח AI שהודבק נשמר נקי, ומפתח שלא יכול להיות נכון נדחה עם הסבר', async (t) => {
+  const app = await startTestServer(t);
+  const save = (apiKey) => app.request('PATCH', '/api/settings', { ai: { apiKey } });
+  for (const pasted of ['sk-ant-Abc_1-2', '  sk-ant-Abc_1-2\n', '\u200fsk-ant-\u200eAbc_1-2\u202c\ufeff', 'sk-ant-\nAbc_1-2', 'sk-ant-\u00a0Abc_1-2']) {
+    assert.equal((await save(pasted)).status, 200);
+    assert.equal(app.server.settings.get().ai.apiKey, 'sk-ant-Abc_1-2', JSON.stringify(pasted));
+  }
+  for (const wrong of ['המפתח שלי', 'sk-ant-אבג', 'sk-ant-••••', 5, null, 'x'.repeat(501)]) {
+    const { status, body } = await save(wrong);
+    assert.equal(status, 400, String(wrong));
+    assert.match(body.message, /^מפתח AI: /);
+  }
+  assert.equal(app.server.settings.get().ai.apiKey, 'sk-ant-Abc_1-2');
+  assert.equal((await save('')).body.ai.apiKeySet, false);
+});
+
 test('הגדרות: שדה לא מוכר או ערך לא תקין נדחים, ושום דבר לא נשמר', async (t) => {
   const app = await startTestServer(t);
   const bad = [
@@ -179,12 +195,14 @@ test('קובץ נתונים פגום נשמר בצד, והמערכת עולה ע
 
 test('הגדרות ישנות מקבלות שדות חדשים בלי לאבד את הקיים', (t) => {
   const file = path.join(tempDir(t), 'settings.json');
-  writeFileSync(file, JSON.stringify({ displayName: 'נועה', voice: { rate: 1.2 } }));
+  writeFileSync(file, JSON.stringify({ displayName: 'נועה', voice: { rate: 1.2 }, ai: { apiKey: 'sk-ant-x', summaries: true } }));
   const settings = new Settings(file).get();
   assert.equal(settings.displayName, 'נועה');
   assert.equal(settings.voice.rate, 1.2);
   assert.equal(settings.voice.clapWake, true);
   assert.equal(settings.news.minOutlets, 3);
+  assert.equal(settings.ai.apiKey, 'sk-ant-x');
+  assert.equal(settings.ai.autoSummaries, false, 'בגרסה הקודמת זה היה פועל בלי שבחרו בזה');
 });
 
 test('כתיבה שנכשלת לא פוגעת בקובץ הקיים', (t) => {

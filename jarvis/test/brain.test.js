@@ -58,7 +58,7 @@ test('בקשה חופשית: מבנה הבקשה והתשובה', async (t) => {
   assert.equal((await app.get('/api/state')).body.ai.status, 'done');
 });
 
-test('הגדרות הכלים עומדות בכללים של strict', async (t) => {
+test('הגדרות הכלים מתאימות גם למודל שמחליף כשיש סירוב', async (t) => {
   const app = await start(t, [aiSays('בסדר')]);
   await app.answerTo('בדיקה של הגדרות הכלים שלך');
   const { tools } = app.ai.requests[0].body;
@@ -71,7 +71,7 @@ test('הגדרות הכלים עומדות בכללים של strict', async (t) 
   };
   for (const { name, strict, input_schema: schema, description } of tools) {
     assert.match(name, /^[a-z_]+$/);
-    assert.equal(strict, true);
+    assert.notEqual(strict, true, 'מודל שמחליף מקבל עד 20 כלים כאלה, ודוחה בקשה עם יותר');
     assert.ok(description.length > 10);
     assert.equal(schema.additionalProperties, false);
     assert.deepEqual(schema.required, Object.keys(schema.properties));
@@ -266,34 +266,106 @@ test('תשובה שלא הסתיימה כמו שצריך לא מפעילה כל�
 });
 
 test('תקלות של השירות מוסברות בעברית', async (t) => {
-  const problem = (status, type) => ({ status, type: 'error', error: { type, message: 'English detail' } });
+  const problem = (status, type, detail = {}) => ({ status, type: 'error', error: { type, message: 'English detail', ...detail } });
   const cases = [
-    [problem(401, 'authentication_error'), /מפתח ה-AI לא התקבל/],
-    [problem(402, 'billing_error'), /אין יתרה/],
-    [problem(403, 'permission_error'), /אין הרשאה/],
-    [problem(404, 'not_found_error'), /לא זמין לחשבון/],
-    [problem(429, 'rate_limit_error'), /יותר מדי בקשות/],
-    [problem(529, 'overloaded_error'), /לא זמין כרגע/],
-    [problem(400, 'invalid_request_error'), /דחה את הבקשה: English detail/],
+    // תקלות במפתח או בחשבון: המסך זוכר אותן ומציע את ההגדרות.
+    [problem(401, 'authentication_error'), /מפתח ה-AI לא התקבל/, true],
+    [problem(402, 'billing_error'), /אין יתרה/, true],
+    [problem(400, 'invalid_request_error', { message: 'Your credit balance is too low to access the Anthropic API.' }), /אין יתרה/, true],
+    [problem(400, 'invalid_request_error', { message: 'You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.' }), /תקרת ההוצאה החודשית/, true],
+    [problem(429, 'rate_limit_error', { details: { error_code: 'enforced_spend_limit_reached' } }), /תקרת ההוצאה החודשית/, true],
+    [problem(403, 'permission_error'), /אין הרשאה/, true],
+    [problem(404, 'not_found_error'), /לא זמין לחשבון/, true],
+    // תקלות שעוברות לבד.
+    [problem(429, 'rate_limit_error'), /יותר מדי בקשות/, false],
+    [problem(529, 'overloaded_error'), /לא זמין כרגע/, false],
+    [problem(400, 'invalid_request_error'), /דחה את הבקשה: English detail/, false],
   ];
-  for (const [reply, expected] of cases) {
+  for (const [reply, expected, isAccount] of cases) {
     const app = await start(t, [reply]);
     const answer = await app.answerTo('שאלה כלשהי בשביל הבדיקה הזו');
-    assert.match(answer.segments[0].text, expected);
+    const [{ text }] = answer.segments;
+    assert.match(text, expected);
     assert.equal(answer.failed, true);
+    assert.deepEqual(answer.suggestions.map(({ command }) => command), [...(isAccount ? ['הגדרות AI'] : []), 'חפש בגוגל שאלה כלשהי בשביל הבדיקה הזו']);
+    assert.equal((await app.get('/api/state')).body.settings.aiProblem, isAccount ? text : null);
     const tested = await app.post('/api/settings/test-ai');
     assert.equal(tested.status, 502);
-    assert.match(tested.body.message, expected);
+    assert.equal(tested.body.message, text);
   }
-  const working = await start(t, [aiSays('OK')]);
-  assert.deepEqual((await working.post('/api/settings/test-ai')).body, { ok: true });
+});
+
+test('בדיקת החיבור שולחת אותו מבנה של שאלה אמיתית', async (t) => {
+  const app = await start(t, [aiSays('OK')]);
+  const { status, body } = await app.post('/api/settings/test-ai');
+  assert.deepEqual([status, body.aiReady, body.aiProblem, body.ai.apiKeySet], [200, true, null, true]);
+  await app.answerTo('שאלה אמיתית אחרי הבדיקה הזו');
+  const [test, real] = app.ai.requests.map((request) => request.body);
+  assert.deepEqual({ ...test, messages: null }, { ...real, messages: null });
+  assert.equal(real.messages.length, 1, 'הבדיקה לא נכנסת לשיחה');
+});
+
+test('תקלה בחשבון נשארת על המסך עד שהחיבור עובד או שהמפתח מוחלף', async (t) => {
+  const rejected = { status: 401, type: 'error', error: { type: 'authentication_error', message: 'x' } };
+  const app = await start(t, [rejected, aiSays('OK'), rejected]);
+  const testAi = async () => (await app.post('/api/settings/test-ai')).status;
+  /** האם המסך קיבל תקלה, לפי סדר העדכונים. */
+  const updates = async () => {
+    await app.get('/api/state');
+    return app.screen.of('settings').map(({ aiProblem }) => aiProblem !== null);
+  };
+
+  assert.equal(await testAi(), 502);
+  assert.deepEqual(await updates(), [true]);
+  assert.match((await app.say('הגדרות AI')).segments[0].text, /מפתח ה-AI לא התקבל/);
+  assert.equal(await testAi(), 200);
+  assert.deepEqual(await updates(), [true, false], 'החיבור חזר, והמסך יודע');
+  assert.match((await app.say('הגדרות AI')).segments[0].text, /ה-AI מחובר/);
+
+  assert.equal(await testAi(), 502);
+  await app.request('PATCH', '/api/settings', { ai: { apiKey: 'sk-ant-another' } });
+  assert.deepEqual(await updates(), [true, false, true, false], 'מפתח חדש מתחיל נקי');
+  assert.equal((await app.get('/api/state')).body.settings.aiProblem, null);
+});
+
+test('מפתח שהוסר באמצע שאלה: שום דבר נוסף לא נשלח', async (t) => {
+  let removed;
+  const app = await start(t, [async () => {
+    removed = await app.request('PATCH', '/api/settings', { ai: { apiKey: '' } });
+    return aiCalls(['get_markets', {}]);
+  }]);
+  const answer = await app.answerTo('מה המצב של הבורסה ולמה');
+  assert.equal(removed.body.aiReady, false);
+  assert.match(answer.segments[0].text, /ה-AI לא מחובר/);
+  assert.equal(app.ai.requests.length, 1);
+});
+
+test('מפתח שהודבק בשורת הבקשה לא עובר הלאה', async (t) => {
+  for (const key of [KEY, null]) {
+    const app = await start(t, [aiSays('לא אמור לקרות')], { key });
+    app.server.contacts.save({ name: 'דנה', phone: '0501234567' });
+    for (const text of ['sk-ant-Abc_123', 'תחבר לי AI sk-ant-Abc_123', 'שלח לדנה: SK-ANT-Abc_123', 'חפש בגוגל sk-ant-Abc_123']) {
+      const answer = await app.say(text);
+      assert.equal(answer.open, 'ai', text);
+      assert.doesNotMatch(JSON.stringify(answer), /abc_123/i);
+    }
+    assert.deepEqual([app.ai.requests.length, app.calls.length, app.server.engine.list().length], [0, 0, 0]);
+  }
 });
 
 test('קלט לא תקין של כלי נדחה, ולולאה אינסופית נעצרת', async (t) => {
-  const app = await start(t, [aiCalls(['open_app', { name: 5 }], ['no_such_tool', {}], ['set_volume', { direction: 'sideways' }], ['open_app', { name: 'Word', extra: 'x' }]), aiSays('לא הצליח.')]);
+  const wrong = [['open_app', { name: 5 }], ['no_such_tool', {}], ['set_volume', { direction: 'sideways' }], ['open_app', { name: 'Word', extra: 'x' }], ['open_app', {}], ['open_app', 'Word'], ['open_app', { name: null }]];
+  const app = await start(t, [aiCalls(...wrong), aiSays('לא הצליח.')]);
   await app.answerTo('בקשה עם כלים לא תקינים בכלל');
-  assert.deepEqual(resultsIn(app.ai.requests[1]).map((result) => result.isError), [true, true, true, true]);
+  assert.deepEqual(resultsIn(app.ai.requests[1]), [
+    'Missing or invalid value: name', 'There is no such tool', 'Missing or invalid value: direction', 'Unknown parameter: extra', 'Missing or invalid value: name', 'The input must be an object', 'Missing or invalid value: name',
+  ].map((message) => ({ status: 'failed', message, isError: true })));
   assert.equal(app.calls.length, 0);
+
+  // שדה שמותר לו להיות ריק יכול גם לא להישלח.
+  const short = await start(t, [aiCalls(['find_contacts', {}], ['get_news', {}]), aiSays('בסדר.')]);
+  await short.answerTo('תראה לי את כל אנשי הקשר ומה קורה');
+  assert.deepEqual(resultsIn(short.ai.requests[1]).map((result) => result.isError), [false, false]);
 
   const endless = await start(t, [() => aiCalls(['get_markets', {}])]);
   assert.match((await endless.answerTo('בקשה שלא נגמרת אף פעם')).segments[0].text, /יותר מדי צעדים/);

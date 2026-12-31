@@ -11,7 +11,7 @@ const feeds = (titles) => Object.fromEntries(sources.map(({ id, url }) => [url, 
 
 const summarize = (texts) => (body) => aiMessage('end_turn', { type: 'text', text: JSON.stringify({ summaries: JSON.parse(body.messages[0].content).map(({ id }, i) => ({ id, summary: texts[i] ?? null })) }) });
 
-async function start(t, titles, replies, ai = { apiKey: 'sk-test' }) {
+async function start(t, titles, replies, ai = { apiKey: 'sk-test', autoSummaries: true }) {
   const api = await fakeAi(t, replies);
   const routes = feeds(titles);
   const app = await startTestServer(t, { createBrain: api.createBrain, sources, fetchImpl: fakeFetch(routes) });
@@ -43,8 +43,19 @@ test('תקצירים: רק לסיפורים הגדולים, פעם אחת, ור�
   assert.equal(app.api.requests.length, 1, 'סיפור שכבר סוכם לא נשלח שוב');
   assert.equal((await app.get('/api/state')).body.news.top[0].ai, 'רעידת אדמה בעוצמה 6.1 הורגשה בצפון.');
 
-  await app.request('PATCH', '/api/settings', { ai: { summaries: false } });
+  await app.request('PATCH', '/api/settings', { ai: { autoSummaries: false } });
   assert.equal((await app.get('/api/state')).body.news.top[0].ai, undefined);
+});
+
+test('חיבור AI לבד לא שולח חדשות לסיכום. זה קורה רק אחרי שמפעילים', async (t) => {
+  const app = await start(t, STORIES, [summarize(['הורגשה רעידת אדמה.'])], { apiKey: 'sk-test' });
+  const screen = await openScreen(t, app);
+  await app.refresh();
+  assert.equal((await app.get('/api/state')).body.settings.ai.autoSummaries, false);
+  assert.equal(app.api.requests.length, 0);
+  await app.request('PATCH', '/api/settings', { ai: { autoSummaries: true } });
+  await screen.until('news', (news) => news.top[0]?.ai === 'הורגשה רעידת אדמה.');
+  assert.equal(app.api.requests.length, 1);
 });
 
 test('תקציר עם מספר שלא מופיע בידיעות לא מוצג', async (t) => {

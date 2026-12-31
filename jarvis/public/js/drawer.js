@@ -1,6 +1,6 @@
 import { api, get, post } from './api.js';
-import { $, h, toast } from './dom.js';
-import { EXAMPLES } from './examples.js';
+import { $, externalLink, h, toast } from './dom.js';
+import { AI_EXAMPLES, EXAMPLES } from './examples.js';
 import { ago, moment, phone } from './format.js';
 import { gestureTable } from './hands/tutorial.js';
 import { logRow } from './panels.js';
@@ -20,6 +20,23 @@ const TABS = [
 // שרתי דואר לפי הספק, לפי התיעוד שלהם. ספק אחר ממלאים ידנית.
 const MAIL_HOSTS = { 'gmail.com': ['smtp.gmail.com', 465], 'yahoo.com': ['smtp.mail.yahoo.com', 465], 'icloud.com': ['smtp.mail.me.com', 587], 'me.com': ['smtp.mail.me.com', 587] };
 
+// הכתובות, שמות הכפתורים והשדות והסכום לפי התיעוד של Claude.
+const AI_STEPS = [
+  { title: 'נכנסים ל-Claude Console', url: 'https://platform.claude.com/', link: 'לאתר', details: ['זה חשבון למפתחים, והוא נפרד מהמנוי הרגיל של Claude.'] },
+  {
+    title: 'מוסיפים יתרה', url: 'https://platform.claude.com/spending/billing', link: 'לעמוד היתרה',
+    details: [
+      'לוחצים על Buy credits. המינימום הוא 5 דולר, וכשהיתרה נגמרת ה-AI נעצר עד שמוסיפים עוד.',
+      'במנויים Max, Ultra ו-Team כלולה יתרה חודשית: מפעילים אותה באתר claude.ai, תחת Settings ואז Billing.',
+    ],
+  },
+  {
+    title: 'יוצרים מפתח', url: 'https://platform.claude.com/keys/api-keys', link: 'לעמוד המפתחות',
+    details: ['לוחצים על Create key. אם מוצעות קודם דרכים אחרות להתחבר, בוחרים Somewhere else. ואז:'],
+    fields: [['Name', 'שם כלשהו, למשל Jarvis'], ['Expires', 'עד מתי המפתח יעבוד'], ['Linked account', 'השם שלך'], ['Scope', 'ה-workspace שלך, ולא Organization']],
+  },
+];
+
 export function createDrawer({ state, onCommand, onSettings, onTutorial }) {
   const dialog = $('drawer');
   let current = 'general';
@@ -38,11 +55,19 @@ export function createDrawer({ state, onCommand, onSettings, onTutorial }) {
   const row = (label, control, hint) => h('label', { class: 'setting' }, h('span', null, label), control, hint && h('small', null, hint));
   const toggle = (checked, onchange) => h('input', { type: 'checkbox', class: 'switch', role: 'switch', checked, onchange: (event) => onchange(event.target.checked) });
 
+  /** דוגמאות ללחיצה. לחיצה רק ממלאת את שורת הבקשה, כדי שאפשר יהיה לשנות לפני ששולחים. */
+  const examples = (title, list) => h('section', null, h('h3', null, title), h('div', { class: 'examples' }, list.map((example) => h('button', { class: 'btn', type: 'button', onclick: () => { dialog.close(); onCommand(example); } }, example))));
+
+  const aiWorks = () => state.settings.aiReady && !state.settings.aiProblem;
+
   const views = {
     help() {
       return [
         h('p', null, 'אפשר לכתוב או לומר משפט רגיל, במילים שלך, וגם כמה בקשות יחד: "תפתח כרום ותגיד לי מה השעה". לחיצה על דוגמה מעבירה אותה לשורת הבקשה.'),
-        EXAMPLES.map(([title, examples]) => h('section', null, h('h3', null, title), h('div', { class: 'examples' }, examples.map((example) => h('button', { class: 'btn', type: 'button', onclick: () => { dialog.close(); onCommand(example); } }, example))))),
+        EXAMPLES.map(([title, list]) => examples(title, list)),
+        aiWorks()
+          ? examples('שאלות פתוחות, עם ה-AI', AI_EXAMPLES)
+          : h('section', null, h('h3', null, 'שאלות פתוחות'), h('p', { class: 'hint' }, 'כדי לשאול כל דבר ולבקש לנסח הודעות צריך לחבר AI.'), h('div', { class: 'examples' }, h('button', { class: 'btn', type: 'button', onclick: () => open('ai') }, 'חיבור AI'))),
         h('p', { class: 'hint' }, 'שליחת הודעה, מחיקה, הרצת פקודה וכיבוי יוצאים לדרך רק אחרי שני אישורים נפרדים על המסך. אישור בקול לא מתקבל.'),
       ];
     },
@@ -192,34 +217,58 @@ export function createDrawer({ state, onCommand, onSettings, onTutorial }) {
       ];
     },
 
-    ai() {
-      const { settings } = state;
-      const result = h('p', { class: 'hint', role: 'status' });
-      const form = h(
-        'form',
-        { class: 'stack', autocomplete: 'off', onsubmit: submit },
-        row('מפתח API של Claude', h('input', { name: 'apiKey', type: 'password', dir: 'ltr', autocomplete: 'new-password', placeholder: settings.ai.apiKeySet ? 'שמור. ממלאים רק כדי להחליף' : 'sk-ant-…' }), 'יוצרים אותו ב-platform.claude.com. השימוש ב-API בתשלום לפי צריכה.'),
-        h('div', { class: 'buttons' }, h('button', { class: 'btn solid', type: 'submit' }, 'שמירה ובדיקה'), settings.ai.apiKeySet && h('button', { class: 'btn', type: 'button', onclick: async () => { if (await save({ ai: { apiKey: '' } })) open('ai'); } }, 'הסרת המפתח')),
-        result,
-      );
-      async function submit(event) {
+    ai(note) {
+      const { ai, aiReady, aiProblem } = state.settings;
+      const signedIn = aiReady && !ai.apiKeySet; // התחברות של מפתחים, בלי מפתח שמור
+      const key = h('input', { type: 'password', dir: 'ltr', required: true, autocomplete: 'new-password', 'aria-label': 'מפתח API של Claude', placeholder: 'sk-ant-…' });
+      const result = h('p', { role: 'status' });
+      const actions = h('div', { class: 'buttons', hidden: !aiReady }, h('button', { class: 'btn', type: 'button', onclick: check }, 'בדיקת החיבור'), !signedIn && h('button', { class: 'btn', type: 'button', onclick: disconnect }, 'ניתוק והסרת המפתח'));
+      const steps = h('form', { autocomplete: 'off', onsubmit: connect }, h('ol', { class: 'steps' },
+        AI_STEPS.map(({ title, url, link, details, fields }) => h('li', null, h('b', null, title), details.map((text) => h('p', { class: 'hint' }, text)), fields && h('dl', null, fields.map(([name, value]) => [h('dt', null, name), h('dd', null, value)])), externalLink(url, { class: 'btn' }, link))),
+        h('li', null, h('b', null, 'מדביקים את המפתח כאן'), h('p', { class: 'hint' }, 'האתר מציג אותו פעם אחת בלבד. הוא כמו סיסמה: כאן הוא נשמר רק במחשב הזה, ולא שולחים אותו לאף אחד.'), h('div', { class: 'key' }, key, h('button', { class: 'btn solid', type: 'submit' }, 'שמירה ובדיקה'))),
+      ));
+
+      async function connect(event) {
         event.preventDefault();
-        const apiKey = form.elements.apiKey.value.trim();
-        if (apiKey && !(await save({ ai: { apiKey } }, { quiet: true }))) return;
-        form.elements.apiKey.value = '';
-        result.textContent = 'בודק…';
+        if (!(await save({ ai: { apiKey: key.value } }, { quiet: true }))) return;
+        key.value = '';
+        actions.hidden = false;
+        await check();
+      }
+      async function disconnect() {
+        if (await save({ ai: { apiKey: '' } })) open('ai');
+      }
+      let checking = false;
+      async function check() {
+        if (checking) return;
+        checking = true;
+        result.className = 'hint';
+        result.textContent = 'בודק את החיבור…';
         try {
-          await post('/settings/test-ai');
-          result.textContent = 'החיבור ל-AI עובד.';
+          onSettings(await post('/settings/test-ai'));
+          // הבדיקה לוקחת כמה שניות. אם בינתיים עברו לחלק אחר, נשארים בו.
+          if (result.isConnected) open('ai', 'הבדיקה הצליחה.');
         } catch (error) {
+          result.className = 'warning';
           result.textContent = error.message;
         }
+        checking = false;
+      }
+
+      const privacy = h('p', { class: 'hint' }, 'מה נשלח ל-AI: הבקשות שלך, כותרות החדשות, מחירים, מצב המחשב, ושמות של אנשי קשר, קבצים ותיקיות לפי הצורך. המידע נשמר אצל Anthropic ל-30 יום. מספרי הטלפון והכתובות מאנשי הקשר, סיסמאות, תוכן של קבצים ופלט של פקודות לא נשלחים. גם עם AI, שום הודעה לא יוצאת בלי שני האישורים.');
+      if (!aiWorks()) {
+        return [
+          aiProblem ? h('p', { class: 'warning' }, aiProblem) : h('p', { class: 'state' }, 'ה-AI עוד לא מחובר'),
+          !aiProblem && h('p', null, 'המערכת עובדת גם בלי AI. עם AI אפשר גם לשאול שאלות פתוחות, לבקש לנסח הודעה, ולקבל תקצירים לסיפורים הגדולים. מחברים פעם אחת:'),
+          steps, result, actions, privacy,
+        ];
       }
       return [
-        h('p', null, 'המערכת עובדת גם בלי AI. עם AI אפשר גם לשאול שאלות פתוחות, לבקש לנסח הודעה, ולקבל תקצירים לסיפורים הגדולים.'),
-        form,
-        row('תקצירים לסיפורים הגדולים', toggle(settings.ai.summaries, (summaries) => save({ ai: { summaries } })), 'שורה קצרה לשלושת הסיפורים הראשונים. היא מסומנת כ-AI, ומוצגת רק אם כל המספרים שבה מופיעים בידיעות עצמן.'),
-        h('p', { class: 'hint' }, 'מה נשלח ל-AI: הבקשות שלך, כותרות החדשות, מחירים, מצב המחשב, ושמות של אנשי קשר, קבצים ותיקיות לפי הצורך. מספרי הטלפון והכתובות מאנשי הקשר, סיסמאות, תוכן של קבצים ופלט של פקודות לא נשלחים. גם עם AI, שום הודעה לא יוצאת בלי שני האישורים.'),
+        h('p', { class: 'state on' }, `ה-AI מחובר. ${note}`),
+        examples('אפשר לשאול עכשיו, למשל', AI_EXAMPLES),
+        row('תקצירים לסיפורים הגדולים', toggle(ai.autoSummaries, (autoSummaries) => save({ ai: { autoSummaries } })), 'שורה קצרה לשלושת הסיפורים הראשונים. היא מסומנת כ-AI, ומוצגת רק אם כל המספרים שבה מופיעים בידיעות עצמן. כשזה פועל, סיפורים חדשים נשלחים לסיכום לבד בכל רענון של החדשות, כל עוד המסך פתוח. זה נספר בתשלום.'),
+        h('details', null, h('summary', null, 'הוספת יתרה והחלפת מפתח'), steps),
+        result, actions, privacy,
       ];
     },
 
@@ -228,12 +277,12 @@ export function createDrawer({ state, onCommand, onSettings, onTutorial }) {
     },
   };
 
-  function open(tab = current) {
+  function open(tab = current, note = '') {
     current = tab;
     dialog.replaceChildren(
       h('header', null, h('h2', null, TABS.find(([id]) => id === tab)[1]), h('button', { class: 'x', type: 'button', 'aria-label': 'סגירה', onclick: () => dialog.close() }, '×')),
       h('nav', { 'aria-label': 'חלקי ההגדרות' }, TABS.map(([id, name]) => h('button', { class: 'choice', type: 'button', 'aria-current': id === tab ? 'page' : null, onclick: () => open(id) }, name))),
-      h('div', { class: 'content' }, views[tab]()),
+      h('div', { class: 'content' }, views[tab](note)),
     );
     if (!dialog.open) dialog.showModal();
   }

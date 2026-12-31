@@ -50,7 +50,7 @@ export async function startServer({ port, dataDir, platform = createPlatform(), 
   const engine = new ApprovalEngine({ actions, log, onChange: (item) => events.publish('approval', item) });
   const news = new NewsService({ settings, fetchImpl, sources, onUpdate: () => showNews() });
   const markets = new MarketsService({ settings, fetchImpl, onUpdate: (snapshot) => events.publish('markets', snapshot) });
-  const brain = createBrain?.({ settings, contacts, news, markets, engine, platform, paths, events, logger }) ?? null;
+  const brain = createBrain?.({ settings, contacts, news, markets, engine, platform, paths, events, logger, onProblem: () => events.publish('settings', publicSettings()) }) ?? null;
   const newsSnapshot = () => brain?.addSummaries(news.getSnapshot()) ?? news.getSnapshot();
   /** החדשות מוצגות מיד, והתקצירים מצטרפים כשהם מוכנים. */
   const showNews = () => {
@@ -61,7 +61,7 @@ export async function startServer({ port, dataDir, platform = createPlatform(), 
 
   const publicSettings = () => {
     const current = settings.get();
-    return { ...settings.getPublic(), mailReady: mailReady(current), aiReady: brain?.isReady() ?? false };
+    return { ...settings.getPublic(), mailReady: mailReady(current), aiReady: brain?.isReady() ?? false, aiProblem: brain?.problem() ?? null };
   };
 
   const app = express();
@@ -174,7 +174,10 @@ export async function startServer({ port, dataDir, platform = createPlatform(), 
   api.post('/approvals/:id/cancel', (req, res) => res.json({ approval: engine.cancel(req.params.id) }));
 
   api.get('/system', async (req, res) => res.json(await systemStatus({ paths })));
-  if (brain) api.post('/settings/test-ai', async (req, res) => res.json(await brain.test()));
+  if (brain) api.post('/settings/test-ai', async (req, res) => {
+    await brain.test();
+    res.json(publicSettings());
+  });
 
   app.use('/api', api);
   app.use((req, res) => res.status(404).json({ error: 'not_found', message: 'לא נמצא' }));

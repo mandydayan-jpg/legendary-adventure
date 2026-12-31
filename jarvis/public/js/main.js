@@ -353,7 +353,7 @@ function drawBoot() {
     news.updatedAt ? `חדשות: ${news.sourcesOk} מתוך ${news.sourcesTotal} מקורות ענו` : news.refreshing ? 'חדשות: קורא מקורות' : 'חדשות: אין חיבור למקורות',
     ready ? `שווקים: ${ready} מתוך ${markets.overview.length} מחירים` : markets.refreshing ? 'שווקים: טוען מחירים' : 'שווקים: אין חיבור לספק הנתונים',
     settings.mailReady ? 'מייל: מחובר' : 'מייל: לא מחובר',
-    settings.aiReady ? 'AI: פעיל' : 'AI: כבוי',
+    settings.aiProblem ? 'AI: לא עובד, הסיבה בהגדרות' : settings.aiReady ? 'AI: מחובר' : 'AI: לא מחובר',
   ];
   $('boot').replaceChildren(...lines.map((line) => h('li', null, line)));
 }
@@ -601,7 +601,10 @@ connectEvents({
     }),
     approval: afterLoad(approvals.receive),
     log: afterLoad((entry) => setLog([entry, ...state.log].slice(0, 100))),
-    settings: afterLoad(setSettings),
+    settings: afterLoad((settings) => {
+      setSettings(settings);
+      drawBoot();
+    }),
     ai: afterLoad(onAi),
     contacts: afterLoad((contacts) => {
       state.contacts = contacts;

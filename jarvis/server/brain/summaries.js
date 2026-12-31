@@ -32,12 +32,13 @@ const sourceOf = (story) => [...story.outlets.map((outlet) => outlet.title), sto
  * תקצירים קצרים לסיפורים הגדולים. סיפור שכבר סוכם לא נשלח שוב,
  * ותקציר עם מספר שלא מופיע בידיעות עצמן לא מוצג.
  */
-export function createSummaries({ settings, news, events, isReady, connect, logger }) {
+export function createSummaries({ settings, news, events, isReady, contact, logger }) {
   const cache = new Map(); // מזהה סיפור -> תקציר, או null כשאין תקציר מתאים
   const controller = new AbortController();
   let running = false;
 
-  const enabled = () => settings.get().ai.summaries && isReady();
+  /** כבוי עד שמפעילים אותו, כי הבקשות האלה יוצאות לבד ועולות כסף. */
+  const enabled = () => settings.get().ai.autoSummaries && isReady();
 
   function addTo(snapshot) {
     if (!enabled()) return snapshot;
@@ -50,14 +51,14 @@ export function createSummaries({ settings, news, events, isReady, connect, logg
 
   async function ask(stories) {
     const input = stories.map((story) => ({ id: story.id, description: story.summary || null, headlines: story.outlets.slice(0, 12).map(({ name, title }) => ({ outlet: name, title })) }));
-    const response = await connect().beta.messages.parse({
+    const response = await contact((client) => client.beta.messages.parse({
       model: settings.get().ai.model,
       max_tokens: 8_000,
       system: SUMMARY_PROMPT,
       messages: [{ role: 'user', content: JSON.stringify(input) }],
       output_config: { effort: 'low', format: betaJSONSchemaOutputFormat(SCHEMA) },
       ...WITH_FALLBACK,
-    }, { signal: controller.signal });
+    }, { signal: controller.signal }));
     return response.stop_reason === 'end_turn' ? response.parsed_output?.summaries ?? [] : [];
   }
 

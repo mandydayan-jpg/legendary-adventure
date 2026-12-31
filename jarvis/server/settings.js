@@ -9,7 +9,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   watchlist: [],
   email: { host: '', port: 465, user: '', pass: '', fromName: '' },
   whatsapp: { openWith: 'link' },
-  ai: { apiKey: '', model: 'claude-opus-5-6', summaries: true },
+  ai: { apiKey: '', model: 'claude-opus-5-6', autoSummaries: false },
 });
 
 const SECRETS = [
@@ -27,6 +27,12 @@ const text = (max) => (value, label) => {
 const flag = (value, label) => {
   if (typeof value !== 'boolean') throw new UserError(`${label}: ערך לא תקין`);
   return value;
+};
+/** מפתח שהודבק מאתר. העתקה בעברית יכולה להוסיף תווים שלא רואים, והם נמחקים כאן. */
+const pastedKey = (value, label) => {
+  const key = text(500)(typeof value === 'string' ? value.replace(/[\s\p{Cf}]/gu, '') : value, label);
+  if (/[^\x21-\x7e]/.test(key)) throw new UserError(`${label}: מפתח מכיל רק אותיות באנגלית, ספרות וסימנים. כדאי להעתיק אותו שוב`);
+  return key;
 };
 const number = (min, max, { integer = false } = {}) => (value, label) => {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) {
@@ -74,9 +80,9 @@ const SCHEMA = {
   },
   whatsapp: { openWith: [oneOf('link', 'app'), 'פתיחת WhatsApp'] },
   ai: {
-    apiKey: [text(500), 'מפתח AI'],
+    apiKey: [pastedKey, 'מפתח AI'],
     model: [text(100), 'מודל'],
-    summaries: [flag, 'תקצירי חדשות'],
+    autoSummaries: [flag, 'תקצירי חדשות'],
   },
 };
 

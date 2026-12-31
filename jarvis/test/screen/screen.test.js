@@ -77,7 +77,7 @@ test('סיפור של תחום מודגש בפאנל שבו הוא מופיע', 
 test('הצעה של ה-AI מסומנת, הכפתור נעול ברגע הראשון, וביטול עוצר אותה', LONG, async (t) => {
   const ai = await fakeAi(t, [aiCalls(['create_note', { text: 'לקנות חלב' }]), aiSays('הפתק לא נשמר.')]);
   const { page, say, request, server } = await openScreen(t, { createBrain: ai.createBrain });
-  await request('PATCH', '/api/settings', { ai: { apiKey: 'sk-test', summaries: false } });
+  await request('PATCH', '/api/settings', { ai: { apiKey: 'sk-test' } });
   await say('תזכור בשבילי שצריך לקנות חלב מחר');
   await page.waitForSelector('#approve-first');
   assert.equal(await page.isDisabled('#approve-first'), true);
@@ -87,6 +87,50 @@ test('הצעה של ה-AI מסומנת, הכפתור נעול ברגע הראש�
   await page.waitForFunction(() => document.getElementById('caption-text').textContent.includes('לא נשמר'));
   assert.equal(await page.innerText('#caption-who'), 'AI');
   assert.equal(server.engine.list()[0].state, 'cancelled');
+});
+
+test('חיבור AI: מהבקשה ועד שאלה אמיתית, ותקלה בחשבון מוסברת ליד השדה', LONG, async (t) => {
+  const refused = (status, type) => ({ status, type: 'error', error: { type, message: 'x' } });
+  const ai = await fakeAi(t, [refused(401, 'authentication_error'), refused(402, 'billing_error'), aiSays('OK'), aiSays('מידע כללי, בלי מקור שנבדק: ריבית היא המחיר של הלוואה.')]);
+  const { page, say, outside } = await openScreen(t, { createBrain: ai.createBrain });
+  const boot = () => page.locator('#boot li').allTextContents();
+  const connect = async (key) => {
+    await page.fill('#drawer input[type=password]', key);
+    await page.click('#drawer .steps button[type=submit]');
+  };
+  assert.ok((await boot()).includes('AI: לא מחובר'));
+
+  await say('תחבר לי ai');
+  await page.waitForSelector('#drawer[open] .steps');
+  assert.deepEqual(await page.locator('#drawer .steps a').evaluateAll((links) => links.map(({ href, target }) => [href, target])), [
+    ['https://platform.claude.com/', '_blank'], ['https://platform.claude.com/spending/billing', '_blank'], ['https://platform.claude.com/keys/api-keys', '_blank'],
+  ]);
+  assert.equal(await page.isVisible('#drawer .buttons'), false);
+
+  await connect('sk-ant-partial');
+  await page.waitForSelector('#drawer [role=status].warning');
+  assert.match(await page.innerText('#drawer [role=status]'), /מפתח ה-AI לא התקבל/);
+  assert.equal(await page.inputValue('#drawer input[type=password]'), '');
+
+  // המפתח נכון, אבל עוד אין יתרה. אחרי שמוסיפים אותה מספיק ללחוץ על הבדיקה, בלי להדביק שוב.
+  await connect('sk-ant-right');
+  await page.waitForFunction(() => document.querySelector('#drawer [role=status]').textContent.includes('אין יתרה'));
+  assert.ok((await boot()).includes('AI: לא עובד, הסיבה בהגדרות'));
+  await page.click('#drawer .buttons button');
+  await page.waitForSelector('#drawer .state.on');
+  assert.match(await page.innerText('#drawer .state'), /ה-AI מחובר\. הבדיקה הצליחה\./);
+  assert.ok((await boot()).includes('AI: מחובר'));
+  assert.deepEqual(ai.requests.map(({ headers }) => headers.authorization), ['Bearer sk-ant-partial', 'Bearer sk-ant-right', 'Bearer sk-ant-right']);
+  assert.equal(await page.isChecked('#drawer .switch'), false, 'תקצירים אוטומטיים מתחילים כבויים');
+
+  // לחיצה על דוגמה רק ממלאת את שורת הבקשה. השליחה נשארת לפי בחירה.
+  await page.click('#drawer .examples button:has-text("ריבית")');
+  await page.waitForSelector('#drawer:not([open])', { state: 'attached' });
+  assert.equal(ai.requests.length, 3);
+  await page.press('#command-text', 'Enter');
+  await page.waitForFunction(() => document.getElementById('caption-text').textContent.includes('המחיר של הלוואה'));
+  assert.equal(await page.innerText('#caption-who'), 'AI');
+  assert.deepEqual(outside, [], 'הדפדפן עצמו לא פונה לשום אתר');
 });
 
 test('פאנל נגרר, נשאר במקום אחרי טעינה מחדש, וחוזר בלחיצה על סידור', LONG, async (t) => {

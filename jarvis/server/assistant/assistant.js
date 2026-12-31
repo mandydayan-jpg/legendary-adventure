@@ -23,6 +23,9 @@ const isPartialMessage = (intent) => (intent.type === 'sendLimit' ? intent.reaso
 /** בקשות שהכללים מזהים, אבל ה-AI מבין טוב יותר. */
 const needsBrain = (intent, text) => intent.open || (endsFreely(intent) && SECOND_REQUEST.test(text)) || asksToCompose(intent, text) || isPartialMessage(intent);
 
+/** מפתח שהודבק בשורת הבקשה לא ממשיך לשום מקום: לא ל-AI, לא לחיפוש ולא להודעה. */
+const AI_KEY = /sk-ant-/i;
+
 const SEND_LIMITS = {
   channel: 'אפשר לשלוח רק ב-WhatsApp ובמייל.',
   file: 'אפשר לשלוח רק טקסט, בלי קבצים ותמונות.',
@@ -66,6 +69,7 @@ export class Assistant {
     const text = String(input ?? '').trim();
     if (!text) throw new UserError('לא התקבל טקסט');
     if (text.length > 5_000) throw new UserError('הטקסט ארוך מדי');
+    if (AI_KEY.test(text)) return line('זה נראה כמו מפתח של AI, ולכן לא העברתי אותו הלאה. מפתח מדביקים רק כאן, בהגדרות.', { open: 'ai' });
     const { contacts, settings, brain } = this.#deps;
     const context = { contacts, watchlist: settings.get().watchlist };
     const intent = parseCommand(text, context);
@@ -106,6 +110,7 @@ export class Assistant {
       case 'stop': return this.#stop(intent);
       case 'approveBySpeech': return line('אישור ניתן רק בלחיצה על המסך, כדי ששום דבר לא יצא בטעות.', {}, 'approvals');
       case 'help': return line('אלה הדברים שאפשר לבקש.', { open: 'help' });
+      case 'ai': return this.#ai();
       case 'greeting': return line('כאן. מה לעשות?');
       case 'thanks': return line('בשמחה.');
       case 'farewell': return line(intent.night ? 'לילה טוב.' : 'להתראות.');
@@ -259,11 +264,23 @@ export class Assistant {
     return this.#action(channel === 'email' ? 'send_email' : 'send_whatsapp', { to: matches[0]?.id ?? to, subject, text });
   }
 
+  /** את המפתח מדביקים רק בהגדרות, ולכן כל בקשה על ה-AI עצמו פותחת אותן. */
+  #ai() {
+    const { brain } = this.#deps;
+    if (!brain?.isReady()) return line('ה-AI עוד לא מחובר. השלבים מופיעים כאן, אחד אחרי השני.', { open: 'ai' });
+    return line(brain.problem() ?? 'ה-AI מחובר. כאן אפשר לבדוק את החיבור, להחליף מפתח או לנתק.', { open: 'ai' });
+  }
+
+  /** מגיע לכאן רק כשאין AI מחובר, כי הוא היה מקבל את הבקשה. */
   #unknown(text) {
     const query = cleanCommand(text);
     return line('את הבקשה הזו אני לא מכיר. אפשר לומר "עזרה" כדי לראות מה אפשר לבקש, או לחפש באינטרנט.', {
       failed: true,
-      suggestions: [{ label: 'מה אפשר לבקש?', command: 'עזרה' }, ...(query.length <= 200 ? [{ label: 'חיפוש בגוגל', command: `חפש בגוגל ${query}` }] : [])],
+      suggestions: [
+        { label: 'מה אפשר לבקש?', command: 'עזרה' },
+        ...(query.length <= 200 ? [{ label: 'חיפוש בגוגל', command: `חפש בגוגל ${query}` }] : []),
+        ...(this.#deps.brain ? [{ label: 'חיבור AI', command: 'תחבר לי AI' }] : []),
+      ],
     });
   }
 }

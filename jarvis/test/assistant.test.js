@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { AI_EXAMPLES } from '../public/js/examples.js';
 import { Assistant } from '../server/assistant/assistant.js';
 import { categorySegments, newsSegments } from '../server/assistant/briefing.js';
 import { MarketsService } from '../server/markets/service.js';
@@ -17,7 +18,7 @@ const SOURCES = [
 const story = (host, title) => rssItem({ title, link: `https://${host}.example/1` });
 const BIG = 'רעידת אדמה חזקה הורגשה באזור ים המלח ובירושלים';
 
-function setup(t, { quotes = {}, feeds = true, routes = {}, platform } = {}) {
+function setup(t, { quotes = {}, feeds = true, routes = {}, platform, brain } = {}) {
   const computer = fakeComputer(t, platform);
   const fetchImpl = fakeFetch({
     ...(feeds ? { 'https://a.example/rss': rss([story('a', BIG), story('a', 'סיפור קטן שמופיע רק כאן')]), 'https://b.example/rss': rss([story('b', BIG)]), 'https://c.example/rss': rss([story('c', BIG)]) } : {}),
@@ -29,7 +30,7 @@ function setup(t, { quotes = {}, feeds = true, routes = {}, platform } = {}) {
   });
   const news = new NewsService({ settings: computer.settings, fetchImpl, sources: SOURCES, now: () => NOW });
   const markets = new MarketsService({ settings: computer.settings, fetchImpl, now: () => NOW });
-  const assistant = new Assistant({ ...computer, news, markets, now: () => NOW });
+  const assistant = new Assistant({ ...computer, news, markets, brain, now: () => NOW });
   return { ...computer, news, markets, assistant, textOf: async (command) => (await assistant.handle(command)).segments.map((segment) => segment.text).join(' ') };
 }
 
@@ -197,5 +198,32 @@ test('קבצים, מצב המחשב, ובקשה לא מוכרת', async (t) => {
   assert.match(await app.textOf('מה מצב המחשב'), /זיכרון מתוך/);
   const unknown = await app.assistant.handle('כתוב לי שיר על הים');
   assert.equal(unknown.failed, true);
+  assert.deepEqual(unknown.suggestions.map(({ command }) => command), ['עזרה', 'חפש בגוגל כתוב לי שיר על הים']);
   assert.equal(app.calls.length, 0);
+});
+
+test('הדוגמאות לשאלות פתוחות באמת מגיעות ל-AI, ולא לכללים הקבועים', async (t) => {
+  const asked = [];
+  const { assistant, contacts } = setup(t, { brain: { isReady: () => true, start: (text) => { asked.push(text); return { segments: [], thinking: true }; } } });
+  contacts.save({ name: 'דנה', phone: '0501234567' });
+  for (const example of AI_EXAMPLES) assert.equal((await assistant.handle(example)).thinking, true, example);
+  assert.deepEqual(asked, AI_EXAMPLES);
+});
+
+test('AI: כל תשובה אומרת את המצב האמיתי ופותחת את ההגדרות, ובקשה לא מוכרת מציעה לחבר', async (t) => {
+  let ready = false;
+  let problem = null;
+  const { assistant } = setup(t, { brain: { isReady: () => ready, problem: () => problem } });
+  const unknown = await assistant.handle('כתוב לי שיר על הים');
+  assert.equal(unknown.suggestions.at(-1).command, 'תחבר לי AI');
+  const ask = async () => {
+    const { open, segments } = await assistant.handle(unknown.suggestions.at(-1).command);
+    assert.equal(open, 'ai');
+    return segments[0].text;
+  };
+  assert.match(await ask(), /עוד לא מחובר/);
+  ready = true;
+  assert.match(await ask(), /ה-AI מחובר/);
+  problem = 'בחשבון ה-AI אין יתרה.';
+  assert.equal(await ask(), problem);
 });

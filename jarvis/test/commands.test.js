@@ -301,6 +301,30 @@ test('כל דוגמה שמופיעה במסך העזרה ובמדריך היא �
   }
 });
 
+test('בקשה לחבר AI או לשאול עליו פותחת את ההגדרות שלו', (t) => {
+  const parse = setup(t);
+  const about = [
+    'תחבר לי ai', 'תחבר לי AI', 'תחברי לי את ה-AI', 'תחבר את הAI', 'אפשר לחבר את ה AI?', 'איך מחברים AI', 'איך להתחבר ל-AI', 'אני רוצה שתחבר לי ai בבקשה', 'תחבר לי עכשיו את ה-AI', 'תחבר אותי ל-AI',
+    'תחבר את עצמך ל-AI', 'תחבר את המערכת לבינה מלאכותית', 'תחבר לי איי איי', 'תחבר לי את קלוד', 'תתחבר ל-Claude', "ג'רוויס תחבר לי ai", 'חיבור AI', 'הגדרות AI', 'הגדרות של ה-AI', 'מפתח AI',
+    'תפעיל את ה-AI', 'תכבה את ה-AI', 'תנתק את ה-AI', 'איך מנתקים את ה-AI', 'ה-AI מחובר?', 'הבינה המלאכותית מחוברת?', 'למה ה-AI לא עובד?', 'יש לך AI?',
+  ];
+  for (const text of about) assert.deepEqual(parse(text), { type: 'ai' }, text);
+  assert.deepEqual(parse.split('תחבר לי AI ותגיד לי מה השעה'), { intents: [{ type: 'ai' }, { type: 'time' }], complete: true });
+
+  // בקשות שיש בהן AI, אבל הן לא על החיבור שלו.
+  const other = {
+    'חדשות על AI': { type: 'newsTopic', query: 'AI' },
+    'כמה עולה AI': { type: 'quote', symbol: 'AI', name: '' },
+    'חפש AI בגוגל': action('web_search', { query: 'AI' }),
+    'תפתח את קלוד': action('open_url', { url: 'https://claude.ai/' }),
+    'תפעיל את קלוד': action('open_url', { url: 'https://claude.ai/' }),
+    'רשום פתק: לחבר AI': action('create_note', { text: 'לחבר AI' }),
+    'שלח לאמא: תחברי לי AI': whatsapp('אמא', 'תחברי לי AI'),
+  };
+  for (const [text, expected] of Object.entries(other)) assert.deepEqual(parse(text), expected, text);
+  for (const text of ['אל תחבר AI', 'מה זה AI', 'תחבר את המדפסת', 'תחבר לי את הבלוטוס', 'תחבר את דנה ל-AI', 'חברת AI חדשה', 'מה מצב מניות ה-AI', 'קלוד', 'תחבר לי', 'כבה']) assert.equal(parse(text), null, text);
+});
+
 test('שלילה, שאלה או תנאי לפני בקשה: שום דבר לא מתבצע', (t) => {
   const parse = setup(t);
   const requests = [
