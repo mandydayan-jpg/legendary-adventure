@@ -4,13 +4,13 @@
  */
 import { RATE } from './speech.js';
 
-const isMac = /Mac/.test(navigator.userAgent);
+const isMac = () => /Mac/.test(navigator.userAgent);
 const MODES = {
   // מחיאה היא קול קצר וחד, והעיבוד הרגיל של הדפדפן מוחק אותה. לכן כאן הקול מגיע כמו שהוא.
-  claps: { rate: 48_000, audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } },
+  claps: { rate: 48_000, audio: () => ({ echoCancellation: false, noiseSuppression: false, autoGainControl: false }) },
   // all: להסיר מהמיקרופון כל מה שהמחשב משמיע, כולל ההקראה. דפדפן שלא מכיר את זה מסיר מה שהוא יודע.
   // ב-Mac זה דורש הרשאה להקלטת המסך, ועד שהיא ניתנת המיקרופון לא נפתח. לכן שם לא מבקשים את זה.
-  speech: { rate: RATE, audio: { echoCancellation: isMac ? true : 'all', noiseSuppression: true, autoGainControl: false } },
+  speech: { rate: RATE, audio: () => ({ echoCancellation: isMac() ? true : 'all', noiseSuppression: true, autoGainControl: false }) },
 };
 /** קול קבוע וחלש פי 100,000 מהחזק ביותר. אי אפשר לשמוע אותו. */
 const INAUDIBLE = 1e-5;
@@ -23,7 +23,7 @@ const PROBLEMS = {
   NotFoundError: 'לא נמצא מיקרופון במחשב. אפשר לחבר אחד, והוא יזוהה לבד.',
   NotReadableError: 'המיקרופון לא נפתח. כדאי לסגור תוכנה אחרת שמשתמשת בו, למשל Zoom או Teams, ולנסות שוב.',
 };
-const blockedBySystem = () => (isMac
+const blockedBySystem = () => (isMac()
   ? 'המחשב חוסם את המיקרופון. מאשרים אותו בהגדרות המערכת: פרטיות ואבטחה, מיקרופון.'
   : 'המחשב חוסם את המיקרופון. מאשרים אותו בהגדרות של Windows: פרטיות ואבטחה, מיקרופון.');
 
@@ -60,7 +60,7 @@ async function open(mode, handlers) {
   const { rate, audio } = MODES[mode];
   const model = mode === 'speech' ? await loadModel() : null;
   const deviceId = localStorage.getItem(DEVICE_KEY);
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: { ...audio, channelCount: 1, ...(deviceId && { deviceId: { ideal: deviceId } }) } });
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { ...audio(), channelCount: 1, ...(deviceId && { deviceId: { ideal: deviceId } }) } });
   const [track] = stream.getAudioTracks();
   const context = new AudioContext({ sampleRate: rate, latencyHint: 'playback' });
   const close = () => {
