@@ -6,7 +6,7 @@ import path from 'node:path';
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const log = (...parts) => console.log(...parts);
-const sh = (command, ...args) => { const r = spawnSync(command, args, { encoding: 'utf8' }); return `${r.stdout ?? ''}${r.stderr ?? ''}`.trim(); };
+const sh = (command, ...args) => { const r = spawnSync(command, args, { encoding: 'utf8', timeout: 25_000, killSignal: 'SIGKILL' }); return `${r.stdout ?? ''}${r.stderr ?? ''}${r.error ? ` (${r.error.code})` : ''}`.trim(); };
 const step = async (title, run) => { try { await run(); } catch (error) { log(`!!! ${title}:`, error.message); } };
 const front = () => sh('/bin/sh', '-c', 'lsappinfo info -only name,pid "$(lsappinfo front)"').replace(/\s+/g, ' ');
 const pids = (profile) => sh('/usr/bin/pgrep', '-f', `--user-data-dir=${profile}`).split('\n').filter(Boolean);
@@ -45,8 +45,9 @@ for (const [name, app] of [['chrome', 'Google Chrome'], ['edge', 'Microsoft Edge
   await step(name, async () => {
     log(`\n================ ${name} ${sh('/usr/bin/defaults', 'read', `${where}/Contents/Info`, 'CFBundleShortVersionString')}`);
     const profile = mkdtempSync(path.join(tmpdir(), `lab-${name}-`)); port += 1;
-    const args = [`--app=${URL_}`, `--user-data-dir=${profile}`, '--start-fullscreen', '--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required', '--hide-crash-restore-bubble', `--remote-debugging-port=${port}`];
-    log('open:', sh('/usr/bin/open', '-n', '-a', where, '--args', ...args) || 'ok');
+    const args = [`--app=${URL_}`, `--user-data-dir=${profile}`, '--start-fullscreen', '--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required', '--hide-crash-restore-bubble', '--disable-component-update', `--remote-debugging-port=${port}`];
+    log('quarantine:', sh('/usr/bin/xattr', '-p', 'com.apple.quarantine', where));
+    const opening = Date.now(); log('open:', sh('/usr/bin/open', '-n', '-a', where, '--args', ...args) || 'ok', Date.now() - opening, 'ms'); await sleep(4_000); log('processes:', main(profile).join() || 'none', '| front:', front()); shot(`${name}-started`);
     const page = await control(port);
     await sleep(6_000);
     log('front:', front(), '| ours:', main(profile).join());

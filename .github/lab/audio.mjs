@@ -35,31 +35,31 @@ const talk = scene([{ at: 2, wave: voice({ seconds: 1.6, pitch: 190, rate: RATE,
 console.log('Node', process.version, process.platform, process.arch);
 
 await withSound(two, async (page) => {
-  for (const rate of [48_000, 16_000]) for (const [name, options] of Object.entries({
-    'none, interactive': { sinkId: { type: 'none' } }, 'none, 0.02': { sinkId: { type: 'none' }, latencyHint: 0.02 }, 'none, 0.05': { sinkId: { type: 'none' }, latencyHint: 0.05 }, 'none, 0.1': { sinkId: { type: 'none' }, latencyHint: 0.1 }, 'none, playback': { sinkId: { type: 'none' }, latencyHint: 'playback' },
-    'speakers, interactive': {}, 'speakers, playback': { latencyHint: 'playback' },
-  })) {
-    console.log(rate, name.padEnd(22), JSON.stringify(await page.evaluate(async ([options, rate]) => {
+  for (const [name, options, hum] of [['none', { sinkId: { type: 'none' } }, 0], ['speakers, silent', { latencyHint: 'playback' }, 0], ['speakers, inaudible', { latencyHint: 'playback' }, 1e-5], ['speakers, interactive, inaudible', {}, 1e-5]]) {
+    console.log(name.padEnd(34), JSON.stringify(await page.evaluate(async ([options, hum]) => {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
-      const context = new AudioContext({ sampleRate: rate, ...options });
+      const context = new AudioContext({ sampleRate: 48_000, ...options });
       await context.audioWorklet.addModule('/rec.js');
       const node = new AudioWorkletNode(context, 'rec', { numberOfOutputs: 0, channelCount: 1, channelCountMode: 'explicit' });
-      let last = [0, 0]; let longest = 0; let before = 0;
-      node.port.onmessage = ({ data }) => { last = data; const now = performance.now(); if (before) longest = Math.max(longest, now - before); before = now; };
+      let heard = 0; node.port.onmessage = ({ data }) => { heard = data[1]; };
       context.createMediaStreamSource(stream).connect(node);
-      const began = performance.now(); const from = context.currentTime;
+      if (hum) { const quiet = new ConstantSourceNode(context, { offset: hum }); quiet.connect(context.destination); quiet.start(); }
       await context.resume();
-      await new Promise((done) => setTimeout(done, 3500));
-      const wall = (performance.now() - began) / 1000;
-      const answer = { clock: ((context.currentTime - from) / wall).toFixed(3), heard: (last[1] / rate / wall).toFixed(3), top: last[2].toFixed(2), base: context.baseLatency?.toFixed(4), out: context.outputLatency?.toFixed(4) };
+      const answer = []; let [time, clock, before] = [performance.now(), context.currentTime, heard];
+      for (const seconds of [5, 20, 12, 8]) {
+        await new Promise((done) => setTimeout(done, seconds * 1_000));
+        const wall = (performance.now() - time) / 1_000;
+        answer.push(`${seconds}s clock ${((context.currentTime - clock) / wall).toFixed(3)} heard ${((heard - before) / 48_000 / wall).toFixed(3)}`);
+        [time, clock, before] = [performance.now(), context.currentTime, heard];
+      }
       stream.getTracks().forEach((track) => track.stop()); await context.close();
       return answer;
-    }, [options, rate])));
+    }, [options, hum])));
   }
 });
 
 await withSound(talk, async (page) => {
-  for (const [name, audio] of Object.entries({ raw: { echoCancellation: false, noiseSuppression: false }, 'ec true': { echoCancellation: true, noiseSuppression: true }, 'ec remote-only': { echoCancellation: 'remote-only', noiseSuppression: true }, 'ec all': { echoCancellation: 'all', noiseSuppression: true }, 'ec all again': { echoCancellation: 'all', noiseSuppression: true }, 'ec all, no noise suppression': { echoCancellation: 'all', noiseSuppression: false } })) {
+  for (const [name, audio] of Object.entries({ raw: { echoCancellation: false, noiseSuppression: false }, 'ec true': { echoCancellation: true, noiseSuppression: true }, 'ec remote-only': { echoCancellation: 'remote-only', noiseSuppression: true }, 'ec true again': { echoCancellation: true, noiseSuppression: true }, 'ec true, and again': { echoCancellation: true, noiseSuppression: true } })) {
     console.log('getUserMedia', name.padEnd(30), JSON.stringify(await page.evaluate(async (audio) => {
       const began = performance.now();
       try {

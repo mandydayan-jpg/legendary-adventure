@@ -10,7 +10,7 @@ export const FILES = {
   edge: places(['ProgramFiles(x86)', 'ProgramFiles'], 'Microsoft/Edge/Application/msedge.exe'),
 };
 export function openBrowser(name, url, extra = [], profile = mkdtempSync(path.join(tmpdir(), `lab-${name}-`))) {
-  const args = [`--app=${url}`, `--user-data-dir=${profile}`, '--start-fullscreen', '--no-first-run', '--no-default-browser-check', '--disable-background-mode', '--autoplay-policy=no-user-gesture-required', '--hide-crash-restore-bubble', '--remote-debugging-pipe', ...extra];
+  const args = [`--app=${url}`, `--user-data-dir=${profile}`, '--start-fullscreen', '--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required', '--hide-crash-restore-bubble', '--disable-component-update', '--remote-debugging-pipe', ...extra];
   const child = spawn(FILES[name], args, { detached: true, stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
   const waiting = new Map(); let next = 0; let buffer = '';
   const state = { child, profile, exited: null };

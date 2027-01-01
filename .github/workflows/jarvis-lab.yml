@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [macos-latest]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -35,7 +35,7 @@ jobs:
         working-directory: jarvis
       - run: node .github/lab/audio.mjs
 
-  window:
+  speech:
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
@@ -47,7 +47,7 @@ jobs:
           node-version: '24'
       - run: npm ci --omit=dev
         working-directory: jarvis
-      - run: node .github/lab/windows.mjs
+      - run: node .github/lab/speech.mjs
 
   mac-window:
     runs-on: macos-latest
