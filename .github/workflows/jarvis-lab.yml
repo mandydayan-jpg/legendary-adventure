@@ -15,9 +15,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  mac-audio:
-    runs-on: macos-latest
+  audio:
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -25,9 +29,11 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
-      - run: npm ci && npx playwright install chromium
+      - run: npm ci
         working-directory: jarvis
-      - run: node .github/lab/mac-audio.mjs
+      - run: npx playwright install chromium
+        working-directory: jarvis
+      - run: node .github/lab/audio.mjs
 
   window:
     runs-on: windows-latest
@@ -42,8 +48,17 @@ jobs:
       - run: npm ci --omit=dev
         working-directory: jarvis
       - run: node .github/lab/windows.mjs
-      - uses: actions/upload-artifact@v5
-        if: ${{ !cancelled() }}
+
+  mac-window:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
         with:
-          name: window
-          path: shots
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm ci --omit=dev
+        working-directory: jarvis
+      - run: node .github/lab/mac-window.mjs
