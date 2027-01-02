@@ -1,4 +1,4 @@
-// Coming back to Jarvis from the desktop of a Mac: what stops it, and what works every time.
+// Going to the desktop of a Mac and back, many times, with the code of the next version.
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -53,39 +53,26 @@ withFlags(`--remote-debugging-port=${PORT}`);
 await start(); await sleep(4_000);
 let tab = await page();
 const box = await tab.run('(() => { const r = [...document.querySelectorAll("#standby button")].find((b) => b.textContent.includes("מזעור")).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()');
-log('button at', box.join(), '\n ', onScreen());
 const click = async () => { for (const type of ['mousePressed', 'mouseReleased']) await tab.send('Input.dispatchMouseEvent', { type, x: box[0], y: box[1], button: 'left', clickCount: 1 }); };
-const title = (on) => tab.run(`[...document.querySelectorAll('.window-buttons button')].forEach((b) => { b.dataset.t ??= b.title; if (${on}) b.title = b.dataset.t; else b.removeAttribute('title'); }), 1`);
-const point = (x, y) => jxa(`ObjC.import('CoreGraphics'); $.CGWarpMouseCursorPosition($.CGPointMake(${x}, ${y}))`);
+const state = () => tab.run('document.visibilityState');
 const mine = () => sh('/usr/bin/osascript', '-l', 'JavaScript', '-e', `ObjC.import('CoreGraphics');
   ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(1, 0))).filter((w) => w.kCGWindowOwnerPID === ${pid()} && w.kCGWindowAlpha > 0).map((w) => w.kCGWindowLayer + ' ' + w.kCGWindowBounds.Width + 'x' + w.kCGWindowBounds.Height).join(' | ') || 'nothing'`);
-const app = () => `const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(${pid()});
-  const wait = (s) => $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(s)); ObjC.import('CoreGraphics');
-  const seen = () => ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(1, 0))).some((w) => w.kCGWindowOwnerPID === ${pid()} && w.kCGWindowLayer === 0 && w.kCGWindowBounds.Height > 200);`;
-const shows = {
-  'as now': () => askRunning(URL_, 'show'),
-  'unhide, wait, activate': () => jxa(`${app()} app.unhide; wait(0.4); app.activateWithOptions(3); wait(0.6); seen()`),
-  'again until it is seen': () => jxa(`${app()} app.activateWithOptions(3); wait(1); let tries = 1; while (!seen() && tries < 5) { tries += 1; app.hide; wait(0.3); app.activateWithOptions(3); wait(1); } tries + ' ' + seen()`),
-};
-const rounds = [
-  ['the explanation of the button, real pointer on it', { title: true, pointer: box }, 'as now'],
-  ['no explanation, real pointer on it', { title: false, pointer: box }, 'as now'],
-  ['the explanation, pointer far away', { title: true, pointer: [500, 500] }, 'as now'],
-  ['no explanation, pointer far away', { title: false, pointer: [500, 500] }, 'as now'],
-  ['the explanation', { title: true, pointer: box }, 'unhide, wait, activate'],
-  ['the explanation', { title: true, pointer: box }, 'again until it is seen'],
-];
-for (const [name, options, way] of rounds) {
-  for (let round = 1; round <= 3; round += 1) {
-    await title(options.title); await point(...options.pointer); await sleep(300);
-    await click(); await sleep(2_500);
-    const away = [await tab.run('document.visibilityState'), front(), mine()].join(' / ');
-    const answer = await shows[way](); await sleep(1_800);
-    const state = await tab.run('document.visibilityState');
-    log(`${state === 'visible' ? 'OK  ' : 'FAIL'} ${name} | ${way} | ${round}: away ${away} -> back ${state} ${front()} ${mine()} ${answer ?? ''}`);
-    if (state !== 'visible') { shot(`fail-${rounds.findIndex((r) => r[0] === name && r[2] === way) + 1}-${round}`); await jxa(`${app()} app.hide; wait(0.5); app.activateWithOptions(3)`); await sleep(1_500); log('     after another hide and activate:', await tab.run('document.visibilityState')); }
-    for (let i = 0; i < 3 && (await tab.run('document.visibilityState')) !== 'visible'; i += 1) { sh('/usr/bin/open', '-a', 'Safari', 'https://example.com/'); await sleep(2_500); await askRunning(URL_, 'show'); await sleep(1_500); log('     through Safari:', await tab.run('document.visibilityState')); }
-  }
+const until = async (wanted, ms) => { const began = Date.now(); while ((await state()) !== wanted && Date.now() - began < ms) await sleep(50); return Date.now() - began; };
+const show = async () => { const began = Date.now(); const ok = await askRunning(URL_, 'show').then(() => true, (error) => error.message); return `${ok} ${Date.now() - began} ms`; };
+const results = {};
+const count = (name, good) => { results[name] ??= [0, 0]; results[name][good ? 0 : 1] += 1; };
+const note = async (name, more) => { await sleep(700); const good = (await state()) === 'visible' && /\b0 1024x/.test(mine()); count(name, good); log(`${good ? 'OK  ' : 'FAIL'} ${name}: ${more} -> ${await state()} ${front()} ${mine()}`); if (!good) shot(`fail-${name.replaceAll(' ', '-')}-${results[name].join('-')}`); };
+const away = async () => { await click(); const ms = await until('hidden', 5_000); count('gone to the desktop', (await state()) === 'hidden'); return `hidden after ${ms} ms, front ${front()}`; };
+
+for (let i = 0; i < 10; i += 1) { const gone = await away(); await sleep(i % 2 ? 1_500 : 200); await note('button and back', `${gone}; ${await show()}`); }
+for (let i = 0; i < 5; i += 1) {
+  const gone = await away(); await sleep(500);
+  await jxa(`$.NSRunningApplication.runningApplicationWithProcessIdentifier(${pid()}).activateWithOptions(3)`); await sleep(1_500); // the way that used to fail
+  await note('back after a failed return', `${gone}; the old way: ${await state()}; ${await show()}`);
 }
+await note('already here', await show());
+sh('/usr/bin/open', '-a', 'Safari', 'https://example.com/'); await sleep(4_000); log('Safari in front:', await state(), front()); await note('from a link', await show());
+log('with a window of another program on the desktop:', await away()); shot('01-desktop-with-safari'); log(onScreen()); await note('from a link', await show());
+log('\nRESULTS', JSON.stringify(results));
 await askRunning(URL_, 'exit');
 process.exit(0);

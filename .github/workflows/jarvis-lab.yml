@@ -18,7 +18,7 @@ jobs:
   program:
     name: program (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 8
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -32,6 +32,7 @@ jobs:
           node-version: '24'
       - run: node .github/lab/candidate.mjs
       - run: node .github/lab/return.mjs
+      - run: node .github/lab/program.mjs
 
   files:
     if: false
