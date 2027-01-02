@@ -218,7 +218,7 @@ if (!isWindows) await step('the person quits with Cmd+Q', async () => {
 
 await step('two claps: wake, and come back from minimised', async () => {
   await start('close');
-  withFlags(`--remote-debugging-port=${PORT}`, '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-audio-capture=${sound}`);
+  withFlags(`--remote-debugging-port=${PORT}`, '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-audio-capture=${sound}`, ...(isWindows ? [] : ['--no-sandbox'])); // on a Mac the sandbox hides the sound file
   await start('min');
   const page = await control();
   await page.send('Browser.grantPermissions', { origin: URL_, permissions: ['audioCapture'] }).catch((error) => log('grant:', error.message));
