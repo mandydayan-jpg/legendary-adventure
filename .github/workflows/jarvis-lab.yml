@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: jarvis-lab-${{ github.ref }}
+  group: jarvis-lab-b-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

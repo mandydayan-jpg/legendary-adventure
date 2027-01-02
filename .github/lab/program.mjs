@@ -227,6 +227,7 @@ await step('two claps: wake, and come back from minimised', async () => {
   log('after claps:', await page.run(SIZE), await page.run('document.getElementById("mic-card").innerText'));
   await sleep(3_000);
   await page.click(button('#topbar button', 'מזעור')); await sleep(1_500);
+  for (let i = 0; i < 60 && (await page.run('document.visibilityState')) !== 'hidden'; i += 1) await sleep(100);
   log('minimised:', await page.run(SIZE), macWindows()); await look('minimised and waiting for claps', true);
   const began = Date.now();
   for (let i = 0; i < 90 && (await page.run('document.visibilityState')) !== 'visible'; i += 1) await sleep(500);

@@ -73,6 +73,21 @@ for (let i = 0; i < 5; i += 1) {
 await note('already here', await show());
 sh('/usr/bin/open', '-a', 'Safari', 'https://example.com/'); await sleep(4_000); log('Safari in front:', await state(), front()); await note('from a link', await show());
 log('with a window of another program on the desktop:', await away()); shot('01-desktop-with-safari'); log(onScreen()); await note('from a link', await show());
+await askRunning(URL_, 'exit'); await sleep(2_000);
+
+// Closing the window ends everything, in both browsers. Right after coming back, in the middle of it, and after a while.
+for (const browser of ['edge', 'chrome']) {
+  writeFileSync(path.join(home, 'settings.json'), JSON.stringify({ window: { browser } }));
+  for (const wait of [0, 400, 2_500]) {
+    await start('min'); await sleep(1_500); tab = await page(); await show(); await sleep(wait);
+    const mine_ = pid(); const began = Date.now();
+    await tab.run('setTimeout(() => window.close(), 50), 1').catch(() => {}); tab.close();
+    while ((await ping(4777)) && Date.now() - began < 25_000) await sleep(200);
+    const gone = !(await ping(4777)); const ms = Date.now() - began; await sleep(500);
+    const left = sh('/usr/bin/pgrep', '-f', '--', '--jarvis-window='); count(`closing ${browser}`, gone && !left);
+    log(`${gone && !left ? 'OK  ' : 'FAIL'} closing ${browser} ${wait} ms after coming back: server ${gone ? 'ended' : 'still there'} after ${ms} ms, browser left: ${left || 'nothing'} (was ${mine_})`);
+    if (!gone) { shot(`not-closed-${browser}-${wait}`); await askRunning(URL_, 'exit').catch(() => {}); await sleep(2_000); }
+  }
+}
 log('\nRESULTS', JSON.stringify(results));
-await askRunning(URL_, 'exit');
 process.exit(0);
