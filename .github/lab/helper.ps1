@@ -21,6 +21,7 @@ public static class Lab {
   [DllImport("user32.dll")] static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);
   [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint f, UIntPtr e);
   public static void Click(int x, int y, int times) { SetCursorPos(x, y); for (int i = 0; i < times; i++) { mouse_event(2, 0, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(40); mouse_event(4, 0, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(60); } }
+  public static void Combo(byte first, byte vk) { keybd_event(first, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(60); Key(vk); System.Threading.Thread.Sleep(60); keybd_event(first, 0, 2, UIntPtr.Zero); }
   public static void Key(byte vk) { keybd_event(vk, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(40); keybd_event(vk, 0, 2, UIntPtr.Zero); }
   [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint a, uint b, ref uint v, uint f);
   [DllImport("user32.dll", EntryPoint="SystemParametersInfo")] static extern bool SetInfo(uint a, uint b, IntPtr v, uint f);
@@ -38,6 +39,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       'windows' { $answer = [Lab]::Windows() }
       'click' { [Lab]::Click($request.x, $request.y, $request.times) }
       'key' { [Lab]::Key($request.vk) }
+      'combo' { [Lab]::Combo($request.first, $request.vk) }
       'type' { [System.Windows.Forms.SendKeys]::SendWait($request.text) }
       'screen' { $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $answer = "$($area.Width)x$($area.Height)" }
       'shot' {

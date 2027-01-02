@@ -86,11 +86,28 @@ const start = (...args) => new Promise((done) => {
   child.on('close', (code) => { log(`start ${args}: code ${code} after ${Date.now() - began} ms:`, out.trim().replace(/\s*\n\s*/g, ' / ').slice(0, 400)); done(code); });
 });
 
+/** The windows of Jarvis on a Mac, also hidden ones. */
+const macWindows = () => (isWindows ? '' : sh('/usr/bin/osascript', '-l', 'JavaScript', '-e', `ObjC.import('CoreGraphics'); const pids = [${sh('/usr/bin/pgrep', '-f', '--', '--jarvis-window=').split('\n').filter(Boolean).join()}];
+  const all = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(0, 0))).filter((w) => pids.includes(w.kCGWindowOwnerPID));
+  pids.join() + ' -> ' + all.map((w) => 'layer ' + w.kCGWindowLayer + ' ' + w.kCGWindowBounds.Width + 'x' + w.kCGWindowBounds.Height + ' alpha ' + w.kCGWindowAlpha + (w.kCGWindowIsOnscreen ? ' ON' : '')).join(' | ')`));
+/** Closes the browsers that are not Jarvis, and questions of the system that nobody answers here. */
+const tidy = async () => {
+  if (isWindows) log('closed:', ps(`Get-CimInstance Win32_Process | Where-Object { $_.Name -match '^(chrome|msedge)' -and $_.CommandLine -notlike '*--type=*' -and $_.CommandLine -notlike '*lab-home-*' } | ForEach-Object { taskkill /T /F /PID $_.ProcessId | Out-Null; $_.ProcessId }`).replace(/\s+/g, ' '));
+  else for (const name of ['UserNotificationCenter', 'Safari']) sh('/usr/bin/pkill', '-x', name);
+  await sleep(1_500);
+};
+
 log(process.version, process.platform, process.arch);
 // For this trial only: a way to look into the page, and a microphone that claps twice every 14 seconds.
 const sound = path.join(home, 'claps.wav');
 writeFileSync(sound, wav(scene([{ at: 11, wave: clap() }, { at: 11.4, wave: clap() }], { seconds: 14, rate: 48_000 }), 48_000));
 const engine = path.join(root, 'server', 'window.js');
+// What the program sees while its screen is not connected.
+const logic = path.join(root, 'server', 'program.js');
+const before = readFileSync(logic, 'utf8');
+const MARK = '    if (this.#ending || ticks !== this.#ticks) return;\n';
+if (before.split(MARK).length !== 2) throw new Error('program.js has changed');
+writeFileSync(logic, before.replace(MARK, () => `    console.log('tick', ticks, 'left', this.#hub.left, 'isOpen', isOpen, 'seen', this.#seen);\n${MARK}`));
 const original = readFileSync(engine, 'utf8');
 const withFlags = (...flags) => writeFileSync(engine, original.replace("  '--no-first-run',", `  '--no-first-run', ${flags.map((flag) => JSON.stringify(flag)).join(', ')},`));
 withFlags(`--remote-debugging-port=${PORT}`);
@@ -100,7 +117,7 @@ if (isWindows) {
   log('foreground lock', await screen({ do: 'lock', ms: 200_000 }));
   ps('(New-Object -ComObject Shell.Application).MinimizeAll()');
   await sleep(1_000);
-} else for (const app of ['Google Chrome', 'Microsoft Edge']) sh('/usr/bin/xattr', '-dr', 'com.apple.quarantine', `/Applications/${app}.app`);
+} else for (const app of ['Google Chrome', 'Microsoft Edge']) log(app, sh('/usr/bin/xattr', '-dr', 'com.apple.quarantine', `/Applications/${app}.app`) || 'ready');
 await look('desktop', true);
 
 await step('first start', async () => {
@@ -121,9 +138,9 @@ await step('minimise with the button, and come back with the icon', async () => 
   await page.click('document.getElementById("wake")'); await sleep(5_000);
   await look('awake', true);
   await page.click(button('#topbar button', 'מזעור')); await sleep(2_500);
-  await look('minimised', true); log(await page.run(SIZE));
+  await look('minimised', true); log(await page.run(SIZE), macWindows());
   await start('min'); await sleep(2_500);
-  await look('back with the icon', true); log(await page.run(SIZE));
+  await look('back with the icon', true); log(await page.run(SIZE), macWindows());
   page.close();
 });
 
@@ -168,23 +185,39 @@ await step('the other browser', async () => {
   if (!others.length) return;
   log(JSON.stringify(await api('POST', '/api/window', { do: 'switch', browser: others[0] }))); await sleep(1_500);
   const page = await control(); await sleep(5_000);
-  await look(`changed to ${others[0]}`, true); log(await page.run(SIZE), JSON.stringify((await api('GET', '/api/state')).window));
+  await look(`changed to ${others[0]}`, true); log(macWindows()); log(await page.run(SIZE), JSON.stringify((await api('GET', '/api/state')).window));
   log('voices:', await page.run('new Promise((done) => setTimeout(() => done(speechSynthesis.getVoices().filter((v) => /^(he|iw)/i.test(v.lang)).map((v) => v.name + " local=" + v.localService).join()), 2500))'));
   // The browser's own question, in the window of the program.
   await page.click(button('#mic-card button', 'להפעיל מיקרופון')); await sleep(3_000);
   await look('the microphone question', true);
   page.close();
+  await tidy(); await look('after tidying', true);
 });
 
 await step('the person closes the window', async () => {
   await start('min'); await sleep(2_000);
   const began = Date.now();
-  if (isWindows) { await look('before closing'); await screen({ do: 'type', text: '%{F4}' }); } else { const page = await control(); await page.run('setTimeout(() => window.close(), 50), 1'); page.close(); }
+  if (isWindows) {
+    await look('before closing');
+    await screen({ do: 'combo', first: 0x12, vk: 0x73 }); await sleep(3_000);
+    await look('after the keys'); log(left());
+  } else { const page = await control(); await page.run('setTimeout(() => window.close(), 50), 1'); page.close(); }
+  for (let i = 0; i < 4; i += 1) { await sleep(1_500); log(macWindows(), Boolean(await ping(4777))); }
   await until('closed'); log('the server ended after', Date.now() - began, 'ms'); await sleep(1_500);
   log('left:', left()); await look('closed', true);
 });
 
+if (!isWindows) await step('the person quits with Cmd+Q', async () => {
+  await start('min'); await sleep(3_000);
+  log(macWindows());
+  const began = Date.now();
+  log(sh('/usr/bin/osascript', '-l', 'JavaScript', '-e', `ObjC.import('AppKit'); $.NSRunningApplication.runningApplicationWithProcessIdentifier(${sh('/usr/bin/pgrep', '-f', '--', '--jarvis-window=').split('\n')[0]}).terminate`));
+  await until('closed'); log('the server ended after', Date.now() - began, 'ms'); await sleep(1_000);
+  log('left:', left()); await look('quit', true);
+});
+
 await step('two claps: wake, and come back from minimised', async () => {
+  await start('close');
   withFlags(`--remote-debugging-port=${PORT}`, '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-audio-capture=${sound}`);
   await start('min');
   const page = await control();
@@ -194,7 +227,7 @@ await step('two claps: wake, and come back from minimised', async () => {
   log('after claps:', await page.run(SIZE), await page.run('document.getElementById("mic-card").innerText'));
   await sleep(3_000);
   await page.click(button('#topbar button', 'מזעור')); await sleep(1_500);
-  log('minimised:', await page.run(SIZE)); await look('minimised and waiting for claps');
+  log('minimised:', await page.run(SIZE), macWindows()); await look('minimised and waiting for claps', true);
   const began = Date.now();
   for (let i = 0; i < 90 && (await page.run('document.visibilityState')) !== 'visible'; i += 1) await sleep(500);
   await sleep(1_500); log('back after', Date.now() - began, 'ms:', await page.run(SIZE)); await look('back with claps', true);
@@ -203,14 +236,14 @@ await step('two claps: wake, and come back from minimised', async () => {
 });
 
 await step('from the icon on the desktop', async () => {
-  writeFileSync(engine, original);
+  writeFileSync(engine, original); await tidy();
   if (isWindows) {
     // As the installation makes it, without the change that start.cjs adds.
     ps(`$folder = [Environment]::GetFolderPath('Desktop'); [IO.File]::Create("$folder\\Jarvis.lnk").Close(); $link = (New-Object -ComObject Shell.Application).NameSpace($folder).ParseName('Jarvis.lnk').GetLink; $link.Path = '${path.join(root, 'start-windows.bat')}'; $link.WorkingDirectory = '${root}'; $link.SetIconLocation('${path.join(root, 'install', 'jarvis.ico')}', 0); $link.Save()`);
     process.env.JARVIS_HOME = home; await start(); await start('close');
     log('icon:', ps("$link = (New-Object -ComObject Shell.Application).NameSpace([Environment]::GetFolderPath('Desktop')).ParseName('Jarvis.lnk').GetLink; \"$($link.Path) | $($link.Arguments) | $($link.ShowCommand)\""));
     ps('(New-Object -ComObject Shell.Application).MinimizeAll()'); await sleep(1_000);
-    await screen({ do: 'click', x: 800, y: 400, times: 1 }); await sleep(500);
+    await screen({ do: 'click', x: 1300, y: 650, times: 1 }); await sleep(500);
     await screen({ do: 'type', text: 'jarvis' }); await sleep(800); await look('icon chosen', true);
     await screen({ do: 'key', vk: 13 });
   } else {
