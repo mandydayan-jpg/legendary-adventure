@@ -152,11 +152,17 @@ export class Narrator {
 
 export const canListen = Recognition !== null;
 
+/** מי מזהה את המילים, ומקבל לשם כך את הקול. */
+export function speechService() {
+  const { userAgent } = navigator;
+  return /Edg\//.test(userAgent) ? 'של Microsoft' : /Chrome\//.test(userAgent) ? 'של Google' : 'של הדפדפן';
+}
+
 const ERRORS = {
-  'not-allowed': 'אין הרשאה למיקרופון. אפשר לאשר אותה בהגדרות האתר בדפדפן.',
+  'not-allowed': 'אין הרשאה למיקרופון. הדרך לאשר אותו מופיעה בהגדרות, תחת "כללי וקול".',
   'service-not-allowed': 'הדפדפן חוסם את זיהוי הדיבור. כדאי לנסות ב-Chrome או ב-Edge.',
   'audio-capture': 'לא נמצא מיקרופון במחשב',
-  network: 'שירות זיהוי הדיבור של הדפדפן לא זמין כרגע',
+  network: 'שירות זיהוי הדיבור לא זמין כרגע',
   'language-not-supported': 'הדפדפן הזה לא מזהה דיבור בעברית',
 };
 

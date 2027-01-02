@@ -36,7 +36,7 @@ function listen(server, port) {
   });
 }
 
-export async function startServer({ port, dataDir, platform = createPlatform(), fetchImpl = fetch, sources = SOURCES, autoRefresh = true, home, logger = console, createBrain = null }) {
+export async function startServer({ port, dataDir, platform = createPlatform(), fetchImpl = fetch, sources = SOURCES, autoRefresh = true, home, logger = console, createBrain = null, program = null }) {
   ensurePrivateDirectory(dataDir);
   const server = createServer();
   const actualPort = await listen(server, port);
@@ -73,7 +73,8 @@ export async function startServer({ port, dataDir, platform = createPlatform(), 
     res.set('Cache-Control', 'no-store');
     res.sendFile('index.html', { root: PUBLIC_DIR, cacheControl: false });
   });
-  app.get('/api/ping', (req, res) => res.json({ app: 'jarvis' }));
+  // program: אפשר לבקש ממנו להיפתח או להיסגר, דרך /api/window.
+  app.get('/api/ping', (req, res) => res.json({ app: 'jarvis', program: program !== null }));
   const files = { index: false, setHeaders: (res) => res.set('Cache-Control', 'no-cache') };
   app.use(express.static(PUBLIC_DIR, files));
   app.use('/vendor/hands', express.static(HAND_ENGINE_DIR, files));
@@ -103,12 +104,18 @@ export async function startServer({ port, dataDir, platform = createPlatform(), 
       log: log.recent(60),
       contacts: contacts.list(),
       platform: { name: platform.name, shell: platform.shellName },
+      window: program?.info() ?? null,
     });
   });
   api.get('/events', (req, res) => {
-    events.subscribe(res);
+    events.subscribe(res, { screen: String(req.query.screen ?? ''), own: program?.owns(req.query.program) ?? false });
     brain?.summarize();
   });
+  api.post('/goodbye', (req, res) => {
+    events.goodbye(String(req.query.screen ?? ''));
+    res.json({ ok: true });
+  });
+  if (program) api.post('/window', async (req, res) => res.json(await program.act(req.body)));
 
   api.post('/command', async (req, res) => {
     const { text, run } = req.body;
@@ -172,6 +179,13 @@ export async function startServer({ port, dataDir, platform = createPlatform(), 
   api.post('/approvals/:id/edit', async (req, res) => res.json({ approval: await engine.edit(req.params.id, req.body.changes) }));
   api.post('/approvals/:id/restart', (req, res) => res.json({ approval: engine.restart(req.params.id) }));
   api.post('/approvals/:id/cancel', (req, res) => res.json({ approval: engine.cancel(req.params.id) }));
+  /** פותח ב-WhatsApp את ההודעה שכבר קיבלה שני אישורים. הכתובת נלקחת מהפעולה עצמה, ולא מהמסך. */
+  api.post('/approvals/:id/open', async (req, res) => {
+    const item = engine.list().find(({ id, state }) => id === req.params.id && state === 'handed_off');
+    if (!item) throw new UserError('אין הודעה מאושרת לפתוח', { status: 409 });
+    await platform.openUrl(item.result.openUrl);
+    res.json({ ok: true });
+  });
 
   api.get('/system', async (req, res) => res.json(await systemStatus({ paths })));
   if (brain) api.post('/settings/test-ai', async (req, res) => {
@@ -215,9 +229,11 @@ export async function startServer({ port, dataDir, platform = createPlatform(), 
     refreshInBackground(markets);
   }
 
+  const url = `http://127.0.0.1:${actualPort}`;
+  program?.attach({ url, hub: events, settings });
   return {
     port: actualPort,
-    url: `http://127.0.0.1:${actualPort}`,
+    url,
     news,
     markets,
     engine,

@@ -15,13 +15,15 @@ where node >nul 2>nul
 if errorlevel 1 goto no_node
 
 :start
-node start.cjs
+node start.cjs %1
 if errorlevel 21 goto failed
 if errorlevel 20 goto no_node
 if errorlevel 1 goto failed
+rem Jarvis has its own window now, and this one closes.
 exit /b 0
 
 :no_node
+if "%~1"=="min" goto again
 echo.
 echo   Jarvis needs Node.js, which is free. The page that opens now explains how to install it.
 echo.
@@ -38,8 +40,14 @@ pause
 exit /b 1
 
 :failed
+if "%~1"=="min" goto again
 echo.
-echo   Jarvis stopped. The reason is written above.
+echo   Jarvis did not open. The reason is written above.
 echo.
 pause
 exit /b 1
+
+rem The icon starts this file in a minimized window. When there is something to read or to wait for, it starts again in an open one.
+:again
+start "Jarvis" cmd.exe /d /c ""%~f0""
+exit /b 0

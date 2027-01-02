@@ -33,8 +33,9 @@ async function browserWithSound(t, sound) {
  * פותח את המסך, ורושם כל תקלה בדפדפן וכל פנייה לכתובת שמחוץ למחשב.
  * @param sound קובץ WAV שנשמע במיקרופון. ההרשאה כבר ניתנה.
  * @param prepare קוד שרץ בדף לפני המסך עצמו
+ * @param query מה שמופיע בכתובת אחרי הסימן ?
  */
-export async function openScreen(t, { awake = true, sound = null, prepare = () => {}, ...options } = {}) {
+export async function openScreen(t, { awake = true, sound = null, prepare = () => {}, query = '', ...options } = {}) {
   const app = await startTestServer(t, { sources: SOURCES, fetchImpl: fakeFetch(feedRoutes(Date.now())), ...options });
   await Promise.all([app.server.news.refresh(), app.server.markets.refresh()]);
   const context = await (sound ? await browserWithSound(t, sound) : browser).newContext({ locale: 'he-IL', viewport: { width: 1440, height: 900 }, ...(sound && { permissions: ['microphone'] }) });
@@ -56,7 +57,7 @@ export async function openScreen(t, { awake = true, sound = null, prepare = () =
   const page = await context.newPage();
   page.on('pageerror', (error) => problems.push(error.message));
   page.on('console', (message) => message.type() === 'error' && problems.push(message.text()));
-  await page.goto(app.base);
+  await page.goto(`${app.base}/${query}`);
   await page.waitForFunction(() => document.querySelectorAll('.panel').length > 5);
   const screen = {
     ...app, page, outside, problems,

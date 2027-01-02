@@ -6,7 +6,8 @@ import { microphones } from './ears.js';
 import { gestureTable } from './hands/tutorial.js';
 import { micStatus } from './mic.js';
 import { logRow } from './panels.js';
-import { canListen, hebrewVoices } from './voice.js';
+import { BROWSERS } from './program.js';
+import { canListen, hebrewVoices, speechService } from './voice.js';
 
 const TABS = [
   ['help', 'מה אפשר לבקש'],
@@ -55,7 +56,7 @@ const AI_SERVICES = [
   },
 ];
 
-export function createDrawer({ state, onCommand, onSettings, onTutorial, onSample, talk }) {
+export function createDrawer({ state, onCommand, onSettings, onTutorial, onSample, talk, program }) {
   const dialog = $('drawer');
   let current = 'general';
   let micBox = null;
@@ -98,23 +99,31 @@ export function createDrawer({ state, onCommand, onSettings, onTutorial, onSampl
       const chosen = voices.find((voice) => voice.name === settings.voice.name) ?? voices[0];
       const online = h('span');
       const tellIfOnline = (voice) => {
-        online.textContent = voice?.localService === false ? 'הקול הזה נוצר בשירות מקוון של הדפדפן, ולכן הטקסט המוקרא נשלח אליו.' : '';
+        online.textContent = voice?.localService === false ? `הקול הזה נוצר בשירות המקוון ${speechService()}, ולכן הטקסט המוקרא נשלח אליו.` : '';
       };
       tellIfOnline(chosen);
+      const { browser, others } = state.window ?? { others: [] };
       return [
         row('איך לפנות אליך', h('input', { type: 'text', maxlength: 40, value: settings.displayName, onchange: (event) => save({ displayName: event.target.value }) }), 'השם נאמר בתחילת התדריך'),
         h('h3', null, 'הקראה'),
         row('הקראה בקול', toggle(settings.voice.enabled, (enabled) => save({ voice: { enabled } }))),
         voices.length
           ? row('קול', h('select', { dir: 'ltr', onchange: (event) => { tellIfOnline(voices[event.target.selectedIndex]); save({ voice: { name: event.target.value } }); } }, voices.map((voice) => h('option', { value: voice.name, selected: voice === chosen }, voice.name))), online)
-          : h('p', { class: 'warning' }, 'בדפדפן הזה לא נמצא קול בעברית, ולכן יוצגו כתוביות בלבד. ב-Windows כדאי לפתוח את המערכת ב-Microsoft Edge, או להתקין דיבור בעברית: הגדרות, שעה ושפה, שפה.'),
+          : [
+            h('p', { class: 'warning' }, 'לא נמצא כאן קול בעברית, ולכן מוצגות כתוביות בלבד. ב-Microsoft Edge יש קולות בעברית, ואפשר גם להתקין דיבור בעברית ב-Windows: הגדרות, שעה ושפה, שפה.'),
+            others.includes('edge') && h('button', { class: 'btn', type: 'button', onclick: () => program.switchTo('edge') }, 'לעבור ל-Edge'),
+          ],
         row('מהירות', h('input', { type: 'range', min: 0.7, max: 1.5, step: 0.05, value: settings.voice.rate, onchange: (event) => save({ voice: { rate: Number(event.target.value) } }) })),
         h('button', { class: 'btn', type: 'button', onclick: onSample }, 'השמעת דוגמה'),
         h('h3', null, 'מיקרופון'),
         micBox = h('div', { class: 'stack' }),
-        row('התעוררות בשתי מחיאות כף', toggle(settings.voice.clapWake, (clapWake) => save({ voice: { clapWake } })), 'פועל במסך ההמתנה. הקול מנותח במחשב הזה בלבד ולא נשמר.'),
+        row('התעוררות בשתי מחיאות כף', toggle(settings.voice.clapWake, (clapWake) => save({ voice: { clapWake } })), `פועל במסך ההמתנה${program.inWindow ? ', וגם מחזיר את החלון כשהוא ממוזער' : ''}. הקול מנותח במחשב הזה בלבד ולא נשמר.`),
         row('לעצור את ההקראה כשמתחילים לדבר', toggle(settings.voice.bargeIn, (bargeIn) => save({ voice: { bargeIn } })), 'המחשב שם לב לבד שמישהו מדבר. אחרי תשובה אפשר להמשיך לדבר עוד כמה שניות, בלי ללחוץ.'),
-        row('האזנה קבועה לשם "ג׳רוויס"', toggle(settings.voice.alwaysListen, (alwaysListen) => save({ voice: { alwaysListen } })), canListen ? 'כשהאפשרות פועלת, הדפדפן שולח את הקול מהמיקרופון לשירות זיהוי הדיבור שלו (למשל Google ב-Chrome). לכן היא כבויה עד שמפעילים אותה.' : 'הדפדפן הזה לא תומך בזיהוי דיבור. כדאי לנסות ב-Chrome או ב-Edge.'),
+        row('האזנה קבועה לשם "ג׳רוויס"', toggle(settings.voice.alwaysListen, (alwaysListen) => save({ voice: { alwaysListen } })), canListen ? `כשהאפשרות פועלת, כל מה שהמיקרופון שומע נשלח לשירות הדיבור ${speechService()}. לכן היא כבויה עד שמפעילים אותה.` : 'הדפדפן הזה לא תומך בזיהוי דיבור. כדאי לנסות ב-Chrome או ב-Edge.'),
+        others.length > 0 && [
+          h('h3', null, 'החלון'),
+          row('מי מפעיל אותו', h('select', { onchange: (event) => program.switchTo(event.target.value) }, [browser, ...others].map((name) => h('option', { value: name, selected: name === browser }, BROWSERS[name]))), 'הקולות וזיהוי הדיבור מגיעים מ-Chrome או מ-Edge שמותקן במחשב, והם שונים זה מזה. בהחלפה המסך נפתח מחדש, וצריך לאשר את המיקרופון שוב.'),
+        ],
       ];
     },
 

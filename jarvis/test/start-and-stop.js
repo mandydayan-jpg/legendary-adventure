@@ -1,75 +1,72 @@
-/** עזר לבדיקות שמפעילות קבצים אמיתיים: start-file.js ו-install-file.js. */
+/** עזר לבדיקות שמפעילות את התוכנה עצמה: start-file.js ו-install-file.js. */
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { once } from 'node:events';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { ping } from '../server/running.js';
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const isWindows = process.platform === 'win32';
+export const URL_OPEN = 'http://127.0.0.1:4777';
 
 /** אפשרות ל-Node שחוסמת את הפנייה לאתרי החדשות והשווקים, ומדפיסה איזה Node רץ. */
 export const OFFLINE = `--import=${new URL('./fixtures/offline.mjs', import.meta.url)}`;
 
-/** פותח חלון ומחכה עד שמופיע בו הטקסט. */
-export async function openUntil(pattern, [command, args], options) {
-  const child = spawn(command, args, { ...options, detached: !isWindows, stdio: ['ignore', 'pipe', 'pipe'] });
-  const exited = once(child, 'exit');
-  const opened = {
-    output: '',
-    async close() {
-      if (isWindows) spawnSync('taskkill', ['/pid', String(child.pid), '/t', '/f']);
-      else {
-        try {
-          process.kill(-child.pid);
-        } catch (error) {
-          if (!['ESRCH', 'EPERM'].includes(error.code)) throw error; // כבר נסגר לבד
-        }
-      }
-      await exited;
-    },
-  };
-  try {
-    opened.match = await new Promise((resolve, reject) => {
-      const fail = (reason) => reject(new Error(`${reason}:\n${opened.output}`));
-      const read = (chunk) => {
-        opened.output += chunk;
-        const found = opened.output.match(pattern);
-        if (found) resolve(found);
-      };
-      child.stdout.setEncoding('utf8').on('data', read);
-      child.stderr.setEncoding('utf8').on('data', read);
-      child.on('error', reject);
-      child.on('close', (code) => fail(`נסגר עם קוד ${code}`));
-      setTimeout(fail, 8 * 60_000, 'לא הופיע בזמן').unref();
+/**
+ * מריץ קובץ כמו בלחיצה כפולה, עד שחלון הפקודות נסגר.
+ * @param until ביטוי שאחריו סוגרים את החלון, כשהוא מחכה למישהו שילחץ
+ * @returns קוד היציאה, מה שהופיע בחלון, וכמה שניות עברו
+ */
+export async function run([command, args], options, { until = null } = {}) {
+  const startedAt = Date.now();
+  const child = spawn(command, args, { ...options, stdio: ['ignore', 'pipe', 'pipe'] });
+  const stop = () => (isWindows ? spawnSync('taskkill', ['/pid', String(child.pid), '/t', '/f']) : child.kill());
+  let output = '';
+  for (const stream of [child.stdout, child.stderr]) {
+    stream.setEncoding('utf8').on('data', (chunk) => {
+      output += chunk;
+      if (until?.test(output)) stop();
     });
-    return opened;
-  } catch (error) {
-    await opened.close();
-    throw error;
+  }
+  const timer = setTimeout(stop, 8 * 60_000);
+  const code = await new Promise((resolve, reject) => child.on('error', reject).on('close', resolve));
+  clearTimeout(timer);
+  return { code, output, seconds: Math.round((Date.now() - startedAt) / 1_000) };
+}
+
+/** מה שהתוכנה רשמה לעצמה בתיקיית הנתונים, כדי להבין למה הפעלה נכשלה. */
+export function readLog(dataDir) {
+  const file = path.join(dataDir, 'jarvis.log');
+  return existsSync(file) ? `\n--- jarvis.log\n${readFileSync(file, 'utf8')}` : '';
+}
+
+/** המסך עלה בחלון של התוכנה, והוא עובד. @returns מצב המערכת */
+export async function checkOpen() {
+  const page = await fetch(URL_OPEN);
+  assert.equal(page.status, 200);
+  assert.match(await page.text(), /<html lang="he" dir="rtl"/);
+  const response = await fetch(`${URL_OPEN}/api/state`, { headers: { cookie: page.headers.get('set-cookie').split(';')[0] } });
+  assert.equal(response.status, 200);
+  const state = await response.json();
+  assert.ok(state.window, 'המסך נפתח בלשונית ולא בחלון של התוכנה');
+  assert.equal((await fetch(`${URL_OPEN}/vendor/hands/vision_bundle.mjs`)).status, 200);
+  return state;
+}
+
+/** מחכה שהתוכנה תעלה, או שלא יישאר ממנה כלום. */
+export async function waitUntil(what, seconds = 60) {
+  const end = Date.now() + seconds * 1_000;
+  while (Boolean(await ping(4777)) !== (what === 'open')) {
+    assert.ok(Date.now() < end, what === 'open' ? 'התוכנה לא עלתה' : 'התוכנה לא נסגרה');
+    await sleep(250);
   }
 }
 
-/**
- * מפעיל את המערכת, בודק שהמסך עולה, וסוגר.
- * @returns כל מה שהופיע בחלון עד שהמסך עלה, מצב המערכת, והזמן שזה לקח
- */
-export async function startAndStop(command, options, whileOpen = () => {}) {
-  const startedAt = Date.now();
-  const opened = await openUntil(/Jarvis is running: (\S+)/, command, options);
-  try {
-    const seconds = Math.round((Date.now() - startedAt) / 1_000);
-    const url = opened.match[1];
-    const page = await fetch(url);
-    assert.equal(page.status, 200);
-    const cookie = page.headers.get('set-cookie').split(';')[0];
-    assert.match(await page.text(), /<html lang="he" dir="rtl"/);
-    const state = await fetch(`${url}/api/state`, { headers: { cookie } });
-    assert.equal(state.status, 200);
-    assert.equal((await fetch(`${url}/vendor/hands/vision_bundle.mjs`)).status, 200);
-    await whileOpen();
-    return { output: opened.output, state: await state.json(), seconds };
-  } finally {
-    await opened.close();
-  }
+/** סוגר את החלון בכוח, כאילו הדפדפן שמפעיל אותו קרס. */
+export function killWindow(dataDir) {
+  const profile = path.join(dataDir, 'window-');
+  if (isWindows) spawnSync('powershell.exe', ['-NoProfile', '-Command', "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like ('*' + $env:PROFILE_DIR + '*') -and $_.Name -match '^(chrome|msedge)' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"], { env: { ...process.env, PROFILE_DIR: profile } });
+  else spawnSync('pkill', ['-f', '--', `--user-data-dir=${profile}`]);
 }

@@ -1,6 +1,7 @@
 /** המיקרופון על המסך: בקשת ההרשאה, הוכחה שהוא באמת שומע, והסבר כשמשהו לא בסדר. */
 import { $, h } from './dom.js';
-import { canListen } from './voice.js';
+import { program } from './program.js';
+import { canListen, speechService } from './voice.js';
 
 const LATER_KEY = 'jarvis-mic-later';
 const CLAPS_MS = 1_200;
@@ -16,6 +17,7 @@ export function micStatus(talk) {
   const { mic, permission } = talk;
   if (mic.problem) return [h('p', { class: 'warning' }, mic.problem), button('לנסות שוב', () => talk.allow())];
   if (mic.on) return meter(mic.label);
+  if (permission === 'denied' && program.inWindow) return [h('p', { class: 'warning' }, 'המיקרופון חסום, כי כך נבחר כשהופיעה השאלה אם לאשר אותו. המסך ייפתח מחדש, והשאלה תופיע שוב.'), button('לשאול אותי שוב', program.askAgain)];
   if (permission === 'denied') return [h('p', { class: 'warning' }, 'המיקרופון חסום בדפדפן. לוחצים על הסמל שליד הכתובת, בראש החלון, ומאשרים אותו.')];
   if (permission === 'prompt') return [button('להפעיל מיקרופון', () => talk.allow())];
   return [];
@@ -36,7 +38,7 @@ export function createMicCard({ talk, getVoice }) {
   let note = '';
 
   const words = canListen
-    ? ' את המילים מזהה שירות הדיבור של הדפדפן, למשל של Google ב-Chrome, ולכן מה שנאמר נשלח אליו.'
+    ? ` את המילים מזהה שירות הדיבור ${speechService()}, ולכן מה שנאמר נשלח אליו.`
     : ' הדפדפן הזה לא מזהה מילים, ולכן את הבקשות כותבים.';
   const invitation = () => [
     h('h2', null, 'להעיר במחיאות כף, ולעצור את ההקראה בדיבור'),

@@ -66,4 +66,7 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
+      # A browser that nobody opened yet on this Mac is checked for minutes before it starts.
+      - run: xattr -dr com.apple.quarantine "/Applications/Google Chrome.app" "/Applications/Microsoft Edge.app"
+        if: runner.os == 'macOS'
       - run: node test/${{ matrix.file }}.js

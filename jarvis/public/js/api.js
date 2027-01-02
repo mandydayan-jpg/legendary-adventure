@@ -16,7 +16,7 @@ export async function api(method, url, body) {
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new ApiError('אין חיבור לשרת. כדאי לבדוק שהחלון של ג׳רוויס פתוח במחשב.', 0, 'offline');
+    throw new ApiError('אין חיבור לשרת. כדאי לסגור את ג׳רוויס ולפתוח אותו שוב.', 0, 'offline');
   }
   if (response.status === 401) {
     // השרת הופעל מחדש, והמסך צריך מפתח חדש.
@@ -31,17 +31,31 @@ export async function api(method, url, body) {
 export const get = (url) => api('GET', url);
 export const post = (url, body = {}) => api('POST', url, body);
 
-/** עדכונים חיים. אחרי ניתוק הדפדפן מתחבר לבד, ואז נטענת תמונת מצב מלאה. */
-export function connectEvents({ onOpen, onLost, handlers }) {
-  const source = new EventSource('/api/events');
+/** המסך שהתוכנה פתחה: window בחלון משלה, tab בלשונית. ריק כשהמסך נפתח בדרך אחרת. */
+export const place = new URLSearchParams(location.search).get('program') ?? '';
+const SCREEN = crypto.randomUUID();
+
+/** המסך נסגר או נטען מחדש. בלי זה השרת לא יודע אם הוא רק התנתק לרגע. */
+window.addEventListener('pagehide', () => navigator.sendBeacon(`/api/goodbye?screen=${SCREEN}`));
+
+/**
+ * עדכונים חיים. אחרי ניתוק הדפדפן מתחבר לבד, ואז נטענת תמונת מצב מלאה.
+ * onReplaced: ג׳רוויס נפתח במסך אחר, והמסך הזה צריך להשתתק.
+ */
+export function connectEvents({ onOpen, onLost, onReplaced, handlers }) {
+  const source = new EventSource(`/api/events?${new URLSearchParams({ screen: SCREEN, program: place })}`);
   source.addEventListener('open', onOpen);
+  source.addEventListener('replaced', () => {
+    source.close();
+    onReplaced();
+  });
   source.addEventListener('error', () => {
     onLost();
     if (source.readyState !== EventSource.CLOSED) return;
     // הערוץ נסגר לגמרי, למשל כי השרת הופעל מחדש. בקשה רגילה תטען את המסך מחדש אם המפתח התחלף.
     setTimeout(async () => {
       await get('/state').catch(() => null);
-      connectEvents({ onOpen, onLost, handlers });
+      connectEvents({ onOpen, onLost, onReplaced, handlers });
     }, 3_000);
   });
   for (const [type, handler] of Object.entries(handlers)) source.addEventListener(type, (event) => handler(JSON.parse(event.data)));

@@ -11,6 +11,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   email: { host: '', port: 465, user: '', pass: '', fromName: '' },
   whatsapp: { openWith: 'link' },
   ai: { apiKey: '', model: 'claude-opus-5-6', autoSummaries: false },
+  window: { browser: '' }, // ריק: לפי הדפדפן הרגיל של המחשב והקולות שמותקנים בו
 });
 
 const SECRETS = [
@@ -80,6 +81,7 @@ const SCHEMA = {
     model: [text(100), 'מודל'],
     autoSummaries: [flag, 'תקצירי חדשות'],
   },
+  window: { browser: [oneOf('', 'chrome', 'edge'), 'הדפדפן שמפעיל את החלון'] },
 };
 
 function applyPatch(current, patch, schema, trail = '') {

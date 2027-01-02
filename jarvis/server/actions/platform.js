@@ -2,6 +2,8 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import trash from 'trash';
 import { UserError } from '../errors.js';
 
 /**
@@ -70,6 +72,8 @@ export function launch(file, args = [], { graceMs = 1_500 } = {}) {
   });
 }
 
+// הכתובת המלאה, כדי שזה יעבוד גם כשה-PATH במחשב חסר או השתבש.
+const POWERSHELL = path.win32.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 const POWERSHELL_PRELUDE = `$ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch {}
@@ -80,7 +84,7 @@ try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } c
  * לא משתמשים ב-EncodedCommand, כי איתו השגיאות חוזרות כ-XML ולא כטקסט.
  */
 export function powershell(script, options = {}) {
-  return runProcess('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', POWERSHELL_PRELUDE + script], options);
+  return runProcess(POWERSHELL, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', POWERSHELL_PRELUDE + script], options);
 }
 
 async function powershellOrThrow(script, options) {
@@ -95,6 +99,13 @@ async function powershellOrThrow(script, options) {
 }
 
 const MAC_OSASCRIPT = '/usr/bin/osascript';
+
+/** פנייה ישירה למערכת של Mac, ב-JavaScript. */
+export async function macScript(script, args = []) {
+  const result = await runProcess(MAC_OSASCRIPT, ['-l', 'JavaScript', '-e', `ObjC.import('AppKit'); ${script}`, ...args]);
+  if (result.code !== 0) throw new Error(result.stderr.trim().split('\n')[0] || `קוד ${result.code}`);
+  return result.stdout.trim();
+}
 
 /** AppleScript עם ארגומנטים, בלי להדביק טקסט לתוך הסקריפט. */
 async function osascript(lines, args = []) {
@@ -116,9 +127,31 @@ async function firstAvailable(candidates, unavailable) {
   throw new UserError(unavailable);
 }
 
+/**
+ * הסמל Jarvis מפעיל קובץ פקודות, והחלון השחור שלו לא צריך להופיע. לכן הוא נפתח ממוזער.
+ * מסודר כאן ולא בקובץ ההתקנה, כדי שגם קובץ התקנה ישן יביא את זה.
+ */
+export const minimizeIcons = () => powershellOrThrow(`$shell = New-Object -ComObject Shell.Application
+foreach ($place in 'Desktop', 'Programs') {
+  $icon = $shell.NameSpace([Environment]::GetFolderPath($place)).ParseName('Jarvis.lnk')
+  if (-not $icon) { continue }
+  $link = $icon.GetLink
+  if ((Split-Path $link.Path -Leaf) -ne 'start-windows.bat') { continue }
+  $link.Arguments = 'min'
+  $link.ShowCommand = 7
+  $link.Save()
+}`);
+
 const FOLDERS = ['desktop', 'documents', 'downloads', 'pictures', 'music', 'videos'];
 
+// התוכנה הקטנה שמעבירה לסל המיחזור. מפעילים אותה מכאן, כי בלי windowsHide נפתח לרגע חלון שחור.
+const RECYCLE = path.join(path.dirname(fileURLToPath(import.meta.resolve('trash'))), 'lib', 'windows-trash.exe');
+
 const windows = {
+  async trash(target) {
+    const result = await runProcess(RECYCLE, [target], { timeoutMs: 120_000 });
+    if (result.code !== 0) throw new Error(result.stderr.trim() || `קוד ${result.code}`);
+  },
   async knownFolders() {
     const json = await powershellOrThrow(`$shell = New-Object -ComObject Shell.Application
 @{
@@ -155,9 +188,10 @@ Write-Output $match.Name`;
       throw error;
     }
   },
-  async closeApp(names) {
+  /** @param own החלון של ג׳רוויס עצמו, שנשאר פתוח גם כשסוגרים את הדפדפן שמפעיל אותו */
+  async closeApp(names, own) {
     const script = `$wanted = $env:JARVIS_NAMES -split "\`n"
-$targets = @(Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | Where-Object {
+$targets = @(Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and "$($_.Id)" -ne $env:JARVIS_OWN } | Where-Object {
   $process = $_
   @($wanted | Where-Object {
     $whole = '(^|\\W)' + [regex]::Escape($_) + '(\\W|$)'
@@ -170,7 +204,7 @@ $deadline = (Get-Date).AddSeconds(5)
 while ((Get-Date) -lt $deadline -and @($targets | Where-Object { -not $_.HasExited }).Count -gt 0) { Start-Sleep -Milliseconds 200 }
 if (@($targets | Where-Object { -not $_.HasExited }).Count -gt 0) { exit 4 }`;
     try {
-      await powershellOrThrow(script, { env: { JARVIS_NAMES: names.join('\n') } });
+      await powershellOrThrow(script, { env: { JARVIS_NAMES: names.join('\n'), JARVIS_OWN: String(own?.pid ?? '') } });
       return 'closed';
     } catch (error) {
       if (error.exitCode === 3) return 'not_running';
@@ -219,23 +253,47 @@ $graphics.Dispose(); $image.Dispose()`,
   shellName: 'PowerShell',
 };
 
+/** האם התוכנה בשם הזה היא גם זו שמפעילה את החלון של ג׳רוויס. */
+const isOwn = (name, own) => Boolean(own) && path.posix.basename(own.file, '.app').toLowerCase() === name.toLowerCase();
+
 const mac = {
+  trash: (target) => trash([target], { glob: false }),
   async knownFolders() {
     const home = homedir();
     return { desktop: `${home}/Desktop`, documents: `${home}/Documents`, downloads: `${home}/Downloads`, pictures: `${home}/Pictures`, music: `${home}/Music`, videos: `${home}/Movies` };
   },
-  openUrl: (url) => launch('/usr/bin/open', [url]),
+  /**
+   * כש-Chrome הוא גם הדפדפן הרגיל וגם זה שמפעיל את ג׳רוויס, המערכת הייתה פותחת את הקישור אצל ג׳רוויס.
+   * הפעלה נפרדת (-n) מגיעה אל הדפדפן הרגיל.
+   */
+  async openUrl(url, own) {
+    const standard = own && (await macScript("$.NSWorkspace.sharedWorkspace.URLForApplicationToOpenURL($.NSURL.URLWithString('https://example.com')).path.js").catch(() => ''));
+    await launch('/usr/bin/open', /^https?:/.test(url) && standard === own?.file ? ['-n', '-a', standard, '--args', url] : [url]);
+  },
   openPath: (target) => launch('/usr/bin/open', [target]),
-  async openApp(names) {
+  async openApp(names, own) {
     for (const name of names) {
-      const result = await runProcess('/usr/bin/open', ['-a', name]);
+      const result = await runProcess('/usr/bin/open', [...(isOwn(name, own) ? ['-n'] : []), '-a', name]);
       if (result.code === 0) return name;
     }
     return null;
   },
-  async closeApp(names) {
+  async closeApp(names, own) {
     let status = 'not_running';
     for (const name of names) {
+      if (isOwn(name, own)) {
+        // לסגור רק את הדפדפן הרגיל, ולא את זה שמפעיל את ג׳רוויס.
+        const count = await macScript(
+          `function run([own, name]) {
+            const apps = $.NSWorkspace.sharedWorkspace.runningApplications.js
+              .filter((app) => app.processIdentifier !== Number(own) && app.localizedName.js.toLowerCase() === name.toLowerCase());
+            return apps.filter((app) => app.terminate).length;
+          }`,
+          [String(own.pid), name],
+        );
+        if (Number(count) > 0) status = 'closed';
+        continue;
+      }
       const answer = await osascript(['set appName to item 1 of argv', 'if application appName is running then', 'tell application appName to quit', 'return "closed"', 'end if', 'return "not_running"'], [name]).catch(() => 'not_running');
       if (answer === 'closed') status = 'closed';
     }
@@ -267,6 +325,7 @@ const mac = {
 };
 
 const linux = {
+  trash: (target) => trash([target], { glob: false }),
   async knownFolders() {
     const home = homedir();
     const keys = { desktop: 'DESKTOP', documents: 'DOCUMENTS', downloads: 'DOWNLOAD', pictures: 'PICTURES', music: 'MUSIC', videos: 'VIDEOS' };

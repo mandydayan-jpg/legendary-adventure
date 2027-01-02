@@ -1,7 +1,7 @@
 #!/bin/bash
 # Installs Jarvis on a Mac. No administrator rights are needed. In Terminal:
 #   curl -fsSL https://raw.githubusercontent.com/mandydayan-jpg/legendary-adventure/refs/heads/claude/zen-fermi-xtixs0/jarvis/install/mac.sh | bash
-# Jarvis and its own copy of Node.js go to one folder, and an icon is added to the desktop.
+# Jarvis and its own copy of Node.js go to one folder, and the Jarvis program is added to the desktop.
 # Running it again brings the newest version. The settings and the contacts are kept
 # in another folder, so they stay.
 set -euo pipefail
@@ -22,7 +22,7 @@ download() {
 
 # All the steps are inside one function, so a script that arrived only in part does nothing.
 main() {
-  local node_name node_sha256 found icon="$HOME/Desktop/Jarvis.command"
+  local node_name node_sha256 found icon="$HOME/Desktop/Jarvis.app" old_icon="$HOME/Desktop/Jarvis.command"
   case "$(uname -s) $(uname -m)" in
     'Darwin arm64')
       node_name=node-$NODE_VERSION-darwin-arm64
@@ -35,8 +35,12 @@ main() {
     *) stop "This installation is for a Mac. For Windows there is Jarvis-Install.bat." ;;
   esac
 
+  # An open Jarvis closes here by itself, and opens again at the end. An older version has to be closed by hand.
+  if [ -f "$TARGET/app/server/running.js" ] && [ -x "$TARGET/node/bin/node" ]; then
+    "$TARGET/node/bin/node" "$TARGET/app/start.cjs" close </dev/null || true
+  fi
   if curl --silent --noproxy '*' --max-time 3 http://127.0.0.1:4777/api/ping | grep -q jarvis; then
-    stop "Jarvis is open now. Close its window, and try again."
+    stop "Jarvis is open now. Close its black window, and try again."
   fi
 
   printf '\n  Installing Jarvis. It can take a few minutes. Keep this window open.\n\n'
@@ -67,7 +71,10 @@ main() {
   rm -rf old new
 
   echo "  3 of 3: The Jarvis icon"
-  if { printf '#!/bin/bash\nexec %q\n' "$TARGET/app/start-mac.command" >"$icon" && chmod +x "$icon"; } 2>/dev/null; then
+  if { rm -rf "$icon" && cp -R "$TARGET/app/install/Jarvis.app" "$icon"; } 2>/dev/null; then
+    codesign --force --sign - "$icon" 2>/dev/null || true
+    # The icon of the earlier versions, which opened a Terminal window.
+    if grep -q Jarvis/app/start-mac.command "$old_icon" 2>/dev/null; then rm -f "$old_icon"; fi
     printf '\n  The Jarvis icon is on the desktop. From now on, open Jarvis with it.\n'
   else
     printf '\n  The icon could not be added. From now on, open Jarvis with this file:\n  %s\n' "$TARGET/app/start-mac.command"

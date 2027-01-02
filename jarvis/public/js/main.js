@@ -10,12 +10,13 @@ import { createTutorial } from './hands/tutorial.js';
 import { createMicCard, showLevel } from './mic.js';
 import { createOrb } from './orb.js';
 import { activityPanel, categoryPanels, computerPanel, marketsPanel, topPanel, watchlistPanel } from './panels.js';
+import { BROWSERS, program } from './program.js';
 import { createSpotlight } from './spotlight.js';
 import { createTalk } from './talk.js';
-import { chime, hebrewVoices, onVoicesChanged } from './voice.js';
+import { chime, hebrewVoices, onVoicesChanged, speechService } from './voice.js';
 
 const { body } = document;
-const state = { settings: null, categories: {}, news: null, markets: null, log: [], contacts: [], system: null, battery: null };
+const state = { settings: null, categories: {}, news: null, markets: null, log: [], contacts: [], system: null, battery: null, window: null };
 const orb = createOrb($('orb'));
 const board = createBoard($('board'), { dropZone: $('orb-box'), onChange: () => updateLayoutButton() });
 let unusualSeen = null;
@@ -31,11 +32,19 @@ function setMood(mood) {
 
 // ---------- מיקרופון ----------
 
+/** מעבר לדפדפן השני שמותקן במחשב. יש בו זיהוי דיבור וקולות אחרים. */
+const otherBrowser = () => {
+  const [name] = state.window?.others ?? [];
+  return name ? { label: `לעבור ל-${BROWSERS[name]}`, run: () => program.switchTo(name) } : null;
+};
+let misses = 0; // כמה פעמים ברצף נשמע דיבור, ולא חזרו מילים
+
 const talk = createTalk({
   getVoice: () => state.settings?.voice,
   getStage: () => body.dataset.stage,
+  isAway: () => program.away,
   on: {
-    wake,
+    called,
     clap: () => micCard.clap(),
     interrupt,
     listening() {
@@ -46,13 +55,18 @@ const talk = createTalk({
       setMood('listening');
       caption('בקשה', text);
     },
-    request: submit,
-    silence({ cancelled = false } = {}) {
-      restMood();
-      caption('', cancelled ? '' : 'לא נשמע דיבור');
+    request(text) {
+      misses = 0;
+      submit(text);
     },
-    consent: (run) => toast('את המילים מזהה שירות הדיבור של הדפדפן (למשל של Google ב-Chrome), ולכן מה שנאמר נשלח אליו.', { action: { label: 'מובן, להפעיל', run } }),
-    problem: (message) => toast(message, { bad: true }),
+    silence({ cancelled = false, spoke = false } = {}) {
+      restMood();
+      caption('', cancelled ? '' : spoke ? 'לא הצלחתי להבין את המילים' : 'לא נשמע דיבור');
+      misses += Number(spoke);
+      if (misses === 2 && otherBrowser()) toast(`זיהוי הדיבור ב-${BROWSERS[state.window.browser]} לא מצליח להבין. אפשר לנסות בדפדפן השני שמותקן במחשב.`, { action: otherBrowser() });
+    },
+    consent: (run) => toast(`את המילים מזהה שירות הדיבור ${speechService()}, ולכן מה שנאמר נשלח אליו.`, { action: { label: 'מובן, להפעיל', run } }),
+    problem: (message, { noWords = false } = {}) => toast(message, { bad: true, action: noWords ? otherBrowser() : null }),
     level: (level) => orb.hear(showLevel(level)),
     change: showMic,
   },
@@ -151,9 +165,11 @@ function suggest(list = offers, { thinking = false } = {}) {
   $('suggestions').replaceChildren(...(paused && !thinking ? [offer('להמשיך להקריא', carryOn)] : []), ...list.map(({ label, command }) => offer(label, () => submit(command))));
 }
 
-function applyAnswer(answer) {
+async function applyAnswer(answer) {
   // כמה בקשות במשפט אחד חוזרות כרשימת תשובות, אחת לכל בקשה.
   const parts = answer.parts ?? [answer];
+  // אישור, טופס והגדרות מחכים ללחיצה, ולכן חלון ממוזער חוזר קודם.
+  if (program.away && parts.some(({ open, compose, approval }) => open || compose || approval)) await program.show();
   if (parts.some(({ stopSpeech }) => stopSpeech)) hush();
   suggest(parts.flatMap(({ suggestions }) => suggestions ?? []));
   spotlight.results(parts);
@@ -167,7 +183,7 @@ function applyAnswer(answer) {
   }
   // תשובה קצרה בלי נתונים נשארת בכתובית. כל השאר נפתח בחלון, כדי שאפשר יהיה לקרוא ולבדוק.
   if (answer.ai && (answer.ai.text.length > 160 || answer.ai.quotes.length || answer.ai.topics.length || answer.ai.files)) spotlight.ai(answer.ai);
-  return narrate(answer.segments ?? [], { focus: answer.focus ?? null, who: answer.ai ? 'AI' : undefined });
+  await narrate(answer.segments ?? [], { focus: answer.focus ?? null, who: answer.ai ? 'AI' : undefined });
 }
 
 /** התקדמות ותשובה של ה-AI. מסך אחר לא מגיב לבקשה שלא נשלחה ממנו. */
@@ -229,13 +245,11 @@ async function propose(action, params) {
   }
 }
 
-/** פתיחת השיחה ב-WhatsApp, רק במסך שנתן את האישור השני. */
-function openPrepared(url) {
-  if (!/^https?:/i.test(url)) {
-    location.assign(url);
-    return;
-  }
-  if (!window.open(url, '_blank')) toast('הדפדפן חסם את פתיחת WhatsApp', { action: { label: 'לפתוח עכשיו', run: () => window.open(url, '_blank') } });
+/** פתיחת השיחה ב-WhatsApp, רק במסך שנתן את האישור השני. מהחלון של התוכנה היא נפתחת בדפדפן הרגיל, שם WhatsApp כבר מחובר. */
+function openPrepared({ id, result: { openUrl } }) {
+  if (program.inWindow) post(`/approvals/${id}/open`).catch((error) => toast(error.message, { bad: true }));
+  else if (!/^https?:/i.test(openUrl)) location.assign(openUrl);
+  else if (!window.open(openUrl, '_blank')) toast('הדפדפן חסם את פתיחת WhatsApp', { action: { label: 'לפתוח עכשיו', run: () => window.open(openUrl, '_blank') } });
 }
 
 const approvals = createApprovals({
@@ -246,7 +260,7 @@ const approvals = createApprovals({
     orb.set({ alert: waiting.length ? 1 : 0 });
   },
   onResult(item) {
-    if (item.result?.openUrl) openPrepared(item.result.openUrl);
+    if (item.result?.openUrl) openPrepared(item);
     if (item.result?.output) spotlight.output(item.preview.summary, item.result.message, item.result.output);
     if (item.state === 'failed') toast(item.result.message, { bad: true });
     // ה-AI עוד מסכם את מה שקרה, ולכן כאן רק מציגים את התוצאה.
@@ -266,6 +280,7 @@ const drawer = createDrawer({
   onTutorial: () => startHands({ teach: true }),
   onSample: () => narrate([{ text: 'ככה זה נשמע.' }], { captions: false }),
   talk,
+  program,
 });
 
 // ---------- שליטה בידיים ----------
@@ -280,12 +295,12 @@ const hands = createHands({
   isPaused: () => body.dataset.stage !== 'active' || modalOpen(),
   onTap: tapByHand,
   onEvent: (event) => tutorial.notice(event),
-  onState(state, message) {
+  onState(state, message, { blocked = false } = {}) {
     const button = $('hands');
     button.textContent = { off: 'שליטה בידיים', starting: 'מפעיל מצלמה…', on: 'המצלמה פועלת' }[state];
     button.title = state === 'off' ? '' : 'לחיצה מכבה את המצלמה';
     button.classList.toggle('live', state === 'on');
-    if (message) toast(message, { bad: true });
+    if (message) toast(message, { bad: true, action: blocked && program.inWindow ? { label: 'לשאול אותי שוב', run: program.askAgain } : null });
   },
 });
 const tutorial = createTutorial({
@@ -324,7 +339,7 @@ function tapByHand(target) {
   } else target.click();
 }
 
-const onScreen = { handsOn: () => startHands(), handsOff: stopHands, handsTutorial: () => startHands({ teach: true }), tidy: () => board.reset() };
+const onScreen = { handsOn: () => startHands(), handsOff: stopHands, handsTutorial: () => startHands({ teach: true }), tidy: () => board.reset(), minimize: program.hide, exit: program.exit };
 
 // ---------- ציור ----------
 
@@ -411,7 +426,7 @@ const afterLoad = (handler) => (data) => (loaded ? handler(data) : early.push(()
 
 async function load() {
   const next = await get('/state');
-  Object.assign(state, { categories: next.categories, news: next.news, contacts: next.contacts, log: next.log });
+  Object.assign(state, { categories: next.categories, news: next.news, contacts: next.contacts, log: next.log, window: next.window });
   setSettings(next.settings);
   state.markets = next.markets;
   // סדר הציור הראשון קובע את הסדר על המסך ובמעבר עם המקלדת.
@@ -442,8 +457,18 @@ function drawBoot() {
     ready ? `שווקים: ${ready} מתוך ${markets.overview.length} מחירים` : markets.refreshing ? 'שווקים: טוען מחירים' : 'שווקים: אין חיבור לספק הנתונים',
     settings.mailReady ? 'מייל: מחובר' : 'מייל: לא מחובר',
     settings.aiProblem ? 'AI: לא עובד, הסיבה בהגדרות' : settings.aiReady ? `AI: מחובר ל-${settings.aiService}` : 'AI: לא מחובר',
+    program.inTab && 'מסך מלא: צריך Chrome או Edge',
   ];
-  $('boot').replaceChildren(...lines.map((line) => h('li', null, line)));
+  $('boot').replaceChildren(...lines.filter(Boolean).map((line) => h('li', null, line)));
+}
+
+/** קראו לה, בשתי מחיאות כף או בשם: החלון חוזר אם הוא ממוזער, והמסך מתעורר אם הוא בהמתנה. */
+function called() {
+  if (program.away) {
+    program.show();
+    if (body.dataset.stage === 'active' && state.settings.voice.enabled) chime();
+  }
+  wake();
 }
 
 let waking = false;
@@ -527,7 +552,7 @@ $('toggle-voice').addEventListener('click', async () => {
   if (!enabled) hush();
   try {
     setSettings(await api('PATCH', '/settings', { voice: { enabled } }));
-    if (enabled && !hebrewVoices().length) toast('בדפדפן הזה אין קול בעברית, ולכן מוצגות כתוביות בלבד. ההסבר נמצא בהגדרות.');
+    if (enabled && !hebrewVoices().length) toast('לא נמצא כאן קול בעברית, ולכן מוצגות כתוביות בלבד. ההסבר נמצא בהגדרות.');
   } catch (error) {
     toast(error.message, { bad: true });
   }
@@ -565,6 +590,8 @@ document.addEventListener('keydown', (event) => {
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) hands.stop();
   else if (handsWanted && body.dataset.stage === 'active') hands.start();
+  // חלון ממוזער מקשיב למחיאות כף, שמחזירות אותו.
+  if (program.inWindow && loaded) talk.update();
 });
 
 onVoicesChanged(() => drawer.refresh('general'));
@@ -583,6 +610,10 @@ connectEvents({
   },
   onLost() {
     $('offline').hidden = false;
+  },
+  onReplaced() {
+    stopReading();
+    location.replace('/elsewhere.html');
   },
   handlers: {
     news: afterLoad((news) => {

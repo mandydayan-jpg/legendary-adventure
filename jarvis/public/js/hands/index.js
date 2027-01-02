@@ -24,9 +24,9 @@ export function createHands({ board, canvas, isPaused, onTap, onEvent, onState }
   let aspect = 4 / 3;
   let last = 0;
 
-  function setState(next, message = '') {
+  function setState(next, message = '', details = {}) {
     state = next;
-    onState(next, message);
+    onState(next, message, details);
   }
 
   function onHands({ hands, time, aspect: ratio }) {
@@ -73,7 +73,7 @@ export function createHands({ board, canvas, isPaused, onTap, onEvent, onState }
         }
         camera = opened;
       } catch (error) {
-        if (mine === attempt) setState('off', error.message);
+        if (mine === attempt) setState('off', error.message, { blocked: error.blocked });
         return false;
       }
       setState('on');

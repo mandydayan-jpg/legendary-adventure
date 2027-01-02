@@ -1,5 +1,7 @@
+import { program } from '../program.js';
+
 const MESSAGES = {
-  NotAllowedError: 'אין הרשאה למצלמה. אפשר לאשר אותה בהגדרות האתר, בסמל שליד הכתובת בדפדפן.',
+  NotAllowedError: program.inWindow ? 'אין הרשאה למצלמה.' : 'אין הרשאה למצלמה. אפשר לאשר אותה בהגדרות האתר, בסמל שליד הכתובת בדפדפן.',
   NotFoundError: 'לא נמצאה מצלמה במחשב',
   NotReadableError: 'המצלמה תפוסה. כדאי לסגור תוכנה אחרת שמשתמשת בה, למשל Zoom או Teams.',
 };
@@ -7,14 +9,17 @@ const VIDEO = { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { idea
 const LOAD_MS = 60_000;
 const SILENT_MS = 6_000;
 
-export class CameraError extends Error {}
+export class CameraError extends Error {
+  /** המצלמה נחסמה כשהדפדפן שאל אם לאשר אותה. */
+  blocked = false;
+}
 
 async function askForCamera() {
   if (!navigator.mediaDevices?.getUserMedia) throw new CameraError('הדפדפן הזה לא מאפשר גישה למצלמה');
   try {
     return await navigator.mediaDevices.getUserMedia({ video: VIDEO, audio: false });
   } catch (error) {
-    throw new CameraError(MESSAGES[error.name] ?? `המצלמה לא נפתחה (${error.name})`);
+    throw Object.assign(new CameraError(MESSAGES[error.name] ?? `המצלמה לא נפתחה (${error.name})`), { blocked: error.name === 'NotAllowedError' });
   }
 }
 

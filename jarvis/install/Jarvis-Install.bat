@@ -28,6 +28,9 @@ echo.
 echo   Installing Jarvis. It can take a few minutes. Keep this window open.
 echo.
 
+rem An open Jarvis closes here by itself, and opens again at the end. An older version has to be closed by hand.
+if exist "%TARGET%\app\server\running.js" if exist "%TARGET%\node\node.exe" "%TARGET%\node\node.exe" "%TARGET%\app\start.cjs" close
+
 :check_open
 "%SYS%\curl.exe" --silent --noproxy "*" --max-time 3 http://127.0.0.1:4777/api/ping 2>nul | "%SYS%\find.exe" "jarvis" >nul
 if errorlevel 1 goto not_open
@@ -143,7 +146,7 @@ echo   The file was damaged on the way. Run this file again.
 goto stopped
 :in_use
 echo.
-echo   The previous version is still in use. Close the black Jarvis window, and run this file again.
+echo   The previous version is still in use. Close Jarvis, and run this file again.
 goto stopped
 :failed
 echo.

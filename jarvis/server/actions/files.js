@@ -1,7 +1,6 @@
 import { constants } from 'node:fs';
 import { copyFile, cp, lstat, mkdir, realpath, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import trash from 'trash';
 import { UserError, describeError } from '../errors.js';
 import { defineAction } from './define.js';
 import { checkNewName } from './paths.js';
@@ -198,7 +197,7 @@ export function createFileActions({ platform, paths }) {
       async run({ path: target }) {
         await paths.assertChangeable(target);
         if (!(await exists(target))) throw new UserError('הפריט כבר לא נמצא שם');
-        await trash([target], { glob: false });
+        await platform.trash(target);
         if (await exists(target)) throw new UserError('הפריט לא הועבר לסל המיחזור');
         return { message: `עבר לסל המיחזור: ${path.basename(target)}. אפשר לשחזר אותו משם.` };
       },

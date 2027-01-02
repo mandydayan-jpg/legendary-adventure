@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createPaths } from '../server/actions/paths.js';
+import { createPlatform } from '../server/actions/platform.js';
 import { createActions } from '../server/actions/registry.js';
 import { startServer } from '../server/app.js';
 import { ApprovalEngine } from '../server/approvals.js';
@@ -74,7 +75,7 @@ export const chart = (symbol, meta = {}, closes = [100, null, 104]) => ({
   },
 });
 
-/** מחשב מדומה: התיקיות אמיתיות (בתוך תיקייה זמנית), אבל שום חלון לא נפתח. */
+/** מחשב מדומה: התיקיות וסל המיחזור אמיתיים (הקבצים בתיקייה זמנית), אבל שום חלון לא נפתח. */
 export function fakeComputer(t, overrides = {}) {
   const home = realpathSync.native(tempDir(t));
   const folders = Object.fromEntries(['Desktop', 'Documents', 'Downloads', 'Pictures', 'Music', 'Videos'].map((name) => [name.toLowerCase(), path.join(home, name)]));
@@ -90,6 +91,7 @@ export function fakeComputer(t, overrides = {}) {
     name: process.platform,
     shellName: 'shell',
     knownFolders: async () => folders,
+    trash: createPlatform().trash,
     openUrl: record('openUrl'),
     openPath: record('openPath'),
     openApp: record('openApp', 'App'),

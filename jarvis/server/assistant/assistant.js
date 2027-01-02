@@ -34,7 +34,7 @@ const SEND_LIMITS = {
 const LISTED_MS = 10 * 60_000;
 
 /** מה נאמר כשהבקשה היא על המסך עצמו. את הפעולה מבצע המסך. */
-const SCREEN = { handsOn: 'מפעיל את המצלמה לשליטה בידיים.', handsOff: 'המצלמה כבויה.', handsTutorial: null, tidy: 'הפאנלים חזרו למקום.' };
+const SCREEN = { handsOn: 'מפעיל את המצלמה לשליטה בידיים.', handsOff: 'המצלמה כבויה.', handsTutorial: null, tidy: 'הפאנלים חזרו למקום.', minimize: null, exit: null };
 
 /**
  * מחבר בין מה שנאמר או נכתב לבין היכולות של המערכת.

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key>
+  <string>Jarvis</string>
+  <key>CFBundleIdentifier</key>
+  <string>local.jarvis</string>
+  <key>CFBundleExecutable</key>
+  <string>Jarvis</string>
+  <key>CFBundleIconFile</key>
+  <string>jarvis</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>1.0</string>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>he</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>13.5</string>
+  <!-- Only opens the real window and ends, so it has no icon of its own in the Dock. -->
+  <key>LSUIElement</key>
+  <true/>
+  <!-- Without these a program that is a script can ask to install Rosetta. -->
+  <key>LSRequiresNativeExecution</key>
+  <true/>
+  <key>LSArchitecturePriority</key>
+  <array>
+    <string>arm64</string>
+    <string>x86_64</string>
+  </array>
+  <key>NSDesktopFolderUsageDescription</key>
+  <string>כדי לחפש, לפתוח ולשמור קבצים בשולחן העבודה לפי בקשה.</string>
+  <key>NSDocumentsFolderUsageDescription</key>
+  <string>כדי לחפש, לפתוח ולשמור קבצים במסמכים לפי בקשה.</string>
+  <key>NSDownloadsFolderUsageDescription</key>
+  <string>כדי לחפש, לפתוח ולשמור קבצים בהורדות לפי בקשה.</string>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>כדי לסגור תוכנות, לשנות את עוצמת השמע ולכבות את המחשב לפי בקשה.</string>
+</dict>
+</plist>

@@ -14,27 +14,36 @@ const HOPELESS = new Set(['language-not-supported', 'service-not-allowed']);
 // השם כמו שזיהוי הדיבור כותב אותו, בתחילת המשפט או בסופו.
 const JARVIS = '(?:[גצ][׳\'’]?א?ר(?:וו?|ב)י[סז]|jarvis)';
 const NAME_FIRST = new RegExp(`^(?:(?:היי|הי|הלו|אוקיי|hey|hi)[\\s,]+)?${JARVIS}(?=[\\s,:.!?]|$)[\\s,:.!?]*`, 'i');
-const NAME_LAST = new RegExp(`[\\s,]+${JARVIS}[\\s.!?]*$`, 'i');
+// "תסגור את ג׳רוויס": השם הוא חלק מהבקשה, ולא פנייה.
+const NAME_LAST = new RegExp(`( את)?[\\s,]+${JARVIS}[\\s.!?]*$`, 'i');
 const WAKE_PHRASE = /daddy.?s home|wake up|התעורר|תתעורר|קום/i;
 
 /** מפריד בין השם לבין הבקשה עצמה. */
 export function readName(text) {
-  const request = text.replace(NAME_FIRST, '').replace(NAME_LAST, '').trim();
-  return { named: request !== text.trim(), request };
+  const request = text.replace(NAME_FIRST, '').replace(NAME_LAST, (all, object) => (object ? all : '')).trim();
+  return { named: NAME_FIRST.test(text) || NAME_LAST.test(text), request };
 }
 
 /**
  * @param getVoice הגדרות הקול
  * @param getStage standby, waking או active
- * @param on מה קורה במסך: wake, clap, interrupt, listening, interim, request, silence, consent, problem, level, change
+ * @param isAway האם החלון של התוכנה ממוזער
+ * @param on מה קורה במסך: called, clap, interrupt, listening, interim, request, silence, consent, problem, level, change
  */
-export function createTalk({ getVoice, getStage, on }) {
+export function createTalk({ getVoice, getStage, isAway = () => false, on }) {
   const ears = new Ears({ onEvent, onChange: on.change });
-  const narrator = new Narrator(getVoice, { on: () => ears.on && ears.mode === 'speech', tell: (state) => ears.tell(state) });
+  const narrator = new Narrator(getVoice, {
+    on: () => ears.on && ears.mode === 'speech',
+    tell(state) {
+      if (ears.mode === 'claps') update(); // ההקראה התחילה כשהחלון ממוזער
+      ears.tell(state);
+    },
+  });
   const listener = new Listener({ onState, onInterim, onFinal: hear, onError });
   let permission = null; // עוד לא נבדקה
   let deaf = !canListen;
   let expecting = false; // המשפט הבא הוא בקשה, גם בלי השם
+  let spoke = false; // נשמע דיבור, גם אם לא חזרו ממנו מילים
   let quietly = false; // אולי מישהו דיבר אחרי תשובה. עד שנשמעות מילים המסך לא משתנה.
   let patience = 0;
   let followUntil = 0;
@@ -42,11 +51,15 @@ export function createTalk({ getVoice, getStage, on }) {
   let asked = false;
 
   const agreed = () => localStorage.getItem(CONSENT_KEY) === 'yes';
-  const wanted = () => (getStage() === 'standby' ? getVoice().clapWake && 'claps' : getVoice().bargeIn && 'speech') || null;
+  /** במסך ההמתנה, וגם כשהחלון ממוזער ולא קורה בו כלום, מחכים למחיאות כף. */
+  const resting = () => getStage() === 'standby' || (isAway() && !narrator.speaking && !expecting && !followUntil);
+  const wanted = () => (resting() ? getVoice().clapWake && 'claps' : getVoice().bargeIn && 'speech') || null;
+  /** משהו נגמר. אם החלון ממוזער, חוזרים לחכות למחיאות. */
+  const settle = () => isAway() && update();
 
   function onEvent(event) {
     if (event.type === 'level') on.level(event.level);
-    else if (event.type === 'claps') (event.claps === 2 ? on.wake : on.clap)();
+    else if (event.type === 'claps') (event.claps === 2 ? on.called : on.clap)();
     else if (event.type === 'speech') someoneSpeaks(event.ago);
     else narrator.heard(event);
   }
@@ -54,13 +67,16 @@ export function createTalk({ getVoice, getStage, on }) {
   /** מישהו התחיל לדבר בזמן ההקראה, או מיד אחרי תשובה. */
   function someoneSpeaks(ago) {
     const reading = narrator.speaking;
+    if (expecting) spoke = true;
     if (expecting || (!reading && !followUntil)) return;
     follow(0);
     const began = performance.now() - ago;
     if (reading) on.interrupt();
     if (deaf) return;
-    if (agreed()) expect({ quiet: !reading, track: () => ears.since((performance.now() - began + STARTUP_MS) / 1_000) });
-    else if (!asked) askConsent(expect);
+    if (agreed()) {
+      expect({ quiet: !reading, track: () => ears.since((performance.now() - began + STARTUP_MS) / 1_000) });
+      spoke = true;
+    } else if (!asked) askConsent(expect);
   }
 
   function askConsent(run) {
@@ -75,6 +91,8 @@ export function createTalk({ getVoice, getStage, on }) {
   function expect({ quiet = false, track = null } = {}) {
     expecting = true;
     quietly = quiet;
+    spoke = false;
+    ears.tell('quiet');
     if (!quiet) on.listening();
     if (!listener.running) listener.start({ continuous: getVoice().alwaysListen, track });
     wait();
@@ -89,7 +107,8 @@ export function createTalk({ getVoice, getStage, on }) {
     if (!expecting) return;
     expecting = false;
     if (!getVoice().alwaysListen) listener.stop();
-    if (!quietly) on.silence();
+    if (!quietly) on.silence({ spoke });
+    settle();
   }
 
   function onState(active) {
@@ -99,7 +118,7 @@ export function createTalk({ getVoice, getStage, on }) {
 
   function onError(message, code) {
     if (HOPELESS.has(code)) deaf = true;
-    on.problem(message);
+    on.problem(message, { noWords: deaf || code === 'network' });
   }
 
   /** בהאזנה קבועה מגיבים רק למשפט שפונה למערכת בשם, או שבא מיד אחרי תשובה. */
@@ -115,12 +134,15 @@ export function createTalk({ getVoice, getStage, on }) {
   function hear(text) {
     const { named, request } = readName(text);
     if (getStage() === 'standby') {
-      if (named || WAKE_PHRASE.test(text)) on.wake();
+      if (named || WAKE_PHRASE.test(text)) on.called();
     } else if (forUs(text)) {
       if (request) {
         expecting = false;
         on.request(request);
-      } else expect(); // רק השם: מחכים לבקשה עצמה
+      } else {
+        on.called();
+        expect(); // רק השם: מחכים לבקשה עצמה
+      }
     }
   }
 
@@ -131,6 +153,7 @@ export function createTalk({ getVoice, getStage, on }) {
     if (ms) followTimer = setTimeout(() => follow(0), ms);
     else ears.tell('off');
     on.change();
+    settle();
   }
 
   /** מתאים את המיקרופון למסך ולהגדרות. בלי הרשאה קיימת לא קורה כלום, והדפדפן לא שואל. */
@@ -174,6 +197,7 @@ export function createTalk({ getVoice, getStage, on }) {
       if (followUp && !deaf && agreed() && ears.on && ears.mode === 'speech') follow(FOLLOW_MS);
       else ears.tell('off');
       keepListening();
+      settle();
     },
 
     /** כפתור הדיבור. */

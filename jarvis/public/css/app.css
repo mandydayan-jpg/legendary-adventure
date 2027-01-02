@@ -98,6 +98,10 @@ body:not([data-stage='active']) { height: 100dvh; overflow: hidden; }
 .clock .date { color: var(--ink-2); }
 .topbar-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; }
 .offline { color: var(--amber); font-size: 14px; }
+.window-buttons { display: flex; gap: 8px; }
+.window-buttons:empty { display: none; }
+.standby .window-buttons { position: absolute; inset: 14px auto auto 28px; }
+.goodbye { display: grid; place-items: center; height: 100dvh; font-size: 20px; }
 
 /* לוח הפאנלים. המקום של כל פאנל מחושב ב-board.js. פאנל שחורג הצידה נחתך, ולא פותח גלילה לרוחב. */
 .board-area { overflow-x: clip; }
