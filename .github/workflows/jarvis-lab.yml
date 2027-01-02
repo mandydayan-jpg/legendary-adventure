@@ -54,6 +54,8 @@ jobs:
         if: runner.os == 'macOS'
       - run: node test/${{ matrix.file }}.js
         working-directory: jarvis
+      - run: screencapture -x -t jpg /tmp/s.jpg && sips -Z 900 -s formatOptions 50 /tmp/s.jpg && echo "SHOT failed-${{ matrix.file }} $(base64 -i /tmp/s.jpg)" && ps -axo pid,etime,command | grep -iE "jarvis|open -n" | grep -v grep | cut -c1-250
+        if: failure() && runner.os == 'macOS'
 
   tests:
     name: tests (${{ matrix.os }}, Node ${{ matrix.node }})
